@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.25.1 (2026-12-01)
+
+### Bug Fixes
+
+- **web**: Build wizard takes any number of basic lands, snow-covered and Wastes included
+  ([#45](https://github.com/dgspai/biblioplex/pull/45),
+  [`66773d1`](https://github.com/dgspai/biblioplex/commit/66773d10bf01be42b250b002296c19eb6d8699e6))
+
+
 ## v0.25.0 (2026-11-22)
 
 ### Features
