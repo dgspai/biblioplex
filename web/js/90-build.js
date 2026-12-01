@@ -177,7 +177,9 @@ function _buildRemoveOne(name) {
 // largest-remainder rounded so the parts sum to exactly n; falls back to
 // the commander's color identity, then to Wastes for a colorless deck.
 const _BASIC_FOR = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest", C: "Wastes" };
-const _BASIC_NAMES = new Set(Object.values(_BASIC_FOR));
+const _COLOR_OF_BASIC = Object.fromEntries(
+  Object.entries(_BASIC_FOR).flatMap(([c, n]) => [[n, c], ["Snow-Covered " + n, c]]));
+const _BASIC_NAMES = new Set(Object.keys(_COLOR_OF_BASIC));
 
 function _pipBasicAllocation(n) {
   if (n <= 0) return {};
@@ -203,8 +205,6 @@ function _pipBasicAllocation(n) {
   for (const [c, x] of alloc) if (x > 0) out[_BASIC_FOR[c]] = x;
   return out;
 }
-
-const _COLOR_OF_BASIC = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G", Wastes: "C" };
 
 // Which basic to cut when swapping a nonbasic in. Two considerations:
 //   1. Colours the incoming land provides (`produces`, WUBRG letters) — a

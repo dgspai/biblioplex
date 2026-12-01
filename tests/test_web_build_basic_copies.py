@@ -30,6 +30,7 @@ def _run(setup: str, expr: str) -> object:
         "const escapeHtml = (s) => s;\n"
         + setup
         + _const("_BASIC_FOR")
+        + _const("_COLOR_OF_BASIC")
         + _const("_BASIC_NAMES")
         + _fn("_buildMaxed")
         + _fn("_addBtn")
@@ -52,6 +53,15 @@ def _state(deck: dict, pips: dict | None = None, ci: list | None = None) -> str:
 def test_basic_in_deck_is_not_maxed() -> None:
     s = _state({"Wastes": 1, "Plains": 2, "Sol Ring": 1})
     assert _run(s, "[_buildMaxed('Wastes'), _buildMaxed('Plains')]") == [False, False]
+
+
+@pytest.mark.parametrize("name", ["Snow-Covered Wastes", "Snow-Covered Forest"])
+def test_snow_covered_basic_is_not_maxed(name: str) -> None:
+    assert _run(_state({name: 2}), f"_buildMaxed({json.dumps(name)})") is False
+
+
+def test_snow_covered_basic_counts_as_its_colour() -> None:
+    assert _run(_state({}), "_COLOR_OF_BASIC['Snow-Covered Island']") == "U"
 
 
 def test_nonbasic_and_commander_are_maxed() -> None:
