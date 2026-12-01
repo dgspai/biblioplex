@@ -107,7 +107,9 @@ function _buildCount() {
   for (const name of Object.keys(_build.deck)) n += _build.deck[name];
   return n;
 }
-function _buildHas(name) {
+// Basic lands take any number of copies; everything else is singleton.
+function _buildMaxed(name) {
+  if (_BASIC_NAMES.has(name)) return false;
   return _build.commander === name || Object.prototype.hasOwnProperty.call(_build.deck, name);
 }
 function _buildAdd(name) {
@@ -130,7 +132,7 @@ function buildDetailActions(card) {
   const start = card.is_commander
     ? `<button type="button" data-build-start="${n}">start deck</button>`
     : "";
-  if (_buildHas(card.name)) return `<button type="button" disabled>✓ in build</button>${start}`;
+  if (_buildMaxed(card.name)) return `<button type="button" disabled>✓ in build</button>${start}`;
   const ci = _buildCmdCard ? _buildCmdCard.color_identity : null;
   const add = window.bibliohelpers.inIdentity(card.color_identity, ci)
     ? `<button type="button" data-build-detail-add="${n}">+ build</button>`
@@ -150,7 +152,7 @@ document.addEventListener("click", (e) => {
   const add = e.target.closest("[data-build-detail-add]");
   if (add) {
     _buildAdd(add.dataset.buildDetailAdd);
-    add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
+    if (_buildMaxed(add.dataset.buildDetailAdd)) add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
     return;
   }
   const start = e.target.closest("[data-build-start]");
@@ -173,21 +175,20 @@ function _buildRemoveOne(name) {
 // Basic-land handling for step 6. `_pipBasicAllocation(n)` splits n basic
 // slots across the deck's colored-pip distribution (from analyze `pips`),
 // largest-remainder rounded so the parts sum to exactly n; falls back to
-// the commander's color identity, then to nothing for a colorless deck.
+// the commander's color identity, then to Wastes for a colorless deck.
 const _BASIC_FOR = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest", C: "Wastes" };
 const _BASIC_NAMES = new Set(Object.values(_BASIC_FOR));
 
 function _pipBasicAllocation(n) {
   if (n <= 0) return {};
   const pips = (_buildAnalysis && _buildAnalysis.pips) || {};
-  let weights = ["W", "U", "B", "R", "G"].map((c) => [c, pips[c] || 0]).filter(([, v]) => v > 0);
+  let weights = ["W", "U", "B", "R", "G", "C"].map((c) => [c, pips[c] || 0]).filter(([, v]) => v > 0);
   let total = weights.reduce((s, [, v]) => s + v, 0);
   if (total === 0) {
     // No colored pips yet — split evenly over the commander's identity.
     const ci = (_buildCmdCard && _buildCmdCard.color_identity) || [];
-    if (!ci.length) return {};
-    weights = ci.map((c) => [c, 1]);
-    total = ci.length;
+    weights = (ci.length ? ci : ["C"]).map((c) => [c, 1]);
+    total = weights.length;
   }
   const raw = weights.map(([c, v]) => [c, (n * v) / total]);
   const alloc = raw.map(([c, x]) => [c, Math.floor(x)]);
@@ -657,9 +658,10 @@ function _addBtn(name, inDeck, compact) {
       ? `<button type="button" class="build-rm" data-build-remove="${n}" aria-label="Remove ${n}">✓</button>`
       : `<button type="button" class="build-rm" data-build-remove="${n}">✓ in deck — remove</button>`;
   }
+  const have = _build.deck[name] ? ` (${_build.deck[name]})` : "";
   return compact
-    ? `<button type="button" class="build-add" data-build-add="${n}" aria-label="Add ${n}">+</button>`
-    : `<button type="button" class="build-add" data-build-add="${n}">+ add</button>`;
+    ? `<button type="button" class="build-add" data-build-add="${n}" aria-label="Add ${n}">+${have}</button>`
+    : `<button type="button" class="build-add" data-build-add="${n}">+ add${have}</button>`;
 }
 
 // A card's role tags as a button that opens the role editor; a card with
@@ -675,13 +677,13 @@ let _buildLastCards = [];
 // Land step: a nonbasic not yet in the deck can replace a basic.
 function _swapBtn(c, compact) {
   if (_build.step !== _LAND_STEP || !_isLandType(c.type_line) || _BASIC_NAMES.has(c.name)) return "";
-  if (_buildHas(c.name) || !Object.keys(_build.deck).some((n) => _BASIC_NAMES.has(n))) return "";
+  if (_buildMaxed(c.name) || !Object.keys(_build.deck).some((n) => _BASIC_NAMES.has(n))) return "";
   const prod = (c.produced_mana || []).filter((x) => "WUBRG".includes(x)).join("");
   return `<button type="button" class="build-add" data-build-swap="${escapeHtml(c.name)}" data-build-swap-produces="${prod}">${compact ? "⇄" : "⇄ swap"}</button>`;
 }
 function _buildCardRows(cards) {
   _buildLastCards = cards || [];
-  const control = (c, compact) => _addBtn(c.name, _buildHas(c.name), compact) + _swapBtn(c, compact);
+  const control = (c, compact) => _addBtn(c.name, _buildMaxed(c.name), compact) + _swapBtn(c, compact);
   if (!cards || !cards.length) return `<p class="empty">Nothing to suggest.</p>`;
   if (_buildPrefs.recView === "stack") {
     // Grouped by type like the decklist; the chosen sort holds within a group.
@@ -796,7 +798,7 @@ async function _runBuildSearch() {
     // and a deck can hold most of the top 40.
     const res = await api(`/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`);
     let cards = res.data || [];
-    if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildHas(c.name));
+    if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
     if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
     out.innerHTML = _buildCardRows(cards.slice(0, 20));
   } catch (err) {
@@ -1513,7 +1515,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const row = add.closest("[data-id]");
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
-    add.outerHTML = _addBtn(nm, true, !!add.closest(".build-stack-card"));
+    add.outerHTML = _addBtn(nm, _buildMaxed(nm), !!add.closest(".build-stack-card"));
     // Step 1: pull the added card's themes into the focus pool as suggestions.
     if (_build.step === 1) await _addFocusFromCard(rowId);
     return;

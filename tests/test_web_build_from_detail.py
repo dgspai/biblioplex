@@ -21,7 +21,7 @@ def test_detail_header_carries_the_build_actions() -> None:
 def test_add_button_states() -> None:
     body = _fn(BUILD, "buildDetailActions")
     assert "data-build-detail-add=" in body
-    assert "_buildHas(" in body and "in build" in body
+    assert "_buildMaxed(" in body and "in build" in body
     assert "inIdentity(" in body and "disabled" in body  # off-colour can't be added
 
 
