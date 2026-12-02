@@ -1201,7 +1201,7 @@ const _CUT_FLAG_LABEL = {
   not_legal: "not legal", no_usable_mana: "no usable mana",
 };
 function _cutRow(name, n, chips) {
-  return `<div class="cut-row"><span class="cut-name">${escapeHtml(name)}</span>${chips}
+  return `<div class="cut-row"><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
     <button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button></div>`;
 }
 
