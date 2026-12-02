@@ -70,6 +70,8 @@ _DECK_ROW_COLUMNS = (
     # silently zeroing the sum.
     "price_usd",
     "land_profile",
+    # Dead-land check in decklist/cuts.py: mana made vs commander identity.
+    "produced_mana",
 )
 
 
