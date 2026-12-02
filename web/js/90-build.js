@@ -555,7 +555,7 @@ function _dlRow(e, mark) {
   const h = _buildHealth[e.name.toLowerCase()];
   const health = h ? `<span class="dl-health ${h.kind}">${escapeHtml(h.text)}</span>` : "";
   if (h && h.kind === "bad" && mark === "dim") mark = null;  // a rule break is never faded
-  const cls = mark ? ` ${mark === "hit" ? "slot-hit" : "dim"}` : "";
+  const cls = (mark ? ` ${mark === "hit" ? "slot-hit" : "dim"}` : "") + (h ? ` health-${h.kind}` : "");
   // On the review step a resolved row can be dragged onto a slot chip to
   // recategorise the card (drag = move to that slot; see _highlightDeckSlot's
   // neighbours). Non-review steps have no drop target, so no drag affordance.
