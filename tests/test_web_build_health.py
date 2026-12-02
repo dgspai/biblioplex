@@ -83,3 +83,12 @@ def test_deck_row_renders_the_signal_visibly() -> None:
 
 def test_rule_break_row_is_never_dimmed() -> None:
     assert 'h.kind === "bad" && mark === "dim"' in _fn("_dlRow")
+
+
+def test_signalled_rows_and_stack_cards_get_a_health_class() -> None:
+    row = _fn("_dlRow")
+    assert "` health-${h.kind}`" in row
+    css = (Path(__file__).resolve().parent.parent / "web" / "style.css").read_text()
+    for sel in (".build-dl-row.health-bad", ".build-dl-row.health-cut",
+                ".build-stack-card.health-bad", ".build-stack-card.health-cut"):
+        assert sel in css, sel
