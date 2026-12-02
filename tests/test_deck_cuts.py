@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from biblioplex.decklist.cuts import suggest_cuts
-
 from biblioplex.decklist.legality import Violation
 
 TARGETS = {"ramp": 12, "card_advantage": 12, "targeted_disrupt": 12, "mass_disrupt": 6, "plan": 30}
@@ -13,8 +12,15 @@ CURVE_OK = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6+": 0}
 
 
 def _card(name: str, labels: list[str] | None = None, cmc: float = 2, **kw: Any) -> dict[str, Any]:
-    return {"name": name, "qty": 1, "labels": labels or [], "is_land": False,
-            "cmc": cmc, "produced_mana": None, **kw}
+    return {
+        "name": name,
+        "qty": 1,
+        "labels": labels or [],
+        "is_land": False,
+        "cmc": cmc,
+        "produced_mana": None,
+        **kw,
+    }
 
 
 def _run(cards: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
@@ -46,8 +52,9 @@ def test_over_counts_cards_past_100() -> None:
 def test_extra_copies_are_free_cuts() -> None:
     v = Violation(card="Junk Diver", reason="over_max_copies", detail="5 copies")
     out = _run([_card("Junk Diver", qty=5)], violations=[v])
-    assert out["flags"] == [{"name": "Junk Diver", "reason": "over_max_copies",
-                             "detail": "5 copies", "cut": 4}]
+    assert out["flags"] == [
+        {"name": "Junk Diver", "reason": "over_max_copies", "detail": "5 copies", "cut": 4}
+    ]
 
 
 def test_colour_identity_break_is_a_free_cut() -> None:
@@ -76,10 +83,15 @@ def test_land_check_skipped_without_commander() -> None:
 
 
 def test_surplus_lists_slots_over_target_with_their_cards() -> None:
-    cards = [_card("Sol Ring", ["ramp"]), _card("Mind Stone", ["ramp"]), _card("Top", ["card_advantage"])]
+    cards = [
+        _card("Sol Ring", ["ramp"]),
+        _card("Mind Stone", ["ramp"]),
+        _card("Top", ["card_advantage"]),
+    ]
     out = _run(cards, counts={"ramp": 14, "card_advantage": 5})
-    assert out["surplus"] == [{"slot": "ramp", "count": 14, "target": 12,
-                               "cards": ["Sol Ring", "Mind Stone"]}]
+    assert out["surplus"] == [
+        {"slot": "ramp", "count": 14, "target": 12, "cards": ["Sol Ring", "Mind Stone"]}
+    ]
 
 
 def test_lands_are_not_ranked() -> None:

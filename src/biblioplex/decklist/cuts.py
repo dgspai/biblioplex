@@ -50,7 +50,9 @@ def _free_cuts(
             "name": v.card,
             "reason": v.reason,
             "detail": v.detail,
-            "cut": qty.get(v.card.lower(), 1) - 1 if v.reason == "over_max_copies" else qty.get(v.card.lower(), 1),
+            "cut": qty.get(v.card.lower(), 1) - 1
+            if v.reason == "over_max_copies"
+            else qty.get(v.card.lower(), 1),
         }
         for v in violations
         if v.reason in _FREE_CUT_REASONS
@@ -60,12 +62,14 @@ def _free_cuts(
         for c in cards:
             made = set(c.get("produced_mana") or [])
             if c["is_land"] and made and not made & usable:
-                flags.append({
-                    "name": c["name"],
-                    "reason": "no_usable_mana",
-                    "detail": "makes no mana your commander allows",
-                    "cut": c["qty"],
-                })
+                flags.append(
+                    {
+                        "name": c["name"],
+                        "reason": "no_usable_mana",
+                        "detail": "makes no mana your commander allows",
+                        "cut": c["qty"],
+                    }
+                )
     return flags
 
 
@@ -82,11 +86,18 @@ def _reasons(
     out: list[dict[str, Any]] = []
     for lab in labels:
         if lab in over_slots:
-            out.append({"code": "surplus", "text": f"{_SLOT_NAMES.get(lab, lab)} +{over_slots[lab]}",
-                        "weight": _W_SURPLUS})
+            out.append(
+                {
+                    "code": "surplus",
+                    "text": f"{_SLOT_NAMES.get(lab, lab)} +{over_slots[lab]}",
+                    "weight": _W_SURPLUS,
+                }
+            )
     bucket = _curve_key(card.get("cmc"))
     if bucket and curve_deltas.get(bucket, 0) > 0:
-        out.append({"code": "curve", "text": f"MV {bucket} +{curve_deltas[bucket]}", "weight": _W_CURVE})
+        out.append(
+            {"code": "curve", "text": f"MV {bucket} +{curve_deltas[bucket]}", "weight": _W_CURVE}
+        )
     if not labels:
         out.append({"code": "no_role", "text": "no role", "weight": _W_NO_ROLE})
     elif len(labels) >= 2:
@@ -95,7 +106,9 @@ def _reasons(
         out.append({"code": "combo", "text": "combo piece", "weight": _W_COMBO})
     shared = commander_tags.get(key, 0)
     if shared:
-        out.append({"code": "synergy", "text": "fits commander", "weight": -min(shared, _W_SYNERGY_CAP)})
+        out.append(
+            {"code": "synergy", "text": "fits commander", "weight": -min(shared, _W_SYNERGY_CAP)}
+        )
     if key in missing:
         out.append({"code": "not_owned", "text": "not owned", "weight": _W_NOT_OWNED})
     return out
@@ -121,8 +134,12 @@ def suggest_cuts(
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
     surplus = [
-        {"slot": s, "count": counts[s], "target": targets[s],
-         "cards": [c["name"] for c in cards if not c["is_land"] and s in c["labels"]]}
+        {
+            "slot": s,
+            "count": counts[s],
+            "target": targets[s],
+            "cards": [c["name"] for c in cards if not c["is_land"] and s in c["labels"]],
+        }
         for s in over_slots
     ]
     ranked = []
@@ -130,7 +147,9 @@ def suggest_cuts(
         if c["is_land"]:
             continue
         reasons = _reasons(c, over_slots, curve_deltas, combo_names, missing, commander_tags)
-        ranked.append({"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons})
+        ranked.append(
+            {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
+        )
     ranked.sort(key=lambda r: (-r["score"], r["name"]))
     return {
         "object": "deck_cuts",
