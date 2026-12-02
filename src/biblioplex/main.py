@@ -230,6 +230,7 @@ MCP_READONLY_POSTS: frozenset[str] = frozenset({
     "suggest_decklist",
     "sideboard_suggest_decklist",
     "decklist_combos",
+    "decklist_cuts",
     "decklist_near_combos",
     "synergy_decklist",
     "decklist_mulligan",
