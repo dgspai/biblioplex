@@ -1261,3 +1261,10 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
   dialog.filter-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; padding: var(--sp-3) var(--sp-4); }
   .filter-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* Build wizard Cut step */
+.cut-row { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 2px 0; }
+.cut-name { flex: 1 1 10rem; }
+.cut-why { font-size: 0.75rem; padding: 0 0.35rem; border-radius: 999px; background: var(--error-bg); color: var(--error-fg); }
+.cut-why.keep { background: var(--bg); color: var(--fg-muted); border: 1px solid var(--border); }
+.cut-btn { flex: 0 0 auto; min-width: 2.25rem; }
