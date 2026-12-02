@@ -1,0 +1,99 @@
+"""Build wizard Cut step: free cuts, slot surplus and ranked suggestions."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = (ROOT / "web" / "js" / "90-build.js").read_text()
+CORE = (ROOT / "web" / "js" / "00-core.js").read_text()
+
+
+def _fn(src: str, name: str) -> str:
+    start = src.index(f"function {name}(")
+    return src[start : src.index("\n}\n", start) + 3]
+
+
+def _const(src: str, name: str) -> str:
+    start = src.index(f"const {name} ")
+    return src[start : src.index(";\n", start) + 2]
+
+
+CUTS = {
+    "over": 3,
+    "flags": [
+        {"name": "Junk Diver", "reason": "over_max_copies", "detail": "5 copies, max 1", "cut": 4},
+        {"name": "Command Tower", "reason": "no_usable_mana", "detail": "x", "cut": 1},
+    ],
+    "surplus": [{"slot": "ramp", "count": 16, "target": 12, "cards": ["Sol Ring", "Mind Stone"]}],
+    "ranked": [
+        {"name": f"Card {i}", "score": 10 - i,
+         "reasons": [{"code": "not_owned", "text": "not owned", "weight": 2},
+                     {"code": "combo", "text": "combo piece", "weight": -5}]}
+        for i in range(30)
+    ],
+}
+
+
+def _render(tmp_path: Path, cuts: object, slot: str | None = None) -> str:
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover
+        pytest.skip("node not available")
+    script = tmp_path / "cuts.js"
+    script.write_text(
+        _fn(CORE, "escapeHtml")
+        + _const(CORE, "PRED_LABELS")
+        + _const(CORE, "_ROLE_CODE")
+        + _fn(CORE, "roleTags")
+        + _const(BUILD, "_CUT_FLAG_LABEL")
+        + _fn(BUILD, "_cutRow")
+        + _fn(BUILD, "_cutPanelHtml")
+        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, {json.dumps(slot)}));\n"
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def test_free_cut_removes_all_extra_copies_at_once(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert 'data-build-cut="Junk Diver" data-n="4"' in html
+    assert "−4" in html
+    assert "no usable mana" in html
+
+
+def test_surplus_is_a_filter_chip_not_a_card_list(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert 'data-build-cut-slot="ramp" aria-pressed="false"' in html
+    assert "16 / 12" in html and "RAMP" in html
+    assert "Mind Stone" not in html  # surplus cards only show when filtered
+
+
+def test_slot_filter_lists_only_that_slots_cards_uncapped(tmp_path: Path) -> None:
+    cuts = {**CUTS, "ranked": [*CUTS["ranked"], {"name": "Mind Stone", "score": -1, "reasons": []}]}
+    html = _render(tmp_path, cuts, "ramp")
+    assert 'aria-pressed="true"' in html
+    assert 'data-build-cut="Mind Stone" data-n="1"' in html
+    assert "Card 0" not in html
+
+
+def test_ranked_shows_visible_reason_chips_and_caps_length(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert "3 to cut" in html
+    assert "Card 0" in html and "not owned" in html and "combo piece" in html
+    assert 'class="cut-why keep"' in html  # protective reasons read differently
+    assert "Card 12" in html and "Card 13" not in html  # over + 10
+
+
+def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
+    assert _render(tmp_path, {"over": 0, "flags": [], "surplus": [], "ranked": []}) == ""
+
+
+def test_cut_step_sits_between_lands_and_review() -> None:
+    titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:9]]
+    assert titles[5:8] == ["Lands", "Cut", "Review"]

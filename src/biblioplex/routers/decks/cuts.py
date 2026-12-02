@@ -1,0 +1,154 @@
+"""``POST /decks/cuts`` — what to cut from a deck over 100."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from biblioplex.classify.rules import TARGETS
+from biblioplex.decklist.cuts import suggest_cuts
+from biblioplex.decklist.legality import check_legality
+from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
+from biblioplex.decklist.sections import parse_sections
+from biblioplex.errors import scryfall_error as _scryfall_error
+from biblioplex.routers.cards import _Engine, get_read_engine
+
+from ._common import (
+    _ERROR_RESPONSE,
+    DECKLIST_MAX_LEN,
+    _compute_deck_inventory_coverage,
+    _curve_deltas,
+    _is_land,
+    _legality_body_entries,
+    _resolve_commander_ci,
+    _tally,
+)
+from .combos import _COMBOS_SUBSET_SQL
+
+_COMMANDER_TAGS_SQL = (
+    "SELECT t.oracle_id, count(*)::int AS n FROM oracle_tags t "
+    "JOIN oracle_tags c ON c.tag = t.tag AND c.oracle_id = CAST(:cmd AS uuid) "
+    "WHERE t.oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
+    "AND t.oracle_id <> CAST(:cmd AS uuid) "
+    "GROUP BY t.oracle_id"
+)
+
+
+class CutsRequest(BaseModel):
+    """Body for ``POST /decks/cuts``."""
+
+    decklist: str = Field(..., description="Plaintext decklist, one entry per line.")
+
+
+router = APIRouter(prefix="/decks", tags=["decks"])
+
+
+@router.post(
+    "/cuts",
+    summary="Cut suggestions for a deck over 100",
+    description=(
+        "Free cuts (extra copies, colour-identity breaks, illegal cards, "
+        "lands that make no mana the commander allows), slots over their "
+        "target with the cards filling them, and nonland cards ranked "
+        "most-cuttable first with weighted reasons (slot surplus, curve, "
+        "role count, combo piece, shared tags with the commander, ownership)."
+    ),
+    responses={422: _ERROR_RESPONSE},
+)
+async def decklist_cuts(
+    body: CutsRequest,
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
+    """Gather deck facts and hand them to ``suggest_cuts``."""
+    decklist = body.decklist
+    if not decklist or not decklist.strip():
+        return _scryfall_error(422, "bad_request", "decklist is required")
+    if len(decklist) > DECKLIST_MAX_LEN:
+        return _scryfall_error(422, "bad_request", "decklist too long")
+
+    sections = parse_sections(decklist)
+    entries = sections.main
+    commander = sections.commander[0].name if sections.commander else None
+    body_entries = _legality_body_entries(sections)
+
+    async with engine.connect() as conn:  # type: ignore[attr-defined]
+        commander_ci: list[str] | None = None
+        if commander:
+            ci = await _resolve_commander_ci(conn, commander)
+            if isinstance(ci, JSONResponse):
+                return ci
+            commander_ci = ci
+
+        resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
+        t = _tally(entries, resolved, unresolved)
+        _, missing_cards = await _compute_deck_inventory_coverage(conn, entries, resolved)
+
+        rows_by_lower = {r.input_name.lower(): r.row for r in resolved}
+        deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
+        combo_names: set[str] = set()
+        commander_tags: dict[str, int] = {}
+        if deck_oids:
+            combo_rows = (
+                await conn.execute(text(_COMBOS_SUBSET_SQL), {"deck_oids": deck_oids})
+            ).all()
+            combo_names = {n.lower() for row in combo_rows for n in row.card_names or []}
+            cmd_row = rows_by_lower.get(commander.lower()) if commander else None
+            if cmd_row is not None:
+                tag_rows = (
+                    await conn.execute(
+                        text(_COMMANDER_TAGS_SQL),
+                        {"cmd": str(cmd_row.oracle_id), "deck_oids": deck_oids},
+                    )
+                ).all()
+                name_by_oid = {str(r.row.oracle_id): r.row.name.lower() for r in resolved}
+                commander_tags = {
+                    name_by_oid[str(r.oracle_id)]: r.n
+                    for r in tag_rows
+                    if str(r.oracle_id) in name_by_oid
+                }
+
+    qty_by_lower: dict[str, int] = {}
+    for e in body_entries:
+        qty_by_lower[e.name.lower()] = qty_by_lower.get(e.name.lower(), 0) + e.qty
+    verdict = check_legality(
+        qty_by_lower=qty_by_lower,
+        rows_by_lower=rows_by_lower,
+        fmt="commander",
+        commander_ci=commander_ci,
+        unresolved=unresolved,
+    )
+
+    cards = []
+    for key, qty in qty_by_lower.items():
+        row = rows_by_lower.get(key)
+        if row is None:
+            continue
+        cards.append(
+            {
+                "name": row.name,
+                "qty": qty,
+                "labels": list(row.predicted_labels or []),
+                "is_land": _is_land(row),
+                "cmc": row.cmc,
+                "produced_mana": getattr(row, "produced_mana", None),
+            }
+        )
+
+    result = suggest_cuts(
+        cards=cards,
+        counts=t.counts,
+        targets=dict(TARGETS),
+        curve_deltas=_curve_deltas(t.curve),
+        commander_ci=commander_ci,
+        violations=verdict.violations,
+        combo_names=combo_names,
+        missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
+        commander_tags=commander_tags,
+        total=sum(e.qty for e in entries),
+    )
+    result["unresolved"] = unresolved
+    return result

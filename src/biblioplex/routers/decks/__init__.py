@@ -30,6 +30,7 @@ from .bracket import router as _bracket_router
 from .combos import _COMBOS_SUBSET_SQL
 from .combos import router as _combos_router
 from .compare import router as _compare_router
+from .cuts import router as _cuts_router
 from .diff import router as _diff_router
 from .export import router as _export_router
 from .goldfish import router as _goldfish_router
@@ -53,6 +54,7 @@ router.include_router(_price_router)
 router.include_router(_suggest_router)
 router.include_router(_sideboard_router)
 router.include_router(_combos_router)
+router.include_router(_cuts_router)
 router.include_router(_near_combos_router)
 router.include_router(_synergy_router)
 router.include_router(_mulligan_router)

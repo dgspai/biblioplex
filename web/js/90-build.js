@@ -13,7 +13,8 @@ const BUILD_STEPS = [
   { title: "Card advantage", blurb: "12 NET-POSITIVE draw pieces — cantrips that replace themselves don't count. Velocity finds your lands and answers." },
   { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
   { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
-  { title: "Lands & cutting", blurb: "Hit the land target for your curve and colours, shape the curve toward an MV2 peak, and cut to exactly 100." },
+  { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
+  { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
   { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
 ];
 // The final step doubles as the turn-7 goldfish test and the read-only review.
@@ -112,11 +113,29 @@ function _buildMaxed(name) {
   if (_BASIC_NAMES.has(name)) return false;
   return _build.commander === name || Object.prototype.hasOwnProperty.call(_build.deck, name);
 }
-function _buildAdd(name) {
-  if (!name || name === _build.commander) return;
+// Rules a card would break in this deck, as "<name> is …" phrases.
+function _addProblems(name) {
+  const meta = _cardMetaCache[name.toLowerCase()] || {};
+  const out = [];
+  if (_buildMaxed(name)) out.push("already in the deck");
+  const ci = _build.commander && _buildCmdCard && _buildCmdCard.color_identity;
+  if (ci && (meta.color_identity || []).some((c) => !ci.includes(c))) out.push("outside the commander's colours");
+  const legal = meta.legalities && meta.legalities.commander;
+  if (legal === "banned") out.push("banned in Commander");
+  else if (legal && legal !== "legal") out.push("not legal in Commander");
+  return out;
+}
+// The one way into the deck: breaking a rule asks first (any-number cards
+// like Relentless Rats are unknown client-side, so it never hard-blocks).
+async function _buildAdd(name) {
+  if (!name || name === _build.commander) return false;
+  await _ensureCardMeta([name]);
+  const problems = _addProblems(name);
+  if (problems.length && !confirm(`${name} is ${problems.join(" and ")}. Add anyway?`)) return false;
   _build.deck[name] = (_build.deck[name] || 0) + 1;
   _saveBuild();
   _scheduleBuildAnalyze();
+  return true;
 }
 function _resetBuild() {
   _build = { step: 1, commander: "", deck: {}, sideboard: {} };
@@ -148,10 +167,10 @@ function _startBuildFrom(name) {
   _saveBuild(); _scheduleBuildAnalyze();
   _setTab("build");
 }
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-build-detail-add]");
   if (add) {
-    _buildAdd(add.dataset.buildDetailAdd);
+    if (!(await _buildAdd(add.dataset.buildDetailAdd))) return;
     if (_buildMaxed(add.dataset.buildDetailAdd)) add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
     return;
   }
@@ -239,9 +258,9 @@ function _pickBasicToRemove(produces) {
 // Swap a nonbasic in and pull one basic (chosen by _pickBasicToRemove,
 // respecting the land's produced colours) to hold the land count steady.
 // Returns the basic removed (or null if none).
-function _buildSwapIn(name, produces) {
+async function _buildSwapIn(name, produces) {
   const victim = _pickBasicToRemove(produces);
-  _build.deck[name] = (_build.deck[name] || 0) + 1;
+  if (!(await _buildAdd(name))) return false;
   if (victim) {
     _build.deck[victim] -= 1;
     if (_build.deck[victim] <= 0) delete _build.deck[victim];
@@ -410,6 +429,7 @@ async function _ensureCardMeta(names) {
         _cardMetaCache[(c.name || "").toLowerCase()] = {
           type_line: c.type_line, cmc: c.cmc, mana_cost: c.mana_cost, id: c.id,
           oracle_id: c.oracle_id, img: _cardImg(c),
+          color_identity: c.color_identity, legalities: c.legalities,
         };
       }
     } catch (_e) { /* leave uncached */ }
@@ -417,6 +437,7 @@ async function _ensureCardMeta(names) {
 }
 
 const _LAND_STEP = 6;
+const _CUT_STEP = 7;
 // Mana-base model for 37 lands by commander colour count; basics absorb a
 // different land target. Categories match the analysis `lands.categories`.
 const _LAND_MIX = {
@@ -935,6 +956,7 @@ async function _renderBuildStep() {
     else if (step === 2) await _renderBuildStep2(body);
     else if (step >= 3 && step <= 5) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
     else if (step === _LAND_STEP) await _renderBuildStep6(body, entering);
+    else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
     // Fill the commander theme chips in whichever step just rendered a
     // search panel (no-op on steps 1 and 7).
@@ -1116,7 +1138,6 @@ async function _renderBuildStep6(body, entering) {
   const cd = (a && a.curve_deltas) || {};
   const curveNotes = Object.keys(cd).filter((k) => cd[k] > 0)
     .map((k) => `MV${k} +${cd[k]}`).join(", ");
-  const total = _buildCount();
 
   // Two mini charts: colored pips the deck NEEDS vs mana sources it HAS.
   // Await the symbology fetch so the {W}/{U}/… labels render as glyphs.
@@ -1132,19 +1153,11 @@ async function _renderBuildStep6(body, entering) {
     ? `Fill to ${target} lands with basics${allocTxt ? " — " + escapeHtml(allocTxt) : ""}`
     : `Already at ${target} lands`;
 
-  // Over 100: the deck's own rows (list/stack, labels, × to cut one).
-  let cutHtml = "";
-  if (total > 100) {
-    const { entries } = await _deckEntries(Object.keys(_build.deck));
-    cutHtml = `<h3>Cut to 100 · ${total - 100} over</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
-  }
-
   body.innerHTML = `
     ${_buildLandGoalsHtml()}${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
     ${chartsHtml}
     <button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${fillLabel}</button>
     <div id="buildSwapNote" class="help"></div>
-    ${cutHtml}
     ${_landFacetChipsHtml()}
     ${_buildSearchPanelHtml("t:land", true)}`;
   await _runBuildSearch();
@@ -1200,6 +1213,44 @@ function _buildSaveRowHtml() {
   return `<input type="text" id="buildSaveName" placeholder="deck name" value="${escapeHtml(name)}">
       ${save}
       <button type="button" id="buildCopyList">Copy decklist</button>`;
+}
+
+const _CUT_FLAG_LABEL = {
+  over_max_copies: "extra copies", color_identity: "off colour",
+  not_legal: "not legal", no_usable_mana: "no usable mana",
+};
+function _cutRow(name, n, chips) {
+  return `<div class="cut-row"><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
+    <button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button></div>`;
+}
+
+// Free cuts, then ranked suggestions: the top `over + 10`, or every card of
+// the over-target slot picked in the chip row.
+function _cutPanelHtml(cuts, slot) {
+  if (!cuts || cuts.over <= 0) return "";
+  let html = `<h3>${cuts.over} to cut</h3>`;
+  if (cuts.flags.length) {
+    html += cuts.flags.map((f) =>
+      _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)).join("");
+  }
+  const picked = cuts.surplus.find((s) => s.slot === slot);
+  html += `<div class="cut-slots">` + cuts.surplus.map((s) =>
+    `<button type="button" class="chip" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+  const inSlot = picked && new Set(picked.cards);
+  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
+  return html + list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
+    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))).join("");
+}
+
+let _buildCutSlot = null;
+async function _renderBuildCutStep(body) {
+  const over = _buildCount() > 100;
+  const [cuts, { entries }] = await Promise.all([
+    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist() }) : null,
+    _deckEntries(Object.keys(_build.deck)),
+  ]);
+  body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
+    <h3>Deck</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
 
 // Two render phases so the heavy goldfish/combos fetch runs once (on entry)
@@ -1290,7 +1341,7 @@ function _panelFocusSlots() {
   const s = _build.step;
   if (s === _REVIEW_STEP) return _buildActiveSlot ? [_buildActiveSlot] : null;
   if (BUILD_STEP_SLOTS[s]) return BUILD_STEP_SLOTS[s];
-  if (s === 6) return ["land"];  // Lands & cutting → highlight the mana base
+  if (s === _LAND_STEP) return ["land"];
   return null;
 }
 
@@ -1511,7 +1562,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (add) {
     const nm = add.dataset.buildAdd;
     const rowId = add.closest("[data-id]") && add.closest("[data-id]").dataset.id;
-    _buildAdd(nm);
+    if (!(await _buildAdd(nm))) return;
     const row = add.closest("[data-id]");
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
@@ -1535,12 +1586,26 @@ buildPaneEl.addEventListener("click", async (e) => {
     await _renderBuildStep();
     return;
   }
+  const cutSlot = e.target.closest("[data-build-cut-slot]");
+  if (cutSlot) {
+    const v = cutSlot.dataset.buildCutSlot;
+    _buildCutSlot = _buildCutSlot === v ? null : v;
+    await _renderBuildStep();
+    return;
+  }
+  const cut = e.target.closest("[data-build-cut]");
+  if (cut) {
+    for (let i = 0; i < Number(cut.dataset.n); i++) _buildRemoveOne(cut.dataset.buildCut);
+    await _renderBuildStep();
+    return;
+  }
   const bm = e.target.closest("[data-build-basic-minus]");
   if (bm) { _buildRemoveOne(bm.dataset.buildBasicMinus); await _renderBuildStep(); return; }
   const sw = e.target.closest("[data-build-swap]");
   if (sw) {
     const nm = sw.dataset.buildSwap;
-    const victim = _buildSwapIn(nm, sw.dataset.buildSwapProduces || "");
+    const victim = await _buildSwapIn(nm, sw.dataset.buildSwapProduces || "");
+    if (victim === false) return;
     await _renderBuildStep();
     const note = $("#buildSwapNote");
     if (note) {
