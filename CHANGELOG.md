@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.27.0 (2026-12-02)
+
+### Features
+
+- **web**: Health signal on every deck-list row
+  ([#47](https://github.com/dgspai/biblioplex/pull/47),
+  [`7afe7c7`](https://github.com/dgspai/biblioplex/commit/7afe7c798be10c5acccd02788252e1a23e9e9423))
+
+
 ## v0.26.0 (2026-12-02)
 
 ### Features
