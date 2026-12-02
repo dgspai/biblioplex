@@ -89,15 +89,13 @@ def _reasons(
             out.append(
                 {
                     "code": "surplus",
-                    "text": f"{_SLOT_NAMES.get(lab, lab)} +{over_slots[lab]}",
+                    "text": f"extra {_SLOT_NAMES.get(lab, lab)}",
                     "weight": _W_SURPLUS,
                 }
             )
     bucket = _curve_key(card.get("cmc"))
     if bucket and curve_deltas.get(bucket, 0) > 0:
-        out.append(
-            {"code": "curve", "text": f"MV {bucket} +{curve_deltas[bucket]}", "weight": _W_CURVE}
-        )
+        out.append({"code": "curve", "text": f"MV {bucket}", "weight": _W_CURVE})
     if not labels:
         out.append({"code": "no_role", "text": "no role", "weight": _W_NO_ROLE})
     elif len(labels) >= 2:
