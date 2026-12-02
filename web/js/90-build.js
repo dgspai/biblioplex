@@ -379,6 +379,7 @@ function _scheduleBuildAnalyze() {
   _buildAnalyzeTimer = setTimeout(_buildAnalyze, 250);
 }
 async function _buildAnalyze() {
+  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist() }).catch(() => null);
   try {
     _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
   } catch (_e) { _buildAnalysis = null; }
@@ -389,6 +390,7 @@ async function _buildAnalyze() {
     const b = await _buildPost("/decks/bracket", { decklist: _buildDecklist() });
     _buildBracket = b.bracket;
   } catch (_e) { _buildBracket = null; }
+  _buildHealth = _healthMap(await cuts);
   _renderBuildScoreboard();
   _refreshSlotGoals();
   // Refresh only the review step's analysis-driven summary (colour balance,
@@ -550,7 +552,10 @@ function _dlRow(e, mark) {
   const cost = e.meta.mana_cost ? renderSymbols(e.meta.mana_cost) : "";
   const rm = e.name === _build.commander ? ""
     : `<button type="button" class="build-dl-rm" data-build-basic-minus="${escapeHtml(e.name)}" title="Remove one">×</button>`;
-  const cls = mark ? ` ${mark === "hit" ? "slot-hit" : "dim"}` : "";
+  const h = _buildHealth[e.name.toLowerCase()];
+  const health = h ? `<span class="dl-health ${h.kind}">${escapeHtml(h.text)}</span>` : "";
+  if (h && h.kind === "bad" && mark === "dim") mark = null;  // a rule break is never faded
+  const cls = (mark ? ` ${mark === "hit" ? "slot-hit" : "dim"}` : "") + (h ? ` health-${h.kind}` : "");
   // On the review step a resolved row can be dragged onto a slot chip to
   // recategorise the card (drag = move to that slot; see _highlightDeckSlot's
   // neighbours). Non-review steps have no drop target, so no drag affordance.
@@ -560,12 +565,12 @@ function _dlRow(e, mark) {
   const dcls = drag ? " build-dl-draggable" : "";
   const tags = e.isLand ? landTags(e.landProfile) : _roleEdit(e.meta.id, e.labels);
   if (_buildPrefs.dlView === "stack") {
-    return _stackCard({ id: e.meta.id, name: e.name, img: e.meta.img, qty: e.qty, tags, ctl: rm, cls: cls + dcls, attrs: drag });
+    return _stackCard({ id: e.meta.id, name: e.name, img: e.meta.img, qty: e.qty, tags: health + tags, ctl: rm, cls: cls + dcls, attrs: drag });
   }
   return `<div class="build-dl-row${cls}${dcls}" data-id="${escapeHtml(e.meta.id || "")}" data-name="${escapeHtml(e.name.toLowerCase())}" data-preview=""${drag}>
     <span class="build-dl-qty">${e.qty}</span>
     <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>${tags}
-    <span class="build-dl-cost">${cost}</span>${rm}</div>`;
+    <span class="build-dl-cost">${cost}</span>${rm}${health}</div>`;
 }
 
 // Type-grouped (Creatures / Lands / …) block for a set of entries. `markFn`
@@ -1219,6 +1224,25 @@ const _CUT_FLAG_LABEL = {
   over_max_copies: "extra copies", color_identity: "off colour",
   not_legal: "not legal", no_usable_mana: "no usable mana",
 };
+// One signal per deck row: a rule break, else (over 100) the top cut reason
+// for just enough ranked cards to cover what the free cuts leave.
+function _healthMap(cuts) {
+  const out = {};
+  if (!cuts) return out;
+  for (const f of cuts.flags) out[f.name.toLowerCase()] = { kind: "bad", text: _CUT_FLAG_LABEL[f.reason] || f.reason };
+  let left = cuts.over - cuts.flags.reduce((s, f) => s + f.cut, 0);
+  for (const c of cuts.ranked) {
+    if (left <= 0) break;
+    const key = c.name.toLowerCase();
+    const top = c.reasons.filter((r) => r.weight > 0).sort((a, b) => b.weight - a.weight)[0];
+    if (out[key] || !top) continue;
+    out[key] = { kind: "cut", text: top.text };
+    left--;
+  }
+  return out;
+}
+let _buildHealth = {};
+
 function _cutRow(name, n, chips) {
   return `<div class="cut-row"><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
     <button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button></div>`;

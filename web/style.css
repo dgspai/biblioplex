@@ -1271,3 +1271,13 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .cut-btn { flex: 0 0 auto; min-width: 2.25rem; }
 .cut-slots { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.75rem 0 0.4rem; }
 .cut-slots .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--bg); }
+.build-dl-row { flex-wrap: wrap; }
+.build-dl-row .dl-health { flex-basis: 100%; padding-left: calc(1.1em + 0.4rem); margin-top: -2px; }
+.dl-health { font-size: 0.72rem; line-height: 1.2; }
+.dl-health.bad { color: var(--error-fg); }
+.dl-health.cut { color: var(--fg-muted); }
+.build-stack-ctl .dl-health { padding: 0 0.3rem; border-radius: 999px; background: var(--bg); white-space: nowrap; }
+.build-dl-row.health-bad { background: var(--error-bg); box-shadow: inset 3px 0 var(--error-fg); }
+.build-dl-row.health-cut { box-shadow: inset 3px 0 color-mix(in srgb, var(--error-fg) 40%, transparent); }
+.build-stack-card.health-bad img { outline: 3px solid var(--error-fg); outline-offset: -3px; }
+.build-stack-card.health-cut img { outline: 2px dashed var(--error-fg); outline-offset: -2px; }
