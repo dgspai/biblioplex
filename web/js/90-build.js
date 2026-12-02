@@ -113,11 +113,29 @@ function _buildMaxed(name) {
   if (_BASIC_NAMES.has(name)) return false;
   return _build.commander === name || Object.prototype.hasOwnProperty.call(_build.deck, name);
 }
-function _buildAdd(name) {
-  if (!name || name === _build.commander) return;
+// Rules a card would break in this deck, as "<name> is …" phrases.
+function _addProblems(name) {
+  const meta = _cardMetaCache[name.toLowerCase()] || {};
+  const out = [];
+  if (_buildMaxed(name)) out.push("already in the deck");
+  const ci = _build.commander && _buildCmdCard && _buildCmdCard.color_identity;
+  if (ci && (meta.color_identity || []).some((c) => !ci.includes(c))) out.push("outside the commander's colours");
+  const legal = meta.legalities && meta.legalities.commander;
+  if (legal === "banned") out.push("banned in Commander");
+  else if (legal && legal !== "legal") out.push("not legal in Commander");
+  return out;
+}
+// The one way into the deck: breaking a rule asks first (any-number cards
+// like Relentless Rats are unknown client-side, so it never hard-blocks).
+async function _buildAdd(name) {
+  if (!name || name === _build.commander) return false;
+  await _ensureCardMeta([name]);
+  const problems = _addProblems(name);
+  if (problems.length && !confirm(`${name} is ${problems.join(" and ")}. Add anyway?`)) return false;
   _build.deck[name] = (_build.deck[name] || 0) + 1;
   _saveBuild();
   _scheduleBuildAnalyze();
+  return true;
 }
 function _resetBuild() {
   _build = { step: 1, commander: "", deck: {}, sideboard: {} };
@@ -149,10 +167,10 @@ function _startBuildFrom(name) {
   _saveBuild(); _scheduleBuildAnalyze();
   _setTab("build");
 }
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-build-detail-add]");
   if (add) {
-    _buildAdd(add.dataset.buildDetailAdd);
+    if (!(await _buildAdd(add.dataset.buildDetailAdd))) return;
     if (_buildMaxed(add.dataset.buildDetailAdd)) add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
     return;
   }
@@ -240,9 +258,9 @@ function _pickBasicToRemove(produces) {
 // Swap a nonbasic in and pull one basic (chosen by _pickBasicToRemove,
 // respecting the land's produced colours) to hold the land count steady.
 // Returns the basic removed (or null if none).
-function _buildSwapIn(name, produces) {
+async function _buildSwapIn(name, produces) {
   const victim = _pickBasicToRemove(produces);
-  _build.deck[name] = (_build.deck[name] || 0) + 1;
+  if (!(await _buildAdd(name))) return false;
   if (victim) {
     _build.deck[victim] -= 1;
     if (_build.deck[victim] <= 0) delete _build.deck[victim];
@@ -411,6 +429,7 @@ async function _ensureCardMeta(names) {
         _cardMetaCache[(c.name || "").toLowerCase()] = {
           type_line: c.type_line, cmc: c.cmc, mana_cost: c.mana_cost, id: c.id,
           oracle_id: c.oracle_id, img: _cardImg(c),
+          color_identity: c.color_identity, legalities: c.legalities,
         };
       }
     } catch (_e) { /* leave uncached */ }
@@ -1543,7 +1562,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (add) {
     const nm = add.dataset.buildAdd;
     const rowId = add.closest("[data-id]") && add.closest("[data-id]").dataset.id;
-    _buildAdd(nm);
+    if (!(await _buildAdd(nm))) return;
     const row = add.closest("[data-id]");
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
@@ -1585,7 +1604,8 @@ buildPaneEl.addEventListener("click", async (e) => {
   const sw = e.target.closest("[data-build-swap]");
   if (sw) {
     const nm = sw.dataset.buildSwap;
-    const victim = _buildSwapIn(nm, sw.dataset.buildSwapProduces || "");
+    const victim = await _buildSwapIn(nm, sw.dataset.buildSwapProduces || "");
+    if (victim === false) return;
     await _renderBuildStep();
     const note = $("#buildSwapNote");
     if (note) {
