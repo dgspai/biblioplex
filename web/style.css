@@ -1268,3 +1268,5 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .cut-why { font-size: 0.75rem; padding: 0 0.35rem; border-radius: 999px; background: var(--error-bg); color: var(--error-fg); }
 .cut-why.keep { background: var(--bg); color: var(--fg-muted); border: 1px solid var(--border); }
 .cut-btn { flex: 0 0 auto; min-width: 2.25rem; }
+.cut-slots { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.75rem 0 0.4rem; }
+.cut-slots .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--bg); }

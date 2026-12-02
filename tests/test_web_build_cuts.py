@@ -40,7 +40,7 @@ CUTS = {
 }
 
 
-def _render(tmp_path: Path, cuts: object) -> str:
+def _render(tmp_path: Path, cuts: object, slot: str | None = None) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
@@ -53,7 +53,7 @@ def _render(tmp_path: Path, cuts: object) -> str:
         + _const(BUILD, "_CUT_FLAG_LABEL")
         + _fn(BUILD, "_cutRow")
         + _fn(BUILD, "_cutPanelHtml")
-        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}));\n"
+        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, {json.dumps(slot)}));\n"
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
@@ -67,15 +67,24 @@ def test_free_cut_removes_all_extra_copies_at_once(tmp_path: Path) -> None:
     assert "no usable mana" in html
 
 
-def test_surplus_shows_slot_count_against_target_with_cards(tmp_path: Path) -> None:
+def test_surplus_is_a_filter_chip_not_a_card_list(tmp_path: Path) -> None:
     html = _render(tmp_path, CUTS)
-    assert "16 / 12" in html
-    assert "RAMP" in html
+    assert 'data-build-cut-slot="ramp" aria-pressed="false"' in html
+    assert "16 / 12" in html and "RAMP" in html
+    assert "Mind Stone" not in html  # surplus cards only show when filtered
+
+
+def test_slot_filter_lists_only_that_slots_cards_uncapped(tmp_path: Path) -> None:
+    cuts = {**CUTS, "ranked": [*CUTS["ranked"], {"name": "Mind Stone", "score": -1, "reasons": []}]}
+    html = _render(tmp_path, cuts, "ramp")
+    assert 'aria-pressed="true"' in html
     assert 'data-build-cut="Mind Stone" data-n="1"' in html
+    assert "Card 0" not in html
 
 
 def test_ranked_shows_visible_reason_chips_and_caps_length(tmp_path: Path) -> None:
     html = _render(tmp_path, CUTS)
+    assert "3 to cut" in html
     assert "Card 0" in html and "not owned" in html and "combo piece" in html
     assert 'class="cut-why keep"' in html  # protective reasons read differently
     assert "Card 12" in html and "Card 13" not in html  # over + 10

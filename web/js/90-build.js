@@ -1205,35 +1205,33 @@ function _cutRow(name, n, chips) {
     <button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button></div>`;
 }
 
-// Free cuts, then slots over target, then the top `over + 10` ranked suggestions.
-function _cutPanelHtml(cuts) {
+// Free cuts, then ranked suggestions: the top `over + 10`, or every card of
+// the over-target slot picked in the chip row.
+function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
-  let html = "";
+  let html = `<h3>${cuts.over} to cut</h3>`;
   if (cuts.flags.length) {
-    html += `<h3>Free cuts</h3>` + cuts.flags.map((f) =>
+    html += cuts.flags.map((f) =>
       _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)).join("");
   }
-  for (const s of cuts.surplus) {
-    html += `<h3>${roleTags([s.slot])} ${s.count} / ${s.target}</h3>`
-      + s.cards.map((n) => _cutRow(n, 1, "")).join("");
-  }
-  const top = cuts.ranked.slice(0, cuts.over + 10);
-  if (top.length) {
-    html += `<h3>Suggested</h3>` + top.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
-      `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))).join("");
-  }
-  return html;
+  const picked = cuts.surplus.find((s) => s.slot === slot);
+  html += `<div class="cut-slots">` + cuts.surplus.map((s) =>
+    `<button type="button" class="chip" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+  const inSlot = picked && new Set(picked.cards);
+  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
+  return html + list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
+    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))).join("");
 }
 
+let _buildCutSlot = null;
 async function _renderBuildCutStep(body) {
-  const total = _buildCount();
+  const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
-    total > 100 ? _buildPost("/decks/cuts", { decklist: _buildDecklist() }) : null,
+    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist() }) : null,
     _deckEntries(Object.keys(_build.deck)),
   ]);
-  body.innerHTML = `<p>${total} / 100${total > 100 ? ` · ${total - 100} over` : ""}</p>
-    ${_cutPanelHtml(cuts)}
-    <h3>All cards</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
+  body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
+    <h3>Deck</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
 
 // Two render phases so the heavy goldfish/combos fetch runs once (on entry)
@@ -1566,6 +1564,13 @@ buildPaneEl.addEventListener("click", async (e) => {
     const alloc = _pipBasicAllocation(Math.max(0, Math.round(_buildLandTarget() - _buildLandsHave())));
     for (const n of Object.keys(alloc)) _build.deck[n] = (_build.deck[n] || 0) + alloc[n];
     _saveBuild();
+    await _renderBuildStep();
+    return;
+  }
+  const cutSlot = e.target.closest("[data-build-cut-slot]");
+  if (cutSlot) {
+    const v = cutSlot.dataset.buildCutSlot;
+    _buildCutSlot = _buildCutSlot === v ? null : v;
     await _renderBuildStep();
     return;
   }
