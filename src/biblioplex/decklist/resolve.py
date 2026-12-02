@@ -233,9 +233,7 @@ resolved AS (
     SELECT ord, input_name, id, similarity FROM fuzzy_hits
 )
 SELECT r.ord, r.input_name, r.similarity,
-       c.id, c.oracle_id, c.name, c.type_line, c.layout, c.card_faces,
-       c.predicted_labels, c.cmc, c.mana_cost, c.color_identity,
-       c.legalities, c.has_unlimited_copies, c.price_usd, c.land_profile
+       {", ".join(f"c.{col}" for col in _DECK_ROW_COLUMNS)}
 FROM resolved r
 JOIN cards c ON c.id = r.id
 ORDER BY r.ord
