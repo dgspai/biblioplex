@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.26.0 (2026-12-02)
+
+### Features
+
+- Cut step and add guard in the deck builder ([#46](https://github.com/dgspai/biblioplex/pull/46),
+  [`36dc7c6`](https://github.com/dgspai/biblioplex/commit/36dc7c6491ee5d46d1ebe9fefb052303f2600c5b))
+
+
 ## v0.25.1 (2026-12-01)
 
 ### Bug Fixes
