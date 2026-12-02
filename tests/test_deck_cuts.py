@@ -1,0 +1,132 @@
+"""Pure cut-suggestion engine: free cuts, slot surplus, ranked candidates."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from biblioplex.decklist.cuts import suggest_cuts
+
+from biblioplex.decklist.legality import Violation
+
+TARGETS = {"ramp": 12, "card_advantage": 12, "targeted_disrupt": 12, "mass_disrupt": 6, "plan": 30}
+CURVE_OK = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6+": 0}
+
+
+def _card(name: str, labels: list[str] | None = None, cmc: float = 2, **kw: Any) -> dict[str, Any]:
+    return {"name": name, "qty": 1, "labels": labels or [], "is_land": False,
+            "cmc": cmc, "produced_mana": None, **kw}
+
+
+def _run(cards: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
+    args: dict[str, Any] = {
+        "cards": cards,
+        "counts": {},
+        "targets": TARGETS,
+        "curve_deltas": CURVE_OK,
+        "commander_ci": [],
+        "violations": [],
+        "combo_names": set(),
+        "missing": set(),
+        "commander_tags": {},
+        "total": 101,
+    }
+    args.update(kw)
+    return suggest_cuts(**args)
+
+
+def _score(result: dict[str, Any], name: str) -> int:
+    return next(r["score"] for r in result["ranked"] if r["name"] == name)
+
+
+def test_over_counts_cards_past_100() -> None:
+    assert _run([], total=119)["over"] == 19
+    assert _run([], total=97)["over"] == 0
+
+
+def test_extra_copies_are_free_cuts() -> None:
+    v = Violation(card="Junk Diver", reason="over_max_copies", detail="5 copies")
+    out = _run([_card("Junk Diver", qty=5)], violations=[v])
+    assert out["flags"] == [{"name": "Junk Diver", "reason": "over_max_copies",
+                             "detail": "5 copies", "cut": 4}]
+
+
+def test_colour_identity_break_is_a_free_cut() -> None:
+    v = Violation(card="Lightning Bolt", reason="color_identity", detail="R not in C")
+    out = _run([_card("Lightning Bolt")], violations=[v])
+    assert [f["reason"] for f in out["flags"]] == ["color_identity"]
+    assert out["flags"][0]["cut"] == 1
+
+
+def test_deck_size_violation_is_not_a_flag() -> None:
+    v = Violation(card="<deck>", reason="deck_size", detail="118 cards")
+    assert _run([], violations=[v])["flags"] == []
+
+
+def test_land_making_no_usable_mana_is_flagged() -> None:
+    tower = _card("Command Tower", is_land=True, produced_mana=["W", "U", "B", "R", "G"])
+    wastes = _card("Wastes", is_land=True, produced_mana=["C"])
+    out = _run([tower, wastes], commander_ci=[])
+    assert [f["name"] for f in out["flags"]] == ["Command Tower"]
+    assert out["flags"][0]["reason"] == "no_usable_mana"
+
+
+def test_land_check_skipped_without_commander() -> None:
+    tower = _card("Command Tower", is_land=True, produced_mana=["W", "U"])
+    assert _run([tower], commander_ci=None)["flags"] == []
+
+
+def test_surplus_lists_slots_over_target_with_their_cards() -> None:
+    cards = [_card("Sol Ring", ["ramp"]), _card("Mind Stone", ["ramp"]), _card("Top", ["card_advantage"])]
+    out = _run(cards, counts={"ramp": 14, "card_advantage": 5})
+    assert out["surplus"] == [{"slot": "ramp", "count": 14, "target": 12,
+                               "cards": ["Sol Ring", "Mind Stone"]}]
+
+
+def test_lands_are_not_ranked() -> None:
+    out = _run([_card("Wastes", is_land=True, produced_mana=["C"]), _card("Sol Ring", ["ramp"])])
+    assert [r["name"] for r in out["ranked"]] == ["Sol Ring"]
+
+
+def test_surplus_slot_pushes_toward_cut() -> None:
+    cards = [_card("A", ["ramp"]), _card("B", ["card_advantage"])]
+    out = _run(cards, counts={"ramp": 15, "card_advantage": 12})
+    assert _score(out, "A") > _score(out, "B")
+
+
+def test_high_curve_bucket_over_target_pushes_toward_cut() -> None:
+    cards = [_card("Big", ["plan"], cmc=7), _card("Small", ["plan"], cmc=2)]
+    out = _run(cards, curve_deltas={**CURVE_OK, "6+": 3})
+    assert _score(out, "Big") > _score(out, "Small")
+
+
+def test_combo_piece_is_protected() -> None:
+    cards = [_card("Ballista", ["plan"]), _card("Other", ["plan"])]
+    out = _run(cards, combo_names={"ballista"})
+    assert _score(out, "Ballista") < _score(out, "Other")
+
+
+def test_multi_role_card_is_protected() -> None:
+    cards = [_card("Both", ["ramp", "card_advantage"]), _card("One", ["ramp"])]
+    assert _score(_run(cards), "Both") < _score(_run(cards), "One")
+
+
+def test_not_owned_pushes_toward_cut() -> None:
+    cards = [_card("Owned", ["plan"]), _card("Proxy", ["plan"])]
+    out = _run(cards, missing={"proxy"})
+    assert _score(out, "Proxy") > _score(out, "Owned")
+
+
+def test_commander_synergy_protects() -> None:
+    cards = [_card("Fits", ["plan"]), _card("Loose", ["plan"])]
+    out = _run(cards, commander_tags={"fits": 3})
+    assert _score(out, "Fits") < _score(out, "Loose")
+
+
+def test_ranked_sorts_highest_score_first_with_reasons() -> None:
+    cards = [_card("Keep", ["ramp", "card_advantage"]), _card("Cut", [], cmc=7)]
+    out = _run(cards, missing={"cut"}, curve_deltas={**CURVE_OK, "6+": 2})
+    first = out["ranked"][0]
+    assert first["name"] == "Cut"
+    codes = {r["code"] for r in first["reasons"]}
+    assert {"no_role", "curve", "not_owned"} <= codes
+    assert all(r["text"] for r in first["reasons"])
