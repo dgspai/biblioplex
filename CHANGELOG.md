@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.28.0 (2026-12-04)
+
+### Features
+
+- **web**: Save row sits at the top of the review step
+  ([#48](https://github.com/dgspai/biblioplex/pull/48),
+  [`fbc5bed`](https://github.com/dgspai/biblioplex/commit/fbc5bed269749cc29016f5211359b0e6e67e7dc6))
+
+
 ## v0.27.0 (2026-12-02)
 
 ### Features
