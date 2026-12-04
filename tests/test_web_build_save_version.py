@@ -39,3 +39,9 @@ def test_save_new_version_patches_the_source_deck() -> None:
 def test_save_as_new_deck_retargets_later_saves() -> None:
     handler = BUILD[BUILD.index('e.target.closest("#buildSaveDeck")') :][:900]
     assert "_build.sourceId = deck.id" in handler
+
+
+def test_save_row_sits_above_the_review_summary() -> None:
+    step = _fn(BUILD, "_renderBuildStep7")
+    assert step.index('id="buildSaveRow"') < step.index('id="buildReviewSummary"')
+    assert step.index('id="buildSaveStatus"') < step.index('id="buildReviewSummary"')

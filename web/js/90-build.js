@@ -1282,11 +1282,11 @@ async function _renderBuildCutStep(body) {
 // repaints cheaply whenever a later analyze lands, via _renderReviewSummary.
 async function _renderBuildStep7(body) {
   body.innerHTML = `
-    <div id="buildReviewSummary"></div>
-    <div id="buildTurn7"><p class="help">Goldfishing…</p></div>
     <p>Happy with it? Save the build or copy the list.</p>
     <div class="build-cmd" id="buildSaveRow">${_buildSaveRowHtml()}</div>
-    <div id="buildSaveStatus" class="help"></div>`;
+    <div id="buildSaveStatus" class="help"></div>
+    <div id="buildReviewSummary"></div>
+    <div id="buildTurn7"><p class="help">Goldfishing…</p></div>`;
   _renderReviewSummary();
   const decklist = _buildDecklist();
   // Owned and to-buy combos fetched apart, so neither group crowds out the other.
