@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v0.30.0 (2026-12-06)
+
+### Features
+
+- Favorite cards, and Top cards becomes Recommendations
+  ([#50](https://github.com/dgspai/biblioplex/pull/50),
+  [`dcaef3d`](https://github.com/dgspai/biblioplex/commit/dcaef3dcf282e66c31270dd4777198b1a5bcfcad))
+
+### Additional Release Information
+
+- Favorites need a new table. Before upgrading, run `CREATE TABLE IF NOT EXISTS favorites (oracle_id
+  uuid PRIMARY KEY REFERENCES cards(oracle_id) ON DELETE CASCADE, created_at timestamptz NOT NULL
+  DEFAULT now());` Without it, `/decks/recommendations` and `/favorites/*` return 500.
+
+- Installs that never ran the #7 migration (per-printing inventory) get a 500 from the Inventory
+  list. Catch up with `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS collector_number text; ALTER
+  TABLE inventory ADD COLUMN IF NOT EXISTS scryfall_id uuid; CREATE INDEX IF NOT EXISTS
+  inventory_scryfall_id_idx ON inventory (scryfall_id);` then re-import the inventory CSV so the new
+  columns fill in.
+
+
 ## v0.29.0 (2026-12-06)
 
 ### Features
