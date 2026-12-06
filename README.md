@@ -84,10 +84,10 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 
 On a phone, the sidebar becomes a bottom tab bar and each list opens its detail on top, with a Back button:
 
-| | | | | |
-|---|---|---|---|---|
-| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> |
-| Search | Card detail | Filter | Deck | Inventory (light theme) |
+| | | | | | |
+|---|---|---|---|---|---|
+| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> | <img src="docs/images/mobile-top-cards.jpg" alt="Phone: Top cards step, scored owned cards for the commander" width="200"> |
+| Search | Card detail | Filter | Deck | Inventory (light theme) | Top cards |
 
 ## Install
 
@@ -248,7 +248,7 @@ How Biblioplex uses each site. For trademarks and affiliation, see [Disclaimers]
 **Value beyond the bulk data**
 - Vector similarity search over oracle text (pgvector + SentenceTransformer embeddings)
 - Rules-layer classification of cards into deckbuilding roles (ramp / card-advantage / disruption / removal / plan)
-- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts endpoints — all MCP-exposed
+- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts / top-cards endpoints — all MCP-exposed
 - Multi-face flattening into searchable columns plus reversible-card splitting into per-face rows
 - Local-only operation designed to reduce automated load on Scryfall's API
 

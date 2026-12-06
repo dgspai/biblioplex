@@ -876,6 +876,34 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Sorted by gap ASC (smallest gap first). Empty-deck short-circuits — no runaway all-combos scan. Errors: same envelope as `/decks/combos` plus `missing` out of `[1, 3]` → 422 and `limit` out of `[1, 100]` → 422.
 
+### `POST /decks/top-cards?limit=12`
+
+Cards that fit the deck, each with a deterministic **score** (0–100):
+
+| Part | Weight | 0–1 measure |
+|---|---|---|
+| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total |
+| likeness | 30 | summed embedding similarity to the deck's spells (full at 4.0) |
+| fit | 20 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
+| popularity | 15 | EDHREC rank |
+
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section, by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  --data '{"decklist": "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Skirk Prospector", "q": "f:commander id<=r is:owned"}' \
+  'http://localhost:8000/decks/top-cards?limit=1'
+# {"object":"top_cards",
+#  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"score":56,
+#                "score_parts":{"synergy":0.63,"likeness":0.0,"fit":1.0,"popularity":0.94},
+#                "reason":"goblin synergy"}]},
+#              {"key":"similar","cards":[{"name":"Crime Novelist",…,"score":40,"reason":"like Skirk Prospector"}]},
+#              {"key":"staples","cards":[{"name":"Arcane Signet",…,"score":35,"reason":""}]}],
+#  "unresolved":[]}
+```
+
+Errors: empty/absent `decklist` → `422 bad_request`; unknown commander → `422 commander_not_found`; a `q` that doesn't parse → `422 bad_request` (or `unsupported_operator`).
+
 ### `?projection=<comma-list>`
 
 Supported on `/cards/:id`, `/cards/named`, `/cards/search`, `/cards/:id/similar`. Comma-separated dotted paths (`name`, `prices.usd`, `card_faces.0.name`). Top-level key must be a real Scryfall card field (or the synthetic `similarity` on `/similar`). Depth cap 6. Missing paths emit `null` so response shape stays stable. Bad input → `422 invalid_projection`.

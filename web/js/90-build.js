@@ -14,6 +14,7 @@ const BUILD_STEPS = [
   { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
   { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
   { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
+  { title: "Top cards", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
   { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
   { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
 ];
@@ -439,7 +440,8 @@ async function _ensureCardMeta(names) {
 }
 
 const _LAND_STEP = 6;
-const _CUT_STEP = 7;
+const _TOP_STEP = 7;
+const _CUT_STEP = 8;
 // Mana-base model for 37 lands by commander colour count; basics absorb a
 // different land target. Categories match the analysis `lands.categories`.
 const _LAND_MIX = {
@@ -707,6 +709,9 @@ function _swapBtn(c, compact) {
   const prod = (c.produced_mana || []).filter((x) => "WUBRG".includes(x)).join("");
   return `<button type="button" class="build-add" data-build-swap="${escapeHtml(c.name)}" data-build-swap-produces="${prod}">${compact ? "⇄" : "⇄ swap"}</button>`;
 }
+function _scoreChip(c) {
+  return c.score == null ? "" : `<span class="build-score" aria-label="Score ${c.score} of 100">${c.score}</span>`;
+}
 function _buildCardRows(cards) {
   _buildLastCards = cards || [];
   const control = (c, compact) => _addBtn(c.name, _buildMaxed(c.name), compact) + _swapBtn(c, compact);
@@ -717,7 +722,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -725,10 +730,10 @@ function _buildCardRows(cards) {
     const usd = c.prices && c.prices.usd ? formatUsd(c.prices.usd) : "";
     // Cost is trusted symbol HTML (renderSymbols escapes its own text), so
     // keep it out of the escaped text join and prepend it.
-    const textMeta = [c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
+    const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
     const meta = [cost, textMeta].filter(Boolean).join(" · ");
     return `<li data-id="${escapeHtml(c.id || "")}" data-preview="">
-      <span class="build-card-name">${escapeHtml(c.name)}</span>${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
+      <span class="build-card-name">${escapeHtml(c.name)}</span>${_scoreChip(c)}${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
       <span class="help">${meta}</span>
       ${control(c, false)}</li>`;
   }).join("")}</ul>`;
@@ -738,13 +743,13 @@ function _buildCardRows(cards) {
 // the step's recommended filter (e.g. "pred:ramp", "t:land") — offered as a
 // toggle so search complements the auto-suggestions. Results reuse the
 // +add rows, so adding from here behaves like adding a suggestion.
-function _buildSearchPanelHtml(slotPred, open) {
+function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
   const on = (id) => (_buildPrefs[id] ? " checked" : "");
   const slotChk = slotPred
     ? `<label><input type="checkbox" id="bsSlot"${on("bsSlot")}> This slot only</label>`
     : "";
-  const sortOpts = [["edhrec", "EDHREC rank"], ["name", "name"], ["usd", "price"], ["released", "newest"], ["relevance", "best match"]]
-    .map(([v, l]) => `<option value="${v}"${_buildPrefs.bsSort === v ? " selected" : ""}>${l}</option>`).join("");
+  const sortOpts = [["top", "Top score"], ["edhrec", "EDHREC rank"], ["name", "name"], ["usd", "price"], ["released", "newest"], ["relevance", "best match"]]
+    .map(([v, l]) => `<option value="${v}"${sort === v ? " selected" : ""}>${l}</option>`).join("");
   const summary = open ? "Recommendations" : "Search cards to add";
   return `<details class="build-search"${open ? " open" : ""}><summary>${summary}</summary>
     <div class="build-search-body" data-slot="${escapeHtml(slotPred || "")}">
@@ -809,8 +814,8 @@ async function _runBuildSearch() {
     parts.push(types.length > 1 ? `(${types.join(" or ")})` : types[0]);
   }
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
-  if (!parts.length) { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
+  if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   // Ramp step: a land only counts as ramp if it makes extra mana or plays
   // extra lands — drop plain fixing/utility lands the classifier tags ramp.
   const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
@@ -819,7 +824,16 @@ async function _runBuildSearch() {
     echo.textContent = `filter: ${parts.join(" ")}${rampMode ? " (ramp lands only)" : ""}  ·  sort: ${sort}`;
   }
   out.innerHTML = `<p class="empty">Searching…</p>`;
+  _buildLastTop = null;
   try {
+    if (sort === "top") {
+      // Scored server-side against the whole deck; cards already in it never come back.
+      const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), q: parts.join(" ") || null });
+      if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+      _buildLastTop = top;
+      out.innerHTML = _topSectionsHtml(top);
+      return;
+    }
     // Full page (no limit): hide-in-deck and ramp-land filter client-side,
     // and a deck can hold most of the top 40.
     const res = await api(`/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`);
@@ -961,6 +975,7 @@ async function _renderBuildStep() {
     else if (step === 2) await _renderBuildStep2(body);
     else if (step >= 3 && step <= 5) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
     else if (step === _LAND_STEP) await _renderBuildStep6(body, entering);
+    else if (step === _TOP_STEP) await _renderBuildTopStep(body);
     else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
     // Fill the commander theme chips in whichever step just rendered a
@@ -1267,6 +1282,35 @@ function _cutPanelHtml(cuts, slot) {
 }
 
 let _buildCutSlot = null;
+const _TOP_SECTIONS = { commander: "For your commander", similar: "Like your deck", staples: "Staples" };
+
+let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
+function _topSectionsHtml(top) {
+  const sections = ((top && top.sections) || []).filter((s) => s.cards.length);
+  const html = sections.length
+    ? sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>${_buildCardRows(s.cards)}`).join("")
+    : `<p class="empty">Nothing to suggest.</p>`;
+  _buildLastCards = sections.flatMap((s) => s.cards);
+  return html;
+}
+
+// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other.
+async function _nearCombos(decklist) {
+  const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decklist }),
+  }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
+  const [owned, buy] = await Promise.all([_nearCombo(true), _nearCombo(false)]);
+  return owned.concat(buy);
+}
+
+async function _renderBuildTopStep(body) {
+  body.innerHTML = `<div id="buildTopCombos"></div>${_buildSearchPanelHtml(null, true, "top")}`;
+  const [near] = await Promise.all([_nearCombos(_buildDecklist()), _runBuildSearch()]);
+  const el = $("#buildTopCombos");
+  if (el && _build.step === _TOP_STEP) el.innerHTML = _renderComboPanel([], near);
+}
+
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
@@ -1286,32 +1330,108 @@ async function _renderBuildStep7(body) {
     <div class="build-cmd" id="buildSaveRow">${_buildSaveRowHtml()}</div>
     <div id="buildSaveStatus" class="help"></div>
     <div id="buildReviewSummary"></div>
+    <div id="buildHand"></div>
     <div id="buildTurn7"><p class="help">Goldfishing…</p></div>`;
   _renderReviewSummary();
+  _buildHand = null;  // the deck may have changed since the last hand
+  _renderSampleHand();
   const decklist = _buildDecklist();
-  // Owned and to-buy combos fetched apart, so neither group crowds out the other.
-  const nearCombos = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decklist }),
-  }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
-  const [gf, mull, combos, owned, buy] = await Promise.all([
-    _buildPost("/decks/goldfish", { decklist, hands: 400, seed: 42 }).catch(() => null),
-    _buildPost("/decks/mulligan", { decklist, hands: 400, seed: 42 }).catch(() => null),
+  const [gf, combos] = await Promise.all([
+    _buildPost("/decks/goldfish?turns=7", { decklist, hands: 400, seed: 42 }).catch(() => null),
     _buildPost("/decks/combos", { decklist }).catch(() => null),
-    nearCombos(true),
-    nearCombos(false),
+    _ensureCmdCard(),
+    _buildAnalyze(),  // the land odds need this deck's land count, not a stale one
   ]);
   const t7 = $("#buildTurn7");
   if (!t7) return;  // navigated away while goldfishing
-  const keep = mull && mull.stats ? (mull.stats.keep_rate * 100).toFixed(0) + "%" : "—";
-  const last = (arr) => (Array.isArray(arr) && arr.length ? arr[arr.length - 1] : 0);
-  const gfLine = gf
-    ? `<p class="help">Goldfish (${gf.sims} sims, ${gf.turns} turns): by turn ${gf.turns}, avg <strong>${last(gf.avg_mana_by_turn).toFixed(1)}</strong> mana &amp; <strong>${last(gf.avg_lands_in_play_by_turn).toFixed(1)}</strong> lands in play; ${gf.mulligans_taken} mulligans across the run.</p>`
-    : "";
+  const lands = (_buildAnalysis && _buildAnalysis.counts && _buildAnalysis.counts.land) || 0;
+  const cmdMv = _buildCmdCard ? _buildCmdCard.cmc : 0;
+  const mana = (gf && gf.avg_mana_by_turn) || [];
   t7.innerHTML = `
-    <p class="help">Keepable opening hands: <strong>${keep}</strong></p>
-    ${gfLine}
-    ${_renderComboPanel(combos && combos.combos, owned.concat(buy))}`;
+    <h3>Lands in opening hand</h3>${_renderLandOdds(_buildLibrary().length, lands)}
+    ${mana.length ? `<h3>Mana by turn${cmdMv ? ` · commander at ${cmdMv}` : ""}</h3>
+      ${_miniBars(mana.map((m, i) => ({ label: `T${i + 1}`, value: m, text: m.toFixed(1) })), "Mana by turn", cmdMv)}` : ""}
+    ${_renderComboPanel(combos && combos.combos, [])}`;
+}
+
+// P(k lands in an n-card hand), k = 0..n, from `size` cards holding `lands` lands.
+function _landOdds(size, lands, n = 7) {
+  const comb = (a, b) => {
+    if (b < 0 || b > a) return 0;
+    let r = 1;
+    for (let i = 1; i <= b; i++) r = (r * (a - b + i)) / i;
+    return r;
+  };
+  const all = comb(size, n);
+  return Array.from({ length: n + 1 }, (_, k) => (all ? (comb(lands, k) * comb(size - lands, n - k)) / all : 0));
+}
+
+function _renderLandOdds(size, lands) {
+  return _miniBars(_landOdds(size, lands).map((p, k) => ({
+    label: String(k), value: p, text: `${Math.round(p * 100)}%`, muted: k < 2 || k > 4,
+  })), "Lands in opening hand");
+}
+
+// Column chart in the curve's style; `mark` draws a dashed level across it.
+function _miniBars(cols, label, mark) {
+  const max = Math.max(1e-9, mark || 0, ...cols.map((c) => c.value));
+  const pct = (v) => Math.round((v / max) * 100);
+  const line = mark ? `<div class="deck-curve-target" style="bottom: ${pct(mark)}%"></div>` : "";
+  return `<div class="deck-curve" aria-label="${escapeHtml(label)}">${cols.map((c) => `<div class="deck-curve-col">
+      <span class="deck-curve-count">${escapeHtml(c.text)}</span>
+      <div class="deck-curve-track">${line}<div class="deck-curve-bar${c.muted ? " is-muted" : ""}" style="height: ${pct(c.value)}%"></div></div>
+      <span class="deck-curve-label">${escapeHtml(c.label)}</span></div>`).join("")}</div>`;
+}
+
+let _buildHand = null;  // { library: shuffled names, drawn: cards shown }
+function _buildLibrary() {
+  const lib = [];
+  for (const [name, qty] of Object.entries(_build.deck)) for (let i = 0; i < qty; i++) lib.push(name);
+  return lib;
+}
+function _shuffled(list, rng = Math.random) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function _newHand(rng) {
+  _buildHand = { library: _shuffled(_buildLibrary(), rng), drawn: 7 };
+}
+async function _renderSampleHand() {
+  if (!$("#buildHand")) return;
+  if (!_buildHand) _newHand();
+  const hand = _buildHand.library.slice(0, _buildHand.drawn);
+  await _ensureCardMeta(hand);
+  const el = $("#buildHand");
+  if (!el) return;
+  const meta = (n) => _cardMetaCache[n.toLowerCase()] || {};
+  const lands = hand.filter((n) => _isLandType(meta(n).type_line)).length;
+  const card = (n) => (meta(n).img
+    ? `<img src="${escapeHtml(meta(n).img)}" alt="${escapeHtml(n)}" loading="lazy">`
+    : `<span class="build-hand-name">${escapeHtml(n)}</span>`);
+  el.innerHTML = `<h3>Sample hand · ${plural(lands, "land")}</h3>
+    <div class="build-hand">${hand.map(card).join("")}</div>
+    <div class="build-cmd">
+      <button type="button" data-build-hand="new">New hand</button>
+      <button type="button" data-build-hand="draw"${_buildHand.drawn >= _buildHand.library.length ? " disabled" : ""}>Draw</button>
+    </div>`;
+}
+
+function _missingDecklist(missing) {
+  return missing.map((m) => `${m.qty_missing} ${m.name}`).join("\n");
+}
+let _buildFinishCost = { key: null, text: "" };
+async function _renderFinishCost(missing) {
+  const key = _missingDecklist(missing || []);
+  if (key && _buildFinishCost.key !== key) {
+    const res = await _buildPost("/decks/price", { decklist: key }).catch(() => null);
+    _buildFinishCost = { key, text: res ? ` · ${formatUsd(res.total_usd)} to complete` : "" };
+  }
+  const el = $("#buildFinishCost");
+  if (el) el.textContent = key ? _buildFinishCost.text : "";
 }
 
 // Analysis-driven half of the review: colour balance, unresolved names, and
@@ -1331,7 +1451,7 @@ async function _renderReviewSummary() {
   const inv = a.inventory_summary;
   const invBlock = inv
     ? `<div class="build-review-block"><h3>Ownership</h3>
-        <p class="help">${inv.owned_cards_in_deck} / ${plural(inv.total_cards_in_deck, "card")} owned (${formatPct(inv.coverage_pct)}) · ${inv.total_missing_count} missing${inv.missing_on_wishlist ? ` · ${inv.missing_on_wishlist} on wishlist` : ""}</p></div>`
+        <p class="help">${inv.owned_cards_in_deck} / ${plural(inv.total_cards_in_deck, "card")} owned (${formatPct(inv.coverage_pct)}) · ${inv.total_missing_count} missing${inv.missing_on_wishlist ? ` · ${inv.missing_on_wishlist} on wishlist` : ""}<span id="buildFinishCost"></span></p></div>`
     : "";
   const lands = (a.counts && a.counts.land) || 0;
   // Same inputs as step 6: await the glyph fetch, then the mana-source tally.
@@ -1345,6 +1465,7 @@ async function _renderReviewSummary() {
       ${_renderManaRadar(a.pips || {}, sources)}</div>
     ${unresolved}
     ${invBlock}`;
+  _renderFinishCost(a.missing_cards);
 }
 
 // Toggle which slot splits the decklist on the review step. The chip's active
@@ -1575,7 +1696,8 @@ buildPaneEl.addEventListener("click", async (e) => {
       await _renderDeckPanel();
       if ($("#buildCutList")) await _renderBuildStep();
     } else {
-      if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
+      if ($("#bsResults") && _buildLastTop) $("#bsResults").innerHTML = _topSectionsHtml(_buildLastTop);
+      else if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
     }
     return;
   }
@@ -1608,6 +1730,13 @@ buildPaneEl.addEventListener("click", async (e) => {
     for (const n of Object.keys(alloc)) _build.deck[n] = (_build.deck[n] || 0) + alloc[n];
     _saveBuild();
     await _renderBuildStep();
+    return;
+  }
+  const handBtn = e.target.closest("[data-build-hand]");
+  if (handBtn) {
+    if (handBtn.dataset.buildHand === "draw" && _buildHand) _buildHand.drawn += 1;
+    else _newHand();
+    await _renderSampleHand();
     return;
   }
   const cutSlot = e.target.closest("[data-build-cut-slot]");

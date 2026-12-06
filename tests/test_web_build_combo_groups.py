@@ -75,7 +75,15 @@ def test_empty_groups_are_left_out(tmp_path: Path) -> None:
     assert _render(tmp_path, [], []).strip() == ""
 
 
-def test_review_fetches_owned_and_missing_apart() -> None:
-    body = _fn(BUILD, "_renderBuildStep7")
+def test_one_card_away_combos_fetch_owned_and_missing_apart() -> None:
+    body = _fn(BUILD, "_nearCombos")
     assert "near-combos?missing=1" in body and "owned=${owned}" in body
-    assert "nearCombos(true)" in body and "nearCombos(false)" in body
+    assert "_nearCombo(true)" in body and "_nearCombo(false)" in body
+
+
+def test_top_cards_step_suggests_combos_and_review_keeps_only_complete_ones() -> None:
+    top = _fn(BUILD, "_renderBuildTopStep")
+    assert "_nearCombos(" in top and "_renderComboPanel([]," in top
+    review = _fn(BUILD, "_renderBuildStep7")
+    assert "near-combos" not in review and "_nearCombos(" not in review
+    assert "_renderComboPanel(combos && combos.combos, [])" in review
