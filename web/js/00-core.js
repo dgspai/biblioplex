@@ -16,6 +16,7 @@ function bracketLabel(b, total) { return window.bibliohelpers.bracketLabel(b, to
 // Inline SVG icons (currentColor, so they follow the theme).
 const _svg = (body) => `<svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const ICON_BOX = _svg('<path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/>');
+const ICON_HEART = _svg('<path d="M8 13.6S2 10.1 2 6.1A3 3 0 0 1 8 4.6a3 3 0 0 1 6 1.5c0 4-6 7.5-6 7.5z"/>');
 const ICON_STAR = _svg('<path d="M8 1.8l1.9 4.1 4.4.5-3.3 3 .9 4.4L8 11.6l-3.9 2.2.9-4.4-3.3-3 4.4-.5z"/>');
 const form = $("#searchForm");
 const qInput = $("#q");
@@ -731,6 +732,7 @@ function renderDetail(card, faceIdx, target) {
     <div class="detail-header">
       <h2>${escapeHtml(view.name || "?")}${_ownedBadge(card.oracle_id)}</h2>
       <div class="detail-actions">
+        ${_favBtn(card.oracle_id)}
         ${buildDetailActions(card)}
         <button type="button" class="copy-id" data-copy="${escapeHtml(card.id || "")}" title="Copy card id">copy id</button>
         ${scryLink}

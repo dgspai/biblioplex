@@ -433,6 +433,12 @@ CREATE TABLE IF NOT EXISTS wishlist (
 CREATE INDEX IF NOT EXISTS wishlist_oracle_id_idx ON wishlist (oracle_id);
 CREATE INDEX IF NOT EXISTS wishlist_card_name_lower_idx ON wishlist (lower(card_name));
 
+-- Cards the user marks by hand; never touched by a Deckbox sync.
+CREATE TABLE IF NOT EXISTS favorites (
+    oracle_id   uuid        PRIMARY KEY REFERENCES cards(oracle_id) ON DELETE CASCADE,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
 -- D18.17: import history. Every CSV that goes through a sync endpoint is
 -- kept verbatim so an operator can re-download exactly what was applied and
 -- diff two syncs. Content lives in a `bytea` rather than on disk: a Deckbox

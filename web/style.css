@@ -307,10 +307,10 @@ ul.cards .sort-info {
 
 .detail-pane h2 { font-size: var(--fs-lg); margin: 0; }
 .detail-pane .detail-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   margin: 0 0 4px;
 }
-.detail-pane .detail-actions { display: flex; gap: 6px; align-items: center; }
+.detail-pane .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .detail-pane .detail-actions button {
   padding: 2px 8px; font-size: var(--fs-xs); border-radius: var(--radius-sm);
   background: var(--bg-elev); color: var(--fg-muted);
@@ -719,6 +719,9 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 }
 .wanted-icon { color: var(--warn); }
 .owned-icon { color: var(--accent); }
+.fav-icon { color: var(--danger); }
+.fav-icon svg, .fav-toggle[aria-pressed="true"] svg { fill: currentColor; }
+.detail-pane .detail-actions .fav-toggle[aria-pressed="true"] { color: var(--danger); }
 .icon { width: 1em; height: 1em; vertical-align: -0.15em; }
 #themeToggle .icon, #randomBtn .icon { width: 16px; height: 16px; vertical-align: middle; }
 

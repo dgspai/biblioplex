@@ -81,7 +81,7 @@ def test_one_card_away_combos_fetch_owned_and_missing_apart() -> None:
     assert "_nearCombo(true)" in body and "_nearCombo(false)" in body
 
 
-def test_top_cards_step_suggests_combos_and_review_keeps_only_complete_ones() -> None:
+def test_recommendations_step_suggests_combos_and_review_keeps_only_complete_ones() -> None:
     top = _fn(BUILD, "_renderBuildTopStep")
     assert "_nearCombos(" in top and "_renderComboPanel([]," in top
     review = _fn(BUILD, "_renderBuildStep7")

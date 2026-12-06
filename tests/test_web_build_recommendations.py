@@ -92,9 +92,9 @@ def test_every_panel_offers_top_score_and_the_step_preselects_it() -> None:
     assert '_buildSearchPanelHtml(null, true, "top")' in _fn(BUILD, "_renderBuildTopStep")
 
 
-def test_top_sort_asks_top_cards_with_the_panel_filter() -> None:
+def test_top_sort_asks_recommendations_with_the_panel_filter() -> None:
     run = _fn(BUILD, "_runBuildSearch")
-    assert '"/decks/top-cards' in run and "q: parts.join" in run
+    assert '"/decks/recommendations' in run and "q: parts.join" in run
     assert "_topSectionsHtml(" in run
 
 
@@ -103,7 +103,15 @@ def test_view_switch_rerenders_sections() -> None:
     assert "_buildLastTop" in click
 
 
-def test_top_cards_step_sits_between_lands_and_cut() -> None:
+def test_recommendations_step_sits_between_lands_and_cut() -> None:
     titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:10]]
-    assert titles[5:9] == ["Lands", "Top cards", "Cut", "Review"]
+    assert titles[5:9] == ["Lands", "Recommendations", "Cut", "Review"]
     assert "const _TOP_STEP = 7;" in BUILD and "const _CUT_STEP = 8;" in BUILD
+
+
+def test_favorites_section_leads_and_panel_can_filter_to_favorites() -> None:
+    sections = _const(BUILD, "_TOP_SECTIONS")
+    assert sections.index('favorites: "Favorites"') < sections.index("commander:")
+    assert 'id="bsFav"' in _fn(BUILD, "_buildSearchPanelHtml")
+    assert 'parts.push("is:favorite")' in _fn(BUILD, "_runBuildSearch")
+    assert "bsFav: false" in _const(BUILD, "_BUILD_PREF_DEFAULTS")

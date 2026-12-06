@@ -395,6 +395,14 @@ Manual per-card override: `{"oracle_id": "<uuid>", "quantity": <int>}`. `quantit
 
 Drops every wishlist row.
 
+### `GET /favorites/oracle-ids`
+
+Flat list of favorite oracle ids, like `/wishlist/oracle-ids`. For the cards themselves, search `is:favorite`.
+
+### `PUT /favorites/{oracle_id}` / `DELETE /favorites/{oracle_id}`
+
+Mark or unmark a card as a favorite; it covers every printing. Both are idempotent and answer `{"object":"favorite","oracle_id":"<uuid>","favorite":true|false}`. `PUT` with an unknown `oracle_id` → `404 not_found`. A Deckbox sync never touches favorites.
+
 ### `GET /uploads`
 
 History of every CSV applied through a sync endpoint, newest first, with the counts each import produced. `?kind=inventory|wishlist` filters; `?limit=` caps at 200. File content is **not** included — browsing history stays cheap.
@@ -876,7 +884,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Sorted by gap ASC (smallest gap first). Empty-deck short-circuits — no runaway all-combos scan. Errors: same envelope as `/decks/combos` plus `missing` out of `[1, 3]` → 422 and `limit` out of `[1, 100]` → 422.
 
-### `POST /decks/top-cards?limit=12`
+### `POST /decks/recommendations?limit=12`
 
 Cards that fit the deck, each with a deterministic **score** (0–100):
 
@@ -887,13 +895,13 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 | fit | 20 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
 | popularity | 15 | EDHREC rank |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section, by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \
   --data '{"decklist": "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Skirk Prospector", "q": "f:commander id<=r is:owned"}' \
-  'http://localhost:8000/decks/top-cards?limit=1'
-# {"object":"top_cards",
+  'http://localhost:8000/decks/recommendations?limit=1'
+# {"object":"recommendations",
 #  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"score":56,
 #                "score_parts":{"synergy":0.63,"likeness":0.0,"fit":1.0,"popularity":0.94},
 #                "reason":"goblin synergy"}]},

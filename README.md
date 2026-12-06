@@ -52,6 +52,7 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 - Track card counts, estimated value and import history, and re-download any past import.
 - Filter any search by what you own (`in:inventory`, `owned:0`) or want (`is:wanted`).
 - Filter the inventory and wishlist with the same search syntax as Cards; plain names still work.
+- Mark cards as favorites (every printing at once) and find them with `is:favorite`.
 - See the exact printing you own and colour-coded role tags on every row.
 
 **Decks**
@@ -86,8 +87,8 @@ On a phone, the sidebar becomes a bottom tab bar and each list opens its detail 
 
 | | | | | | |
 |---|---|---|---|---|---|
-| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> | <img src="docs/images/mobile-top-cards.jpg" alt="Phone: Top cards step, scored owned cards for the commander" width="200"> |
-| Search | Card detail | Filter | Deck | Inventory (light theme) | Top cards |
+| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> | <img src="docs/images/mobile-recommendations.jpg" alt="Phone: Recommendations step, favorites first, then cards for the commander, each with a score" width="200"> |
+| Search | Card detail | Filter | Deck | Inventory (light theme) | Recommendations |
 
 ## Install
 
@@ -177,7 +178,7 @@ With the stack running, add the server to Claude Code:
 claude mcp add --transport http biblioplex http://localhost:8000/mcp
 ```
 
-Other clients take the same URL as a streamable-HTTP server. **20 of the 79 tools write data** (decks, collection, wishlist), so set `MCP_AUTH_TOKEN` in `.env` (`openssl rand -hex 32`) and pass `--header "Authorization: Bearer $MCP_AUTH_TOKEN"` whenever anything but you can reach the API. Then try:
+Other clients take the same URL as a streamable-HTTP server. **22 of the 84 tools write data** (decks, collection, wishlist, favorites), so set `MCP_AUTH_TOKEN` in `.env` (`openssl rand -hex 32`) and pass `--header "Authorization: Bearer $MCP_AUTH_TOKEN"` whenever anything but you can reach the API. Then try:
 
 - "Which Commander-legal red-green ramp creatures do I already own, and which is most played?"
 - "Evaluate my <deck name> deck: bracket, combos in it, combos one card away, and what to add for card advantage."
@@ -248,7 +249,7 @@ How Biblioplex uses each site. For trademarks and affiliation, see [Disclaimers]
 **Value beyond the bulk data**
 - Vector similarity search over oracle text (pgvector + SentenceTransformer embeddings)
 - Rules-layer classification of cards into deckbuilding roles (ramp / card-advantage / disruption / removal / plan)
-- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts / top-cards endpoints — all MCP-exposed
+- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts / recommendations endpoints — all MCP-exposed
 - Multi-face flattening into searchable columns plus reversible-card splitting into per-face rows
 - Local-only operation designed to reduce automated load on Scryfall's API
 

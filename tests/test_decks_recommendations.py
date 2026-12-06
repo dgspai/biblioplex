@@ -1,4 +1,4 @@
-"""Router tests for ``POST /decks/top-cards``."""
+"""Router tests for ``POST /decks/recommendations``."""
 
 from __future__ import annotations
 
@@ -29,12 +29,14 @@ class _FakeResult:
         return self._rows[0] if self._rows else None
 
 
-def _slim(n: int, name: str, rank: int | None = None) -> Any:
+def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
-                           predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None)
+                           predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
+                           favorite=favorite)
 
 
-SLIM = [_slim(50, "Skirk Prospector"), _slim(51, "Goblin Recruiter"), _slim(52, "Sol Ring", 1)]
+SLIM = [_slim(50, "Skirk Prospector"), _slim(51, "Goblin Recruiter"), _slim(52, "Sol Ring", 1),
+        _slim(53, "Lightning Greaves", favorite=True)]
 SYNERGY = [SimpleNamespace(oracle_id=UUID(int=1050), score=4.0, best=5.0, tags=["goblin synergy"])]
 LIKE = [SimpleNamespace(id=UUID(int=51), sim=3.2, seeds=["Goblin Matron", "Krenko, Mob Boss"])]
 
@@ -140,7 +142,7 @@ DECK = "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Goblin Matron\n10 Mountain\n1 N
 async def _post(app: FastAPI, conn: _FakeConn, body: dict[str, Any]) -> Any:
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        return await ac.post("/decks/top-cards", json=body)
+        return await ac.post("/decks/recommendations", json=body)
 
 
 @pytest.mark.asyncio
@@ -160,15 +162,16 @@ async def test_sections_carry_full_card_score_and_reason(app: FastAPI) -> None:
     r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK})
     assert r.status_code == 200
     body = r.json()
-    assert body["object"] == "top_cards"
+    assert body["object"] == "recommendations"
     assert body["unresolved"] == ["Nonsense Card"]
     got = {s["key"]: [(c["name"], c["reason"]) for c in s["cards"]] for s in body["sections"]}
     assert got == {
+        "favorites": [("Lightning Greaves", "")],
         "commander": [("Skirk Prospector", "goblin synergy")],
         "similar": [("Goblin Recruiter", "like Goblin Matron, Krenko, Mob Boss")],
         "staples": [("Sol Ring", "")],
     }
-    skirk = body["sections"][0]["cards"][0]
+    skirk = body["sections"][1]["cards"][0]
     assert skirk["score_parts"]["synergy"] == 0.8
     assert 0 <= skirk["score"] <= 100
 
@@ -179,6 +182,7 @@ async def test_default_query_is_legal_nonland_in_colours(app: FastAPI) -> None:
     await _post(app, conn, {"decklist": DECK})
     slim = conn.sql["slim"]
     assert "legalities" in slim and "color_identity <@" in slim and "NOT LIKE" in slim
+    assert "FROM favorites" in slim  # favorites join the pool, still under the filter
 
 
 @pytest.mark.asyncio
@@ -198,5 +202,5 @@ async def test_no_commander_skips_synergy(app: FastAPI) -> None:
     assert "synergy" not in conn.sql
 
 
-def test_top_cards_is_a_readonly_mcp_tool() -> None:
-    assert "decklist_top_cards" in MCP_READONLY_POSTS
+def test_recommendations_is_a_readonly_mcp_tool() -> None:
+    assert "decklist_recommendations" in MCP_READONLY_POSTS

@@ -14,7 +14,7 @@ const BUILD_STEPS = [
   { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
   { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
   { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
-  { title: "Top cards", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
+  { title: "Recommendations", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
   { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
   { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
 ];
@@ -82,7 +82,7 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsSort: "edhrec", dlView: "list", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", recView: "list" };
 function _loadBuildPrefs() {
   try { return { ..._BUILD_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) }; }
   catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
@@ -722,7 +722,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -733,7 +733,7 @@ function _buildCardRows(cards) {
     const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
     const meta = [cost, textMeta].filter(Boolean).join(" · ");
     return `<li data-id="${escapeHtml(c.id || "")}" data-preview="">
-      <span class="build-card-name">${escapeHtml(c.name)}</span>${_scoreChip(c)}${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
+      <span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_scoreChip(c)}${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
       <span class="help">${meta}</span>
       ${control(c, false)}</li>`;
   }).join("")}</ul>`;
@@ -763,6 +763,7 @@ function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
         ${slotChk}
         <label><input type="checkbox" id="bsHide"${on("bsHide")}> Hide cards in deck</label>
         <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned only</label>
+        <label><input type="checkbox" id="bsFav"${on("bsFav")}> Favorites only</label>
         <label>Sort <select id="bsSort">${sortOpts}</select></label>
         <button type="button" id="bsGo" class="btn btn--primary">Search</button>
         ${_viewToggle("recView")}
@@ -814,6 +815,7 @@ async function _runBuildSearch() {
     parts.push(types.length > 1 ? `(${types.join(" or ")})` : types[0]);
   }
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
+  if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
   if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   // Ramp step: a land only counts as ramp if it makes extra mana or plays
@@ -828,7 +830,7 @@ async function _runBuildSearch() {
   try {
     if (sort === "top") {
       // Scored server-side against the whole deck; cards already in it never come back.
-      const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), q: parts.join(" ") || null });
+      const top = await _buildPost("/decks/recommendations", { decklist: _buildDecklist(), q: parts.join(" ") || null });
       if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);
@@ -1282,7 +1284,7 @@ function _cutPanelHtml(cuts, slot) {
 }
 
 let _buildCutSlot = null;
-const _TOP_SECTIONS = { commander: "For your commander", similar: "Like your deck", staples: "Staples" };
+const _TOP_SECTIONS = { favorites: "Favorites", commander: "For your commander", similar: "Like your deck", staples: "Staples" };
 
 let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
 function _topSectionsHtml(top) {
