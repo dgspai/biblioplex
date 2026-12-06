@@ -68,12 +68,12 @@ const _FILTER_FIELDS = [
   { id: "set", label: "Set", kind: "text", suggest: _fSuggestSets,
     term: (v) => `set:${(v.match(/\(([^)]+)\)$/) || [, v])[1]}` },
   { id: "collection", label: "Collection", kind: "chips",
-    options: [["owned", "Owned"], ["unowned", "Not owned"], ["wanted", "Wanted"]],
+    options: [["owned", "Owned"], ["unowned", "Not owned"], ["wanted", "Wanted"], ["favorite", "Favorite"]],
     term: (v) => v.map((x) => `is:${x}`).join(" ") },
 ];
 
 // What each section already filters by itself: a field id or a chip value.
-const _FILTER_OMIT = { invQ: ["owned", "unowned"], wlQ: ["wanted"], bsQ: ["owned", "unowned", "format", "land"] };
+const _FILTER_OMIT = { invQ: ["owned", "unowned"], wlQ: ["wanted"], bsQ: ["owned", "unowned", "favorite", "format", "land"] };
 
 function _filterQuery(values) {
   return _FILTER_FIELDS.map((f) => values[f.id] ? f.term(values[f.id]) : "").filter(Boolean).join(" ");
