@@ -885,7 +885,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
   --data '{"decklist": "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Skirk Prospector", "owned": true}' \
   'http://localhost:8000/decks/top-cards?limit=6'
 # {"object":"top_cards",
-#  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"reason":"goblin synergy, typal goblin"}]},
+#  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"reason":"goblin synergy"}]},
 #              {"key":"similar","cards":[{"name":"Reckless Barbarian",…,"reason":"like Skirk Prospector"}]},
 #              {"key":"staples","cards":[{"name":"Sol Ring",…,"reason":""}]}],
 #  "unresolved":[]}

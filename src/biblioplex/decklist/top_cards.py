@@ -20,7 +20,7 @@ def similar_reason(seed_names: Sequence[str]) -> str:
 
 
 def tags_reason(tags_rarest_first: Sequence[str]) -> str:
-    return ", ".join(t.replace("-", " ") for t in tags_rarest_first[:2])
+    return tags_rarest_first[0].replace("-", " ") if tags_rarest_first else ""
 
 
 def stat_fit(

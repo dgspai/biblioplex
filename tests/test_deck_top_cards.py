@@ -53,8 +53,8 @@ def test_similar_reason_names_two_then_counts_the_rest() -> None:
     assert similar_reason(["A", "B", "C", "D"]) == "like A, B +2"
 
 
-def test_tags_reason_humanises_the_two_rarest_tags() -> None:
-    assert tags_reason(["synergy-token", "sacrifice-outlet", "ramp"]) == "synergy token, sacrifice outlet"
+def test_tags_reason_names_only_the_rarest_tag() -> None:
+    assert tags_reason(["synergy-token", "sacrifice-outlet", "ramp"]) == "synergy token"
     assert tags_reason([]) == ""
 
 

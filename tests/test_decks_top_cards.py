@@ -154,7 +154,7 @@ async def test_sections_carry_reasons_and_each_card_once(app: FastAPI) -> None:
     assert body["unresolved"] == ["Nonsense Card"]
     got = {s["key"]: [(c["name"], c["reason"]) for c in s["cards"]] for s in body["sections"]}
     assert got == {
-        "commander": [("Skirk Prospector", "goblin synergy, typal goblin")],
+        "commander": [("Skirk Prospector", "goblin synergy")],
         "similar": [("Goblin Recruiter", "like Goblin Matron, Krenko, Mob Boss")],
         "staples": [("Sol Ring", "")],
     }
