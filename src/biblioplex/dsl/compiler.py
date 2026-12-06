@@ -909,6 +909,8 @@ def _compile_is(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
         return _compile_in_wishlist(cards)
     if value in ("unwanted", "not_wanted"):
         return sa.not_(_compile_in_wishlist(cards))
+    if value in ("favorite", "favorites", "fav"):
+        return _compile_is_favorite(cards)
     raise UnsupportedOperatorError(f"unsupported is: value: {node.value}")
 
 
@@ -930,6 +932,13 @@ def _compile_in_wishlist(cards: sa.Table) -> sa.ColumnElement[bool]:
         .select_from(wl)
         .where(sa.and_(wl.c.oracle_id == cards.c.oracle_id, wl.c.quantity > 0))
     )
+
+
+def _compile_is_favorite(cards: sa.Table) -> sa.ColumnElement[bool]:
+    """`is:favorite` — the card's oracle id is in `favorites`."""
+    fav = sa.table("favorites", sa.column("oracle_id"))
+    match = fav.c.oracle_id == cards.c.oracle_id
+    return sa.exists(sa.select(sa.literal(1)).select_from(fav).where(match))
 
 
 def _compile_quantity(

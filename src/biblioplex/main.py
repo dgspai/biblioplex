@@ -39,6 +39,7 @@ from biblioplex.routers.combos import router as combos_router
 from biblioplex.routers.commanders import router as commanders_router
 from biblioplex.routers.deck_library import router as deck_library_router
 from biblioplex.routers.decks import router as decks_router
+from biblioplex.routers.favorites import router as favorites_router
 from biblioplex.routers.health import router as health_router
 from biblioplex.routers.inventory import router as inventory_router
 from biblioplex.routers.uploads import router as uploads_router
@@ -195,6 +196,7 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     },
     {"name": "inventory", "description": "Card collection inventory and Deckbox sync."},
     {"name": "wishlist", "description": "Wanted-card list from a Deckbox wishlist export."},
+    {"name": "favorites", "description": "Cards marked as favorites by hand."},
     {"name": "uploads", "description": "History of imported CSV files (D18.17)."},
     {"name": "admin", "description": "Bulk re-ingest pipeline."},
     {"name": "health", "description": "Liveness + readiness probe."},
@@ -408,6 +410,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(deck_library_router)
     app.include_router(inventory_router)
     app.include_router(wishlist_router)
+    app.include_router(favorites_router)
     app.include_router(uploads_router)
     _install_mcp_auth_middleware(app, resolved.mcp_auth_token)
     # D17.1 — mount the MCP transport last, once every route is

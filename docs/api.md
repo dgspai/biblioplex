@@ -395,6 +395,14 @@ Manual per-card override: `{"oracle_id": "<uuid>", "quantity": <int>}`. `quantit
 
 Drops every wishlist row.
 
+### `GET /favorites/oracle-ids`
+
+Flat list of favorite oracle ids, like `/wishlist/oracle-ids`. For the cards themselves, search `is:favorite`.
+
+### `PUT /favorites/{oracle_id}` / `DELETE /favorites/{oracle_id}`
+
+Mark or unmark a card as a favorite; it covers every printing. Both are idempotent and answer `{"object":"favorite","oracle_id":"<uuid>","favorite":true|false}`. `PUT` with an unknown `oracle_id` → `404 not_found`. A Deckbox sync never touches favorites.
+
 ### `GET /uploads`
 
 History of every CSV applied through a sync endpoint, newest first, with the counts each import produced. `?kind=inventory|wishlist` filters; `?limit=` caps at 200. File content is **not** included — browsing history stays cheap.

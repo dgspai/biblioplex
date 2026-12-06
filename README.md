@@ -52,6 +52,7 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 - Track card counts, estimated value and import history, and re-download any past import.
 - Filter any search by what you own (`in:inventory`, `owned:0`) or want (`is:wanted`).
 - Filter the inventory and wishlist with the same search syntax as Cards; plain names still work.
+- Mark cards as favorites (every printing at once) and find them with `is:favorite`.
 - See the exact printing you own and colour-coded role tags on every row.
 
 **Decks**
@@ -177,7 +178,7 @@ With the stack running, add the server to Claude Code:
 claude mcp add --transport http biblioplex http://localhost:8000/mcp
 ```
 
-Other clients take the same URL as a streamable-HTTP server. **20 of the 79 tools write data** (decks, collection, wishlist), so set `MCP_AUTH_TOKEN` in `.env` (`openssl rand -hex 32`) and pass `--header "Authorization: Bearer $MCP_AUTH_TOKEN"` whenever anything but you can reach the API. Then try:
+Other clients take the same URL as a streamable-HTTP server. **22 of the 84 tools write data** (decks, collection, wishlist, favorites), so set `MCP_AUTH_TOKEN` in `.env` (`openssl rand -hex 32`) and pass `--header "Authorization: Bearer $MCP_AUTH_TOKEN"` whenever anything but you can reach the API. Then try:
 
 - "Which Commander-legal red-green ramp creatures do I already own, and which is most played?"
 - "Evaluate my <deck name> deck: bracket, combos in it, combos one card away, and what to add for card advantage."
