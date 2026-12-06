@@ -151,6 +151,19 @@
       <label for="invQ" class="visually-hidden">Filter owned cards</label>
       <input id="invQ" type="search" placeholder="Filter" autocomplete="off">
       <button type="button" class="icon-btn" data-filter-for="invQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
+      <label for="invSort" class="visually-hidden">Sort</label>
+      <select id="invSort">
+        <option value="name" selected>Name</option>
+        <option value="quantity">Quantity</option>
+        <option value="usd">Price</option>
+        <option value="cmc">Mana value</option>
+        <option value="edhrec">EDHREC rank</option>
+      </select>
+      <label for="invSortDir" class="visually-hidden">Sort direction</label>
+      <select id="invSortDir">
+        <option value="asc" selected>↑</option>
+        <option value="desc">↓</option>
+      </select>
       <button type="submit" class="visually-hidden">Filter</button>
       <div id="invSummary" class="inv-summary"></div>
     </form>
@@ -175,6 +188,19 @@
       <label for="wlQ" class="visually-hidden">Filter wanted cards</label>
       <input id="wlQ" type="search" placeholder="Filter" autocomplete="off">
       <button type="button" class="icon-btn" data-filter-for="wlQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
+      <label for="wlSort" class="visually-hidden">Sort</label>
+      <select id="wlSort">
+        <option value="name" selected>Name</option>
+        <option value="quantity">Quantity</option>
+        <option value="usd">Price</option>
+        <option value="cmc">Mana value</option>
+        <option value="edhrec">EDHREC rank</option>
+      </select>
+      <label for="wlSortDir" class="visually-hidden">Sort direction</label>
+      <select id="wlSortDir">
+        <option value="asc" selected>↑</option>
+        <option value="desc">↓</option>
+      </select>
       <button type="submit" class="visually-hidden">Filter</button>
       <div id="wlSummary" class="inv-summary"></div>
     </form>

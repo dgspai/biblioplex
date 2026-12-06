@@ -28,6 +28,7 @@ function _renderWlList(list) {
     return `<li class="${have ? "wl-have" : ""}" data-id="${escapeHtml(cardId)}" data-oracle="${escapeHtml(r.oracle_id || "")}" tabindex="0">
       <div class="name"><span class="inv-qty-badge">${r.quantity}×</span>${escapeHtml(r.card_name || "?")}${_ownedBadge(r.oracle_id)}</div>
       <div class="meta">${meta.join("")}</div>
+      ${_listSortInfo(r.card_raw, wlSortEl, wlSortDirEl)}
     </li>`;
   }).join("");
   wlResultsEl.innerHTML = items
@@ -48,6 +49,7 @@ async function refreshWishlistView() {
   wlResultsEl.innerHTML = `<p class="loading">Loading…</p>`;
   const params = new URLSearchParams({ page: String(_wlPage), limit: String(WL_PAGE_SIZE) });
   if (_wlQ) params.set("q", _wlQ);
+  _listSortParams(params, wlSortEl, wlSortDirEl);
   try {
     const [sum, list] = await Promise.all([
       api("/wishlist/summary"),
@@ -124,6 +126,8 @@ if (wlSearchFormEl) {
     refreshWishlistView();
   });
 }
+
+_wireListSort("wishlist", wlSortEl, wlSortDirEl, () => { _wlPage = 1; refreshWishlistView(); });
 
 if (wlPrevBtn) {
   wlPrevBtn.addEventListener("click", () => {

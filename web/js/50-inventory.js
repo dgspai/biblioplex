@@ -129,6 +129,7 @@ function _renderInvList(list) {
     return `<li data-id="${escapeHtml(cardId)}" data-oracle="${escapeHtml(r.oracle_id || "")}"${printingAttrs} tabindex="0">
       <div class="name"><span class="inv-qty-badge">${r.quantity}×</span>${escapeHtml(r.card_name || "?")}${_ownedBadge(r.oracle_id)}${roleTags(r.predicted_labels)}</div>
       <div class="meta">${meta.join("")}</div>
+      ${_listSortInfo(r.card_raw, invSortEl, invSortDirEl)}
     </li>`;
   }).join("");
   invResultsEl.innerHTML = items
@@ -145,10 +146,47 @@ function _renderInvList(list) {
   invNextBtn.disabled = !list.has_more;
 }
 
+// Inventory and wishlist sort: each key moves the direction to its natural one.
+const _LIST_SORT_DIR = { name: "asc", quantity: "desc", usd: "desc", cmc: "asc", edhrec: "asc" };
+const LIST_SORT_KEY = "bx.listSort.v1";
+
+function _wireListSort(view, sortEl, dirEl, onChange) {
+  if (!sortEl || !dirEl) return;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LIST_SORT_KEY))?.[view] || {}; } catch (_e) { /* ignore */ }
+  if (saved.sort in _LIST_SORT_DIR) sortEl.value = saved.sort;
+  if (saved.dir === "asc" || saved.dir === "desc") dirEl.value = saved.dir;
+  const changed = () => {
+    try {
+      const all = JSON.parse(localStorage.getItem(LIST_SORT_KEY)) || {};
+      all[view] = { sort: sortEl.value, dir: dirEl.value };
+      localStorage.setItem(LIST_SORT_KEY, JSON.stringify(all));
+    } catch (_e) { /* ignore */ }
+    onChange();
+  };
+  sortEl.addEventListener("change", () => { dirEl.value = _LIST_SORT_DIR[sortEl.value]; changed(); });
+  dirEl.addEventListener("change", changed);
+}
+
+function _listSortParams(params, sortEl, dirEl) {
+  if (sortEl) params.set("sort", sortEl.value);
+  if (dirEl) params.set("direction", dirEl.value);
+}
+
+// Price and quantity already show on every row; these two otherwise would not.
+function _listSortInfo(raw, sortEl, dirEl) {
+  const sort = sortEl && sortEl.value;
+  const arrow = dirEl && dirEl.value === "desc" ? "↓" : "↑";
+  if (sort === "cmc" && raw?.cmc != null) return `<div class="sort-info">${arrow} MV ${escapeHtml(String(raw.cmc))}</div>`;
+  if (sort === "edhrec" && raw?.edhrec_rank != null) return `<div class="sort-info">${arrow} #${escapeHtml(String(raw.edhrec_rank))}</div>`;
+  return "";
+}
+
 async function refreshInventoryView() {
   invResultsEl.innerHTML = `<p class="loading">Loading…</p>`;
   const params = new URLSearchParams({ page: String(_invPage), limit: String(INV_PAGE_SIZE) });
   if (_invQ) params.set("q", _invQ);
+  _listSortParams(params, invSortEl, invSortDirEl);
   try {
     const [sum, list] = await Promise.all([
       api("/inventory/summary"),
@@ -253,6 +291,8 @@ if (invSearchFormEl) {
     refreshInventoryView();
   });
 }
+
+_wireListSort("inventory", invSortEl, invSortDirEl, () => { _invPage = 1; refreshInventoryView(); });
 
 if (invPrevBtn) {
   invPrevBtn.addEventListener("click", () => {
