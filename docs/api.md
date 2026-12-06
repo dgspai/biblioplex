@@ -895,7 +895,7 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 | fit | 20 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
 | popularity | 15 | EDHREC rank |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section, by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \

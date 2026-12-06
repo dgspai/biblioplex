@@ -95,7 +95,7 @@ Full list, in `tools/list` order:
 | 34 | `sideboard_suggest_decklist` | POST `/decks/sideboard-suggest` | no (read-only compute) | Suggest sideboard cards for common meta-hate slots |
 | 35 | `decklist_combos` | POST `/decks/combos` | no (read-only compute) | Commander Spellbook combos present in a decklist |
 | 36 | `decklist_cuts` | POST `/decks/cuts` | no (read-only compute) | Cut suggestions for a deck over 100 |
-| 37 | `decklist_recommendations` | POST `/decks/recommendations` | no (read-only compute) | Cards that fit the deck, scored 0-100, in three sections |
+| 37 | `decklist_recommendations` | POST `/decks/recommendations` | no (read-only compute) | Cards that fit the deck, scored 0-100, in sections; favorites first |
 | 38 | `decklist_near_combos` | POST `/decks/near-combos` | no (read-only compute) | Combos the deck is N cards away from completing |
 | 39 | `synergy_decklist` | POST `/decks/synergy` | no (read-only compute) | Pairwise card co-occurrence signal (shared tags + combos) |
 | 40 | `decklist_mulligan` | POST `/decks/mulligan` | no (read-only compute) | Sample opening hands and report keep-rate heuristics |

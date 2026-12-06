@@ -82,7 +82,7 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsSort: "edhrec", dlView: "list", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", recView: "list" };
 function _loadBuildPrefs() {
   try { return { ..._BUILD_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) }; }
   catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
@@ -763,6 +763,7 @@ function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
         ${slotChk}
         <label><input type="checkbox" id="bsHide"${on("bsHide")}> Hide cards in deck</label>
         <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned only</label>
+        <label><input type="checkbox" id="bsFav"${on("bsFav")}> Favorites only</label>
         <label>Sort <select id="bsSort">${sortOpts}</select></label>
         <button type="button" id="bsGo" class="btn btn--primary">Search</button>
         ${_viewToggle("recView")}
@@ -814,6 +815,7 @@ async function _runBuildSearch() {
     parts.push(types.length > 1 ? `(${types.join(" or ")})` : types[0]);
   }
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
+  if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
   if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   // Ramp step: a land only counts as ramp if it makes extra mana or plays
@@ -1282,7 +1284,7 @@ function _cutPanelHtml(cuts, slot) {
 }
 
 let _buildCutSlot = null;
-const _TOP_SECTIONS = { commander: "For your commander", similar: "Like your deck", staples: "Staples" };
+const _TOP_SECTIONS = { favorites: "Favorites", commander: "For your commander", similar: "Like your deck", staples: "Staples" };
 
 let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
 function _topSectionsHtml(top) {

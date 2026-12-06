@@ -66,6 +66,7 @@ _NOT_IN_DECK = text("NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[])))")
 _IN_SYNERGY = text("cards.oracle_id = ANY(CAST(:syn_oids AS uuid[]))")
 _IN_LIKE = text("cards.id = ANY(CAST(:like_ids AS uuid[]))")
 _IN_IDS = text("cards.id = ANY(CAST(:ids AS uuid[]))")
+_IS_FAVORITE = compile_ast(parse("is:favorite"), CARDS)
 
 RECOMMENDATIONS_LIMIT_MAX = 50
 RECOMMENDATIONS_LIMIT_DEFAULT = 12
@@ -175,7 +176,11 @@ async def decklist_recommendations(
         slim = sa.select(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
             CARDS.c.cmc, CARDS.c.edhrec_rank, CARDS.c.id.in_(staples).label("staple"),
-        ).where(where, _NOT_IN_DECK, sa.or_(_IN_SYNERGY, _IN_LIKE, CARDS.c.id.in_(staples)))
+            _IS_FAVORITE.label("favorite"),
+        ).where(
+            where, _NOT_IN_DECK,
+            sa.or_(_IN_SYNERGY, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE),
+        )
         rows = (await conn.execute(slim, {
             "deck_oids": deck_oids, "syn_oids": list(synergy), "like_ids": list(like),
         })).all()
@@ -188,6 +193,7 @@ async def decklist_recommendations(
                 id=str(r.id), name=r.name, labels=list(r.predicted_labels or []),
                 cmc=r.cmc, edhrec_rank=r.edhrec_rank,
                 synergy=syn, likeness=sim, tags=tags, seeds=seeds, staple=bool(r.staple),
+                favorite=bool(r.favorite),
             ))
         ranked = rank_sections(
             candidates, t.deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit

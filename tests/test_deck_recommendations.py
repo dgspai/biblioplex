@@ -20,7 +20,7 @@ CURVE = {"1": 0, "2": -3, "3": 4, "4": 0, "5": 0, "6+": 0}
 def _cand(name: str, **kw: Any) -> Candidate:
     base: dict[str, Any] = {
         "id": f"id-{name}", "name": name, "labels": [], "cmc": 4.0, "edhrec_rank": None,
-        "synergy": 0.0, "likeness": 0.0, "tags": [], "seeds": [], "staple": False,
+        "synergy": 0.0, "likeness": 0.0, "tags": [], "seeds": [], "staple": False, "favorite": False,
     }
     base.update(kw)
     return Candidate(**base)
@@ -67,15 +67,28 @@ def test_section_follows_the_stronger_signal() -> None:
     ])
     got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
     assert got == {
+        "favorites": [],
         "commander": [("id-tag", "typal ninja"), ("id-faint", "")],
         "similar": [("id-like", "like Cultivate, Kodama's Reach")],
         "staples": [("id-pop", "")],
     }
 
 
+def test_favorites_come_first_keep_their_reason_and_need_no_signal() -> None:
+    out = _rank([
+        _cand("fav-tag", synergy=0.8, tags=["typal-ninja"], favorite=True),
+        _cand("fav-bare", favorite=True),
+        _cand("tag", synergy=0.8, tags=["typal-ninja"]),
+    ])
+    assert [s["key"] for s in out] == ["favorites", "commander", "similar", "staples"]
+    got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
+    assert got["favorites"] == [("id-fav-tag", "typal ninja"), ("id-fav-bare", "")]
+    assert got["commander"] == [("id-tag", "typal ninja")]
+
+
 def test_sections_sorted_by_score_then_name_and_limited() -> None:
     cands = [_cand(n, edhrec_rank=r, staple=True) for n, r in (("b", 300), ("a", 300), ("c", 1), ("d", 900))]
-    [_, _, staples] = _rank(cands, limit=3)
+    [_, _, _, staples] = _rank(cands, limit=3)
     assert [c["id"] for c in staples["cards"]] == ["id-c", "id-a", "id-b"]
 
 

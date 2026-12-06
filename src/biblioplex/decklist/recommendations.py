@@ -29,6 +29,7 @@ class Candidate:
     tags: Sequence[str] = field(default_factory=list)  # shared tags, rarest first
     seeds: Sequence[str] = field(default_factory=list)  # deck spells it is near, nearest first
     staple: bool = False  # among the best EDHREC ranks that match the filter
+    favorite: bool = False  # marked by the user; filed first whatever its signals
 
 
 def similar_reason(seed_names: Sequence[str]) -> str:
@@ -78,9 +79,10 @@ def rank_sections(
 ) -> list[dict[str, Any]]:
     """Score every candidate, file it under its stronger signal, best first.
 
-    A card with no synergy or likeness shows only if it is a staple."""
+    Favorites lead, whatever their signals; otherwise a card with no synergy
+    or likeness shows only if it is a staple."""
     buckets: dict[str, list[tuple[int, str, dict[str, Any]]]] = {
-        "commander": [], "similar": [], "staples": []
+        "favorites": [], "commander": [], "similar": [], "staples": []
     }
     for c in candidates:
         parts = score_parts(c, deltas, curve_deltas, max_rank)
@@ -89,10 +91,12 @@ def rank_sections(
             key, reason = "commander", tags_reason(c.tags)
         elif c.likeness:
             key, reason = "similar", similar_reason(c.seeds)
-        elif c.staple:
+        elif c.staple or c.favorite:
             key, reason = "staples", ""
         else:
             continue
+        if c.favorite:
+            key = "favorites"
         card = {"id": c.id, "score": score, "score_parts": parts, "reason": reason}
         buckets[key].append((-score, c.name, card))
     return [
