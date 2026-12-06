@@ -1294,9 +1294,21 @@ function _topSectionsHtml(top) {
   return html;
 }
 
+// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other.
+async function _nearCombos(decklist) {
+  const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decklist }),
+  }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
+  const [owned, buy] = await Promise.all([_nearCombo(true), _nearCombo(false)]);
+  return owned.concat(buy);
+}
+
 async function _renderBuildTopStep(body) {
-  body.innerHTML = _buildSearchPanelHtml(null, true, "top");
-  await _runBuildSearch();
+  body.innerHTML = `<div id="buildTopCombos"></div>${_buildSearchPanelHtml(null, true, "top")}`;
+  const [near] = await Promise.all([_nearCombos(_buildDecklist()), _runBuildSearch()]);
+  const el = $("#buildTopCombos");
+  if (el && _build.step === _TOP_STEP) el.innerHTML = _renderComboPanel([], near);
 }
 
 async function _renderBuildCutStep(body) {
@@ -1321,17 +1333,10 @@ async function _renderBuildStep7(body) {
     <div id="buildTurn7"><p class="help">Goldfishing…</p></div>`;
   _renderReviewSummary();
   const decklist = _buildDecklist();
-  // Owned and to-buy combos fetched apart, so neither group crowds out the other.
-  const nearCombos = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decklist }),
-  }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
-  const [gf, mull, combos, owned, buy] = await Promise.all([
+  const [gf, mull, combos] = await Promise.all([
     _buildPost("/decks/goldfish", { decklist, hands: 400, seed: 42 }).catch(() => null),
     _buildPost("/decks/mulligan", { decklist, hands: 400, seed: 42 }).catch(() => null),
     _buildPost("/decks/combos", { decklist }).catch(() => null),
-    nearCombos(true),
-    nearCombos(false),
   ]);
   const t7 = $("#buildTurn7");
   if (!t7) return;  // navigated away while goldfishing
@@ -1343,7 +1348,7 @@ async function _renderBuildStep7(body) {
   t7.innerHTML = `
     <p class="help">Keepable opening hands: <strong>${keep}</strong></p>
     ${gfLine}
-    ${_renderComboPanel(combos && combos.combos, owned.concat(buy))}`;
+    ${_renderComboPanel(combos && combos.combos, [])}`;
 }
 
 // Analysis-driven half of the review: colour balance, unresolved names, and
