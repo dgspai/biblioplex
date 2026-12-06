@@ -828,7 +828,7 @@ async function _runBuildSearch() {
   try {
     if (sort === "top") {
       // Scored server-side against the whole deck; cards already in it never come back.
-      const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), q: parts.join(" ") || null });
+      const top = await _buildPost("/decks/recommendations", { decklist: _buildDecklist(), q: parts.join(" ") || null });
       if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);

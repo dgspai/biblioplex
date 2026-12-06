@@ -1,6 +1,6 @@
-"""Top cards for a deck: a deterministic 0-100 score, grouped into three sections.
+"""Recommendations for a deck: a deterministic 0-100 score, grouped into three sections.
 
-Pure; ``POST /decks/top-cards`` gathers candidates and hands them here.
+Pure; ``POST /decks/recommendations`` gathers candidates and hands them here.
 """
 
 from __future__ import annotations

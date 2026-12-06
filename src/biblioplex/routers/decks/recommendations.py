@@ -1,4 +1,4 @@
-"""``POST /decks/top-cards`` — cards that fit the deck, scored 0-100, in three sections."""
+"""``POST /decks/recommendations`` — cards that fit the deck, scored 0-100, in three sections."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from biblioplex.decklist.recommendations import Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
-from biblioplex.decklist.top_cards import Candidate, rank_sections
 from biblioplex.dsl.cards_table import CARDS
 from biblioplex.dsl.compiler import UnsupportedOperatorError, compile_ast
 from biblioplex.dsl.parser import ParseError, parse
@@ -67,12 +67,12 @@ _IN_SYNERGY = text("cards.oracle_id = ANY(CAST(:syn_oids AS uuid[]))")
 _IN_LIKE = text("cards.id = ANY(CAST(:like_ids AS uuid[]))")
 _IN_IDS = text("cards.id = ANY(CAST(:ids AS uuid[]))")
 
-TOP_CARDS_LIMIT_MAX = 50
-TOP_CARDS_LIMIT_DEFAULT = 12
+RECOMMENDATIONS_LIMIT_MAX = 50
+RECOMMENDATIONS_LIMIT_DEFAULT = 12
 
 
-class TopCardsRequest(BaseModel):
-    """Body for ``POST /decks/top-cards``."""
+class RecommendationsRequest(BaseModel):
+    """Body for ``POST /decks/recommendations``."""
 
     decklist: str = Field(
         ..., description="Plaintext decklist; a Commander section sets the commander."
@@ -96,7 +96,7 @@ def _default_q(ci: list[str] | None) -> str:
 
 
 @router.post(
-    "/top-cards",
+    "/recommendations",
     summary="Cards that fit the deck, scored 0-100",
     description=(
         "Cards matching `q` and not already in the deck, each with a deterministic "
@@ -109,10 +109,10 @@ def _default_q(ci: list[str] | None) -> str:
     ),
     responses={422: _ERROR_RESPONSE},
 )
-async def decklist_top_cards(
+async def decklist_recommendations(
     request: Request,
-    body: TopCardsRequest,
-    limit: int = Query(default=TOP_CARDS_LIMIT_DEFAULT, ge=1, le=TOP_CARDS_LIMIT_MAX),
+    body: RecommendationsRequest,
+    limit: int = Query(default=RECOMMENDATIONS_LIMIT_DEFAULT, ge=1, le=RECOMMENDATIONS_LIMIT_MAX),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Gather candidates, score them, fetch the winners' card payloads."""
@@ -204,4 +204,4 @@ async def decklist_top_cards(
 
     for s in ranked:
         s["cards"] = [{**cards[c["id"]], **c} for c in s["cards"] if c["id"] in cards]
-    return {"object": "top_cards", "sections": ranked, "unresolved": unresolved}
+    return {"object": "recommendations", "sections": ranked, "unresolved": unresolved}

@@ -876,7 +876,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Sorted by gap ASC (smallest gap first). Empty-deck short-circuits — no runaway all-combos scan. Errors: same envelope as `/decks/combos` plus `missing` out of `[1, 3]` → 422 and `limit` out of `[1, 100]` → 422.
 
-### `POST /decks/top-cards?limit=12`
+### `POST /decks/recommendations?limit=12`
 
 Cards that fit the deck, each with a deterministic **score** (0–100):
 
@@ -892,8 +892,8 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \
   --data '{"decklist": "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Skirk Prospector", "q": "f:commander id<=r is:owned"}' \
-  'http://localhost:8000/decks/top-cards?limit=1'
-# {"object":"top_cards",
+  'http://localhost:8000/decks/recommendations?limit=1'
+# {"object":"recommendations",
 #  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"score":56,
 #                "score_parts":{"synergy":0.63,"likeness":0.0,"fit":1.0,"popularity":0.94},
 #                "reason":"goblin synergy"}]},

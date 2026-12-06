@@ -1,4 +1,4 @@
-"""Router tests for ``POST /decks/top-cards``."""
+"""Router tests for ``POST /decks/recommendations``."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ DECK = "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Goblin Matron\n10 Mountain\n1 N
 async def _post(app: FastAPI, conn: _FakeConn, body: dict[str, Any]) -> Any:
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        return await ac.post("/decks/top-cards", json=body)
+        return await ac.post("/decks/recommendations", json=body)
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ async def test_sections_carry_full_card_score_and_reason(app: FastAPI) -> None:
     r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK})
     assert r.status_code == 200
     body = r.json()
-    assert body["object"] == "top_cards"
+    assert body["object"] == "recommendations"
     assert body["unresolved"] == ["Nonsense Card"]
     got = {s["key"]: [(c["name"], c["reason"]) for c in s["cards"]] for s in body["sections"]}
     assert got == {
@@ -198,5 +198,5 @@ async def test_no_commander_skips_synergy(app: FastAPI) -> None:
     assert "synergy" not in conn.sql
 
 
-def test_top_cards_is_a_readonly_mcp_tool() -> None:
-    assert "decklist_top_cards" in MCP_READONLY_POSTS
+def test_recommendations_is_a_readonly_mcp_tool() -> None:
+    assert "decklist_recommendations" in MCP_READONLY_POSTS

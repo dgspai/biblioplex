@@ -248,7 +248,7 @@ How Biblioplex uses each site. For trademarks and affiliation, see [Disclaimers]
 **Value beyond the bulk data**
 - Vector similarity search over oracle text (pgvector + SentenceTransformer embeddings)
 - Rules-layer classification of cards into deckbuilding roles (ramp / card-advantage / disruption / removal / plan)
-- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts / top-cards endpoints — all MCP-exposed
+- Deckbuilding tooling grounded in [`docs/edh-guide.md`](docs/edh-guide.md): a guided Deck Building tab (web) and saved-deck evaluation (`GET /decks/:id/evaluate`), plus analyze / suggest / manabase / goldfish / bracket / legality / combo / cuts / recommendations endpoints — all MCP-exposed
 - Multi-face flattening into searchable columns plus reversible-card splitting into per-face rows
 - Local-only operation designed to reduce automated load on Scryfall's API
 

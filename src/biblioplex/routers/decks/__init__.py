@@ -39,11 +39,11 @@ from .manabase import router as _manabase_router
 from .mulligan import router as _mulligan_router
 from .near_combos import router as _near_combos_router
 from .price import router as _price_router
+from .recommendations import router as _recommendations_router
 from .sideboard import SIDEBOARD_SLUGS
 from .sideboard import router as _sideboard_router
 from .suggest import router as _suggest_router
 from .synergy import router as _synergy_router
-from .top_cards import router as _top_cards_router
 from .upgrade import router as _upgrade_router
 
 router = APIRouter()
@@ -56,7 +56,7 @@ router.include_router(_suggest_router)
 router.include_router(_sideboard_router)
 router.include_router(_combos_router)
 router.include_router(_cuts_router)
-router.include_router(_top_cards_router)
+router.include_router(_recommendations_router)
 router.include_router(_near_combos_router)
 router.include_router(_synergy_router)
 router.include_router(_mulligan_router)

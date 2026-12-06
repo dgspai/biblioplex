@@ -1,10 +1,10 @@
-"""Pure top-cards scoring: deterministic 0-100 score, sections, reasons."""
+"""Pure recommendations scoring: deterministic 0-100 score, sections, reasons."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from biblioplex.decklist.top_cards import (
+from biblioplex.decklist.recommendations import (
     Candidate,
     rank_sections,
     score_parts,
