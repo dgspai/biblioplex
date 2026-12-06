@@ -876,6 +876,23 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Sorted by gap ASC (smallest gap first). Empty-deck short-circuits — no runaway all-combos scan. Errors: same envelope as `/decks/combos` plus `missing` out of `[1, 3]` → 422 and `limit` out of `[1, 100]` → 422.
 
+### `POST /decks/top-cards?limit=12`
+
+Spells that fit the deck, in three sections: `commander` (oracle tags shared with the commander, rare tags weighted up), `similar` (embedding neighbours of the deck's spells, ranked by how many of them a card is near) and `staples` (EDHREC rank). Only nonland, Commander-legal cards inside the commander's colour identity and not already in the deck. Each card appears once, in its first section, with a short `reason`. Within a section, cards that fill a slot or mana value under target rank first. Body `{"decklist": "...", "owned": true}`; `owned` keeps only cards in your inventory. `limit` is per section, `[1, 50]`.
+
+```bash
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  --data '{"decklist": "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Skirk Prospector", "owned": true}' \
+  'http://localhost:8000/decks/top-cards?limit=6'
+# {"object":"top_cards",
+#  "sections":[{"key":"commander","cards":[{"name":"Goblin Matron",…,"reason":"goblin synergy, typal goblin"}]},
+#              {"key":"similar","cards":[{"name":"Reckless Barbarian",…,"reason":"like Skirk Prospector"}]},
+#              {"key":"staples","cards":[{"name":"Sol Ring",…,"reason":""}]}],
+#  "unresolved":[]}
+```
+
+Errors: empty/absent `decklist` → `422 bad_request`; unknown commander → `422 commander_not_found`.
+
 ### `?projection=<comma-list>`
 
 Supported on `/cards/:id`, `/cards/named`, `/cards/search`, `/cards/:id/similar`. Comma-separated dotted paths (`name`, `prices.usd`, `card_faces.0.name`). Top-level key must be a real Scryfall card field (or the synthetic `similarity` on `/similar`). Depth cap 6. Missing paths emit `null` so response shape stays stable. Bad input → `422 invalid_projection`.
