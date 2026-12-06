@@ -103,7 +103,7 @@ def test_view_switch_rerenders_sections() -> None:
     assert "_buildLastTop" in click
 
 
-def test_top_cards_step_sits_between_lands_and_cut() -> None:
+def test_recommendations_step_sits_between_lands_and_cut() -> None:
     titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:10]]
-    assert titles[5:9] == ["Lands", "Top cards", "Cut", "Review"]
+    assert titles[5:9] == ["Lands", "Recommendations", "Cut", "Review"]
     assert "const _TOP_STEP = 7;" in BUILD and "const _CUT_STEP = 8;" in BUILD

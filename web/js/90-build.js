@@ -14,7 +14,7 @@ const BUILD_STEPS = [
   { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
   { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
   { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
-  { title: "Top cards", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
+  { title: "Recommendations", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
   { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
   { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
 ];
