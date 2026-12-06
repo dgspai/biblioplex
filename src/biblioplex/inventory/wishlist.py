@@ -20,7 +20,12 @@ from typing import Any
 
 from sqlalchemy import text
 
-from biblioplex.dsl.card_list_filter import card_list_where
+from biblioplex.dsl.card_list_filter import (
+    ListDirection,
+    ListSort,
+    card_list_order,
+    card_list_where,
+)
 from biblioplex.inventory.deckbox import ParsedDeckboxItem
 from biblioplex.inventory.service import _Connection, resolve_card_names
 
@@ -161,6 +166,8 @@ async def list_wishlist(
     q: str | None = None,
     page: int = 1,
     limit: int = 50,
+    sort: ListSort = "name",
+    direction: ListDirection = "asc",
 ) -> dict[str, Any]:
     """Paginated wishlist listing. Each row carries `owned_quantity` so the
     UI can strike through entries the user has since acquired."""
@@ -192,7 +199,7 @@ async def list_wishlist(
                 "FROM wishlist w "
                 "LEFT JOIN cards c ON c.oracle_id = w.oracle_id "
                 f"{where_clause}"
-                "ORDER BY w.card_name ASC "
+                f"{card_list_order(sort, direction, 'w')}"
                 "LIMIT :limit OFFSET :offset"
             ),
             params,
