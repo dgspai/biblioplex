@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.29.0 (2026-12-06)
+
+### Features
+
+- Top cards step in the deck builder ([#49](https://github.com/dgspai/biblioplex/pull/49),
+  [`728698e`](https://github.com/dgspai/biblioplex/commit/728698e3753316284c1ca560225558b3293707cf))
+
+
 ## v0.28.0 (2026-12-04)
 
 ### Features
