@@ -95,6 +95,8 @@ function wireDetailClicks(pane) {
     _saveCardLabels(pane, _detailCard, null);
     return;
   }
+  const fav = e.target.closest("[data-fav]");
+  if (fav) { _toggleFavorite(fav); return; }
   const copyBtn = e.target.closest("button.copy-id[data-copy]");
   if (copyBtn) {
     const id = copyBtn.dataset.copy;

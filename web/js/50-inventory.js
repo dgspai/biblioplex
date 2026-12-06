@@ -10,6 +10,7 @@
 let _detailTarget = null;
 let _ownedOracleIds = null;
 let _wantedOracleIds = null;
+let _favoriteOracleIds = null;
 let _wlPage = 1;
 let _wlQ = "";
 let _invPage = 1;
@@ -33,6 +34,15 @@ async function loadWantedOracleIds() {
   }
 }
 
+async function loadFavoriteOracleIds() {
+  try {
+    const body = await api("/favorites/oracle-ids");
+    _favoriteOracleIds = new Set(body.data || []);
+  } catch {
+    _favoriteOracleIds = new Set();
+  }
+}
+
 // Collection markers. Owned and wanted are INDEPENDENT — owning a copy while
 // still wanting another is a normal state — so both icons can show at once,
 // unlike the earlier either/or text badge.
@@ -47,19 +57,42 @@ function _ownedBadge(oracleId) {
     out += ` <span class="coll-icon wanted-icon" role="img"`
       + ` title="On your wishlist" aria-label="On your wishlist">${ICON_STAR}</span>`;
   }
-  return out;
+  if (_favoriteOracleIds && _favoriteOracleIds.has(oracleId)) {
+    out += ` <span class="coll-icon fav-icon" role="img" title="Favorite" aria-label="Favorite">${ICON_HEART}</span>`;
+  }
+  // The wrapper stays even when empty, so a repaint can fill it in place.
+  return `<span class="coll-icons" data-oracle="${escapeHtml(oracleId)}">${out}</span>`;
+}
+
+function _favBtn(oracleId) {
+  if (!oracleId) return "";
+  const on = !!(_favoriteOracleIds && _favoriteOracleIds.has(oracleId));
+  return `<button type="button" class="fav-toggle" data-fav="${escapeHtml(oracleId)}" aria-pressed="${on}" aria-label="Favorite">${ICON_HEART}</button>`;
+}
+
+async function _toggleFavorite(btn) {
+  const oid = btn.dataset.fav;
+  const on = btn.getAttribute("aria-pressed") !== "true";
+  btn.disabled = true;
+  try {
+    const resp = await fetch(`/api/favorites/${encodeURIComponent(oid)}`, { method: on ? "PUT" : "DELETE" });
+    if (!resp.ok) return;
+    _favoriteOracleIds ||= new Set();
+    if (on) _favoriteOracleIds.add(oid); else _favoriteOracleIds.delete(oid);
+    document.querySelectorAll(`[data-fav="${CSS.escape(oid)}"]`)
+      .forEach((b) => b.setAttribute("aria-pressed", String(on)));
+    _repaintOwnedBadges();
+  } catch { /* network error: the button keeps its old state */ } finally {
+    btn.disabled = false;
+  }
 }
 
 // Repaint tiles in place after the owned set changes. Reads `data-oracle` off
 // the existing DOM rather than re-issuing the search — a sync should not cost
 // the user their scroll position or another round-trip.
 function _repaintOwnedBadges() {
-  document.querySelectorAll("ul.cards li").forEach((li) => {
-    const nameEl = li.querySelector(".name");
-    if (!nameEl) return;
-    nameEl.querySelectorAll(".owned-badge").forEach((b) => b.remove());
-    const badge = _ownedBadge(li.dataset.oracle);
-    if (badge) nameEl.insertAdjacentHTML("beforeend", badge);
+  document.querySelectorAll(".coll-icons[data-oracle]").forEach((el) => {
+    el.outerHTML = _ownedBadge(el.dataset.oracle);
   });
 }
 
@@ -267,4 +300,5 @@ if (wlResultsEl && wlDetailEl) {
 // Warm both badge sets at startup so the first search already carries badges.
 loadOwnedOracleIds();
 loadWantedOracleIds();
+loadFavoriteOracleIds();
 
