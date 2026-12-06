@@ -567,3 +567,21 @@ async def test_pasted_csv_records_a_synthetic_filename(app: FastAPI) -> None:
         if "INSERT INTO uploads" in " ".join(str(c.args[0]).split())
     ]
     assert inserts[0].args[1]["filename"] == "pasted.csv"
+
+
+@pytest.mark.asyncio
+async def test_list_inventory_sorts_by_requested_key(app: FastAPI) -> None:
+    fake_conn = AsyncMock()
+    fake_conn.execute.side_effect = _responses(
+        AsyncMock(mappings=lambda: AsyncMock(one=lambda: {"total": 0})),
+        AsyncMock(mappings=lambda: AsyncMock(all=lambda: [])),
+    )
+    app.state.read_engine = _make_mock_engine(fake_conn)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/inventory?sort=usd&direction=desc")
+        bad = await client.get("/inventory?sort=card_name;drop")
+
+    assert resp.status_code == 200
+    assert "ORDER BY price_usd DESC NULLS LAST" in str(fake_conn.execute.call_args_list[1].args[0])
+    assert bad.status_code == 422

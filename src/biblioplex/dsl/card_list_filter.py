@@ -7,13 +7,25 @@ substring, so names like "Circle of Protection: Red" or "Fire // Ice" still matc
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import sqlalchemy as sa
 
 from biblioplex.dsl.cards_table import CARDS
 from biblioplex.dsl.compiler import ALL_KNOWN_KEYS, compile_ast
 from biblioplex.dsl.parser import And, Expr, KeyValue, Not, Or, ParseError, parse
+
+ListSort = Literal["name", "quantity", "usd", "cmc", "edhrec"]
+ListDirection = Literal["asc", "desc"]
+
+# `price_usd` is the listing's SELECT alias; the rest need `cards c` joined.
+_SORT_COLUMN = {
+    "name": "{a}.card_name",
+    "quantity": "{a}.quantity",
+    "usd": "price_usd",
+    "cmc": "c.cmc",
+    "edhrec": "c.edhrec_rank",
+}
 
 
 class _Connection(Protocol):
@@ -56,3 +68,9 @@ async def card_list_where(
         return f"WHERE {alias}.card_name ILIKE :q "
     params["ids"] = list((await conn.execute(stmt)).scalars().all())
     return f"WHERE {alias}.oracle_id = ANY(CAST(:ids AS uuid[])) "
+
+
+def card_list_order(sort: ListSort, direction: ListDirection, alias: str) -> str:
+    """ORDER BY for `table AS alias`; name then id keep pages stable."""
+    column = _SORT_COLUMN[sort].format(a=alias)
+    return f"ORDER BY {column} {direction.upper()} NULLS LAST, {alias}.card_name ASC, {alias}.id "

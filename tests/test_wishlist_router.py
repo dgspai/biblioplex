@@ -275,3 +275,21 @@ async def test_wishlist_sync_does_not_touch_inventory(app: FastAPI) -> None:
     ]
     assert not any("inventory" in sql for sql in statements), statements
     assert any("wishlist" in sql for sql in statements)
+
+
+@pytest.mark.asyncio
+async def test_list_wishlist_sorts_by_requested_key(app: FastAPI) -> None:
+    fake_conn = AsyncMock()
+    fake_conn.execute.side_effect = _responses(
+        AsyncMock(mappings=lambda: AsyncMock(one=lambda: {"total": 0})),
+        AsyncMock(mappings=lambda: AsyncMock(all=lambda: [])),
+    )
+    app.state.read_engine = _make_mock_engine(fake_conn)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/wishlist?sort=cmc&direction=asc")
+        bad = await client.get("/wishlist?direction=sideways")
+
+    assert resp.status_code == 200
+    assert "ORDER BY c.cmc ASC NULLS LAST" in str(fake_conn.execute.call_args_list[1].args[0])
+    assert bad.status_code == 422

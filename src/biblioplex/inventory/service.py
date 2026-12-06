@@ -9,7 +9,12 @@ from uuid import UUID
 
 from sqlalchemy import text
 
-from biblioplex.dsl.card_list_filter import card_list_where
+from biblioplex.dsl.card_list_filter import (
+    ListDirection,
+    ListSort,
+    card_list_order,
+    card_list_where,
+)
 from biblioplex.inventory.deckbox import ParsedDeckboxItem
 
 
@@ -267,6 +272,8 @@ async def list_inventory(
     q: str | None = None,
     page: int = 1,
     limit: int = 50,
+    sort: ListSort = "name",
+    direction: ListDirection = "asc",
 ) -> dict[str, Any]:
     """List inventory items with search filter and pagination."""
     offset = (max(1, page) - 1) * limit
@@ -287,7 +294,7 @@ async def list_inventory(
         "LEFT JOIN cards c ON c.oracle_id = i.oracle_id "
         "LEFT JOIN printings p ON p.id = i.scryfall_id "
         f"{where_clause}"
-        "ORDER BY i.card_name ASC "
+        f"{card_list_order(sort, direction, 'i')}"
         "LIMIT :limit OFFSET :offset"
     )
     res = await conn.execute(text(select_sql), params)

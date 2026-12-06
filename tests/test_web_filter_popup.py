@@ -39,6 +39,7 @@ CASES: list[tuple[dict[str, object], str]] = [
     ({"keyword": "First strike"}, 'kw:"First strike"'),
     ({"set": "Khans of Tarkir (ktk)"}, "set:ktk"),
     ({"collection": ["unowned", "wanted"]}, "is:unowned is:wanted"),
+    ({"collection": ["owned", "favorite"]}, "is:owned is:favorite"),
     ({"land": ["tapped"]}, "land:tapped"),
     ({"land": ["dual", "tri", "untapped"]}, "land:untapped (land:dual or land:tri)"),
     ({"land": ["fetch", "utility"]}, "land:utility land:fetch"),
@@ -103,4 +104,12 @@ def test_sections_hide_fields_they_already_cover(tmp_path: Path) -> None:
     omit = json.loads(out)
     assert {"owned", "unowned"} <= set(omit["invQ"])
     assert "wanted" in omit["wlQ"]
-    assert {"owned", "unowned", "format", "land"} <= set(omit["bsQ"])
+    assert {"owned", "unowned", "favorite", "format", "land"} <= set(omit["bsQ"])
+
+
+def test_collection_offers_favorites(tmp_path: Path) -> None:
+    out = _node_run(
+        'console.log(JSON.stringify(_FILTER_FIELDS.find((f) => f.id === "collection").options));',
+        tmp_path,
+    )
+    assert ["favorite", "Favorite"] in json.loads(out)

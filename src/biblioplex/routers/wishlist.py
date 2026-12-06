@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from biblioplex.dsl.card_list_filter import ListDirection, ListSort
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.inventory.deckbox import is_fatal_warning, parse_deckbox_csv
 from biblioplex.inventory.uploads import record_upload
@@ -137,11 +138,15 @@ async def list_wishlist_cards(
     ),
     page: int = Query(default=1, ge=1, description="Page number (1-indexed)"),
     limit: int = Query(default=50, ge=1, le=200, description="Items per page"),
+    sort: ListSort = Query(default="name", description="Sort key; ties break by name."),
+    direction: ListDirection = Query(default="asc", description="Sort direction."),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """List wanted cards."""
     async with engine.connect() as conn:
-        return await list_wishlist(conn, q=q, page=page, limit=limit)
+        return await list_wishlist(
+            conn, q=q, page=page, limit=limit, sort=sort, direction=direction
+        )
 
 
 @router.get(
