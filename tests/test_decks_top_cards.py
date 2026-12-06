@@ -22,23 +22,29 @@ class _FakeResult:
     def all(self) -> list[Any]:
         return self._rows
 
+    def one(self) -> Any:
+        return self._rows[0]
+
     def one_or_none(self) -> Any:
         return self._rows[0] if self._rows else None
 
 
-def _cand(n: int, name: str, **extra: Any) -> Any:
-    return SimpleNamespace(
-        raw={"id": str(UUID(int=n)), "name": name}, predicted_labels=[], label_scores={}, **extra
-    )
+def _slim(n: int, name: str, rank: int | None = None) -> Any:
+    return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
+                           predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None)
+
+
+SLIM = [_slim(50, "Skirk Prospector"), _slim(51, "Goblin Recruiter"), _slim(52, "Sol Ring", 1)]
+SYNERGY = [SimpleNamespace(oracle_id=UUID(int=1050), score=4.0, best=5.0, tags=["goblin synergy"])]
+LIKE = [SimpleNamespace(id=UUID(int=51), sim=3.2, seeds=["Goblin Matron", "Krenko, Mob Boss"])]
 
 
 class _FakeConn:
-    """Routes execute() by SQL substring and records each query's params."""
+    """Routes execute() by SQL substring; records each SQL string it saw."""
 
-    def __init__(self, deck_rows: list[Any], ranked: dict[str, list[Any]]) -> None:
+    def __init__(self, deck_rows: list[Any]) -> None:
         self._deck_rows = deck_rows
-        self._ranked = ranked
-        self.calls: dict[str, dict[str, Any]] = {}
+        self.sql: dict[str, str] = {}
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
         sql = str(stmt)
@@ -46,10 +52,19 @@ class _FakeConn:
             return _FakeResult(self._deck_rows)
         if "color_identity" in sql and "LOWER(name)" in sql:
             return _FakeResult([SimpleNamespace(color_identity=["R"])])
-        for key, marker in (("similar", "<=>"), ("commander", "vocab"), ("staples", "edhrec_rank")):
+        routes = (
+            ("synergy", "vocab", SYNERGY),
+            ("like", "<=>", LIKE),
+            ("max_rank", "max(edhrec_rank)", [SimpleNamespace(m=1000)]),
+            ("raw", "cards.raw", [
+                SimpleNamespace(id=r.id, raw={"id": str(r.id), "name": r.name},
+                                predicted_labels=[], label_scores={}) for r in SLIM]),
+            ("slim", "cards.cmc", SLIM),
+        )
+        for key, marker, rows in routes:
             if marker in sql:
-                self.calls[key] = params
-                return _FakeResult(self._ranked.get(key, []))
+                self.sql[key] = sql
+                return _FakeResult(rows)
         return _FakeResult([])
 
 
@@ -122,32 +137,27 @@ DECK_ROWS = [
 DECK = "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Goblin Matron\n10 Mountain\n1 Nonsense Card\n"
 
 
-async def _post(app: FastAPI, conn: _FakeConn, body: dict[str, Any], query: str = "") -> Any:
+async def _post(app: FastAPI, conn: _FakeConn, body: dict[str, Any]) -> Any:
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        return await ac.post(f"/decks/top-cards{query}", json=body)
+        return await ac.post("/decks/top-cards", json=body)
 
 
 @pytest.mark.asyncio
 async def test_empty_decklist_is_422(app: FastAPI) -> None:
-    r = await _post(app, _FakeConn([], {}), {"decklist": " "})
+    r = await _post(app, _FakeConn([]), {"decklist": " "})
     assert r.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_sections_carry_reasons_and_each_card_once(app: FastAPI) -> None:
-    conn = _FakeConn(
-        DECK_ROWS,
-        {
-            "commander": [_cand(50, "Skirk Prospector", tags=["goblin synergy", "typal goblin"])],
-            "similar": [
-                _cand(50, "Skirk Prospector", seeds=["Goblin Matron"]),
-                _cand(51, "Goblin Recruiter", seeds=["Goblin Matron", "Krenko, Mob Boss"]),
-            ],
-            "staples": [_cand(52, "Sol Ring")],
-        },
-    )
-    r = await _post(app, conn, {"decklist": DECK})
+async def test_bad_query_is_422(app: FastAPI) -> None:
+    r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK, "q": "t:("})
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_sections_carry_full_card_score_and_reason(app: FastAPI) -> None:
+    r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK})
     assert r.status_code == 200
     body = r.json()
     assert body["object"] == "top_cards"
@@ -158,32 +168,34 @@ async def test_sections_carry_reasons_and_each_card_once(app: FastAPI) -> None:
         "similar": [("Goblin Recruiter", "like Goblin Matron, Krenko, Mob Boss")],
         "staples": [("Sol Ring", "")],
     }
+    skirk = body["sections"][0]["cards"][0]
+    assert skirk["score_parts"]["synergy"] == 0.8
+    assert 0 <= skirk["score"] <= 100
 
 
 @pytest.mark.asyncio
-async def test_queries_exclude_deck_seed_spells_and_honour_owned(app: FastAPI) -> None:
-    conn = _FakeConn(DECK_ROWS, {})
-    r = await _post(app, conn, {"decklist": DECK, "owned": True}, "?limit=4")
+async def test_default_query_is_legal_nonland_in_colours(app: FastAPI) -> None:
+    conn = _FakeConn(DECK_ROWS)
+    await _post(app, conn, {"decklist": DECK})
+    slim = conn.sql["slim"]
+    assert "legalities" in slim and "color_identity <@" in slim and "NOT LIKE" in slim
+
+
+@pytest.mark.asyncio
+async def test_given_query_replaces_the_default(app: FastAPI) -> None:
+    conn = _FakeConn(DECK_ROWS)
+    r = await _post(app, conn, {"decklist": DECK, "q": "t:land"})
     assert r.status_code == 200
-    deck_oids = {str(UUID(int=1001)), str(UUID(int=1002)), str(UUID(int=1003))}
-    for key in ("commander", "similar", "staples"):
-        p = conn.calls[key]
-        assert set(p["deck_oids"]) == deck_oids
-        assert p["owned"] is True
-        assert p["ci"] == ["R"]
-        assert p["n"] == 12  # over-fetch so cross-section dedupe can't starve a section
-    assert set(conn.calls["similar"]["seed_oids"]) == {str(UUID(int=1001)), str(UUID(int=1002))}
-    assert conn.calls["commander"]["cmd"] == str(UUID(int=1001))
+    slim = conn.sql["slim"]
+    assert "NOT LIKE" not in slim and "color_identity <@" not in slim
 
 
 @pytest.mark.asyncio
-async def test_no_commander_skips_commander_query(app: FastAPI) -> None:
-    conn = _FakeConn(DECK_ROWS[1:], {})
+async def test_no_commander_skips_synergy(app: FastAPI) -> None:
+    conn = _FakeConn(DECK_ROWS[1:])
     r = await _post(app, conn, {"decklist": "1 Goblin Matron\n"})
     assert r.status_code == 200
-    assert "commander" not in conn.calls
-    assert conn.calls["staples"]["ci"] is None
-    assert r.json()["sections"][0] == {"key": "commander", "cards": []}
+    assert "synergy" not in conn.sql
 
 
 def test_top_cards_is_a_readonly_mcp_tool() -> None:

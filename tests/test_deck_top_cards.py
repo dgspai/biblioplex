@@ -1,84 +1,90 @@
-"""Pure top-cards section assembly: order, dedupe, reasons, limit."""
+"""Pure top-cards scoring: deterministic 0-100 score, sections, reasons."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from biblioplex.decklist.top_cards import (
-    assemble_sections,
-    by_fit,
+    Candidate,
+    rank_sections,
+    score_parts,
     similar_reason,
     stat_fit,
     tags_reason,
 )
 
-
-def _c(i: int) -> dict[str, str]:
-    return {"id": f"id-{i}", "name": f"Card {i}"}
-
-
-def test_sections_keep_fixed_order_even_when_empty() -> None:
-    out = assemble_sections(commander=[], similar=[], staples=[], limit=5)
-    assert [s["key"] for s in out] == ["commander", "similar", "staples"]
-    assert all(s["cards"] == [] for s in out)
-
-
-def test_card_appears_only_in_first_section_that_lists_it() -> None:
-    out = assemble_sections(
-        commander=[(_c(1), "a")],
-        similar=[(_c(1), "b"), (_c(2), "c")],
-        staples=[(_c(2), ""), (_c(3), "")],
-        limit=5,
-    )
-    ids = {s["key"]: [c["id"] for c in s["cards"]] for s in out}
-    assert ids == {"commander": ["id-1"], "similar": ["id-2"], "staples": ["id-3"]}
-
-
-def test_limit_counts_after_dedupe() -> None:
-    out = assemble_sections(
-        commander=[(_c(1), "")],
-        similar=[(_c(1), ""), (_c(2), ""), (_c(3), "")],
-        staples=[],
-        limit=2,
-    )
-    assert [c["id"] for c in out[1]["cards"]] == ["id-2", "id-3"]
-
-
-def test_reason_rides_on_the_card() -> None:
-    out = assemble_sections(commander=[(_c(1), "tokens")], similar=[], staples=[], limit=5)
-    assert out[0]["cards"][0] == {"id": "id-1", "name": "Card 1", "reason": "tokens"}
-
-
-def test_similar_reason_names_two_then_counts_the_rest() -> None:
-    assert similar_reason(["Cultivate"]) == "like Cultivate"
-    assert similar_reason(["Cultivate", "Kodama's Reach"]) == "like Cultivate, Kodama's Reach"
-    assert similar_reason(["A", "B", "C", "D"]) == "like A, B +2"
-
-
-def test_tags_reason_names_only_the_rarest_tag() -> None:
-    assert tags_reason(["synergy-token", "sacrifice-outlet", "ramp"]) == "synergy token"
-    assert tags_reason([]) == ""
-
-
 DELTAS = {"ramp": 2, "card_advantage": -1, "plan": -2}
 CURVE = {"1": 0, "2": -3, "3": 4, "4": 0, "5": 0, "6+": 0}
 
 
-def _spell(name: str, labels: list[str], cmc: float) -> dict[str, object]:
-    return {"id": name, "name": name, "predicted_labels": labels, "cmc": cmc}
+def _cand(name: str, **kw: Any) -> Candidate:
+    base: dict[str, Any] = {
+        "id": f"id-{name}", "name": name, "labels": [], "cmc": 4.0, "edhrec_rank": None,
+        "synergy": 0.0, "likeness": 0.0, "tags": [], "seeds": [], "staple": False,
+    }
+    base.update(kw)
+    return Candidate(**base)
+
+
+def _rank(cands: list[Candidate], limit: int = 5) -> list[dict[str, Any]]:
+    return rank_sections(cands, DELTAS, CURVE, max_rank=1000, limit=limit)
 
 
 def test_stat_fit_rewards_short_slots_and_curve_gaps() -> None:
-    assert stat_fit(_spell("a", ["card_advantage"], 2), DELTAS, CURVE) == 2
-    assert stat_fit(_spell("b", ["ramp"], 3), DELTAS, CURVE) == -2
-    assert stat_fit(_spell("c", [], 4), DELTAS, CURVE) == 0
-    assert stat_fit(_spell("d", ["ramp", "card_advantage"], 0), DELTAS, CURVE) == 0
+    assert stat_fit(["card_advantage"], 2, DELTAS, CURVE) == 2
+    assert stat_fit(["ramp"], 3, DELTAS, CURVE) == -2
+    assert stat_fit([], 4, DELTAS, CURVE) == 0
 
 
-def test_by_fit_reorders_stably_within_the_pool() -> None:
-    ranked = [
-        (_spell("ramp3", ["ramp"], 3), ""),
-        (_spell("plain4", [], 4), ""),
-        (_spell("draw2", ["card_advantage"], 2), ""),
-        (_spell("plain4b", [], 4), ""),
-    ]
-    got = [c["name"] for c, _ in by_fit(ranked, DELTAS, CURVE)]
-    assert got == ["draw2", "plain4", "plain4b", "ramp3"]
+def test_parts_are_unit_scaled_and_fixed() -> None:
+    p = score_parts(_cand("x", synergy=0.5, likeness=2.0, edhrec_rank=1, labels=["plan"], cmc=2),
+                    DELTAS, CURVE, max_rank=1000)
+    assert p == {"synergy": 0.5, "likeness": 0.5, "fit": 1.0, "popularity": 1.0}
+    neutral = score_parts(_cand("y"), DELTAS, CURVE, max_rank=1000)
+    assert neutral == {"synergy": 0.0, "likeness": 0.0, "fit": 0.5, "popularity": 0.0}
+
+
+def test_likeness_and_synergy_cap_at_one() -> None:
+    p = score_parts(_cand("x", synergy=1.7, likeness=9.0), DELTAS, CURVE, max_rank=1000)
+    assert p["synergy"] == 1.0 and p["likeness"] == 1.0
+
+
+def test_score_is_weighted_sum_out_of_100() -> None:
+    best = _cand("a", synergy=1.0, likeness=4.0, edhrec_rank=1, labels=["plan"], cmc=2)
+    [card] = [c for s in _rank([best]) for c in s["cards"]]
+    assert card["score"] == 100
+    [neutral] = [c for s in _rank([_cand("n", staple=True)]) for c in s["cards"]]
+    assert neutral["score"] == 10  # fit 0.5 * 20
+
+
+def test_section_follows_the_stronger_signal() -> None:
+    out = _rank([
+        _cand("tag", synergy=0.8, likeness=1.0, tags=["typal-ninja"]),
+        _cand("like", synergy=0.1, likeness=3.0, seeds=["Cultivate", "Kodama's Reach"]),
+        _cand("pop", edhrec_rank=5, staple=True),
+        _cand("faint", synergy=0.001, edhrec_rank=5),
+        _cand("nothing", edhrec_rank=5),
+    ])
+    got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
+    assert got == {
+        "commander": [("id-tag", "typal ninja"), ("id-faint", "")],
+        "similar": [("id-like", "like Cultivate, Kodama's Reach")],
+        "staples": [("id-pop", "")],
+    }
+
+
+def test_sections_sorted_by_score_then_name_and_limited() -> None:
+    cands = [_cand(n, edhrec_rank=r, staple=True) for n, r in (("b", 300), ("a", 300), ("c", 1), ("d", 900))]
+    [_, _, staples] = _rank(cands, limit=3)
+    assert [c["id"] for c in staples["cards"]] == ["id-c", "id-a", "id-b"]
+
+
+def test_card_carries_parts_for_agents() -> None:
+    [card] = [c for s in _rank([_cand("a", edhrec_rank=1, staple=True)]) for c in s["cards"]]
+    assert set(card) == {"id", "score", "score_parts", "reason"}
+
+
+def test_reasons() -> None:
+    assert similar_reason(["A", "B", "C", "D"]) == "like A, B +2"
+    assert tags_reason(["synergy-token", "ramp"]) == "synergy token"
+    assert tags_reason([]) == ""
