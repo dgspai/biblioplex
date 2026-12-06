@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.31.0 (2026-12-06)
+
+### Features
+
+- Sort Inventory and Wishlist, filter by favorites
+  ([#51](https://github.com/dgspai/biblioplex/pull/51),
+  [`ad1843a`](https://github.com/dgspai/biblioplex/commit/ad1843a82c9e1693599f99db08651a99e97b0753))
+
+
 ## v0.30.0 (2026-12-06)
 
 ### Features
