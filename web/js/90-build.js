@@ -14,6 +14,7 @@ const BUILD_STEPS = [
   { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
   { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
   { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
+  { title: "Top cards", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
   { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
   { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
 ];
@@ -439,7 +440,8 @@ async function _ensureCardMeta(names) {
 }
 
 const _LAND_STEP = 6;
-const _CUT_STEP = 7;
+const _TOP_STEP = 7;
+const _CUT_STEP = 8;
 // Mana-base model for 37 lands by commander colour count; basics absorb a
 // different land target. Categories match the analysis `lands.categories`.
 const _LAND_MIX = {
@@ -961,6 +963,7 @@ async function _renderBuildStep() {
     else if (step === 2) await _renderBuildStep2(body);
     else if (step >= 3 && step <= 5) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
     else if (step === _LAND_STEP) await _renderBuildStep6(body, entering);
+    else if (step === _TOP_STEP) await _renderBuildTopStep(body);
     else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
     // Fill the commander theme chips in whichever step just rendered a
@@ -1267,6 +1270,25 @@ function _cutPanelHtml(cuts, slot) {
 }
 
 let _buildCutSlot = null;
+const _TOP_SECTIONS = { commander: "For your commander", similar: "Like your deck", staples: "Staples" };
+
+function _topCardsHtml(top) {
+  const sections = ((top && top.sections) || []).filter((s) => s.cards.length);
+  if (!sections.length) return `<p class="empty">Nothing to suggest.</p>`;
+  return sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>
+    <div class="build-top-grid">${s.cards.map((c) => `<figure class="build-top-card">${_stackCard({
+      id: c.id, name: c.name, img: _cardImg(c), ctl: _addBtn(c.name, _buildMaxed(c.name), true),
+    })}${c.reason ? `<figcaption>${escapeHtml(c.reason)}</figcaption>` : ""}</figure>`).join("")}</div>`).join("");
+}
+
+async function _renderBuildTopStep(body) {
+  body.innerHTML = `<label class="build-top-owned"><input type="checkbox" id="bsOwned"${_buildPrefs.bsOwned ? " checked" : ""}> Owned only</label>
+    <div id="buildTopCards"><p class="empty">Loading…</p></div>`;
+  const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), owned: !!_buildPrefs.bsOwned });
+  const el = $("#buildTopCards");
+  if (el && _build.step === _TOP_STEP) el.innerHTML = _topCardsHtml(top);
+}
+
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
@@ -1516,6 +1538,7 @@ buildPaneEl.addEventListener("change", (e) => {
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   _saveBuildPrefs();
+  if (id === "bsOwned" && _build.step === _TOP_STEP) _renderBuildStep();
 });
 // One delegated listener for the whole wizard.
 buildPaneEl.addEventListener("keydown", (e) => {

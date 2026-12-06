@@ -94,6 +94,6 @@ def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
     assert _render(tmp_path, {"over": 0, "flags": [], "surplus": [], "ranked": []}) == ""
 
 
-def test_cut_step_sits_between_lands_and_review() -> None:
-    titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:9]]
-    assert titles[5:8] == ["Lands", "Cut", "Review"]
+def test_cut_step_sits_right_before_review() -> None:
+    titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:]]
+    assert titles[-2:] == ["Cut", "Review"]

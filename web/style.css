@@ -1186,6 +1186,12 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-paste textarea { width: 100%; font-family: monospace; }
 .build-otags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
 .build-cards { list-style: none; padding: 0; margin: 0.4rem 0; }
+.build-top-owned { display: inline-flex; gap: 0.4rem; align-items: center; }
+.build-top-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; margin: 0.4rem 0 1rem; }
+.build-top-card { margin: 0; min-width: 0; }
+.build-top-card .build-stack-card { width: 100%; }
+.build-top-card .build-stack-ctl { top: 10.5%; }
+.build-top-card figcaption { margin-top: 0.3rem; font-size: 0.8rem; color: var(--fg-muted); overflow-wrap: anywhere; }
 .build-cards li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border); }
 .build-card-name { font-weight: 600; }
 .build-cards .help { flex: 1 1 8rem; min-width: 0; }
