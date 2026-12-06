@@ -1,4 +1,4 @@
-"""Build wizard Top cards step: one image grid per section, reason under each card."""
+"""Build wizard Top score: the shared Recommendations panel, sectioned and scored."""
 
 from __future__ import annotations
 
@@ -24,69 +24,83 @@ def _const(src: str, name: str) -> str:
     return src[start : src.index(";\n", start) + 2]
 
 
-def _card(name: str, reason: str = "") -> dict[str, object]:
-    return {"id": f"id-{name}", "name": name, "reason": reason,
-            "image_uris": {"normal": f"https://img/{name}.jpg"}}
-
-
-TOP = {
-    "object": "top_cards",
-    "sections": [
-        {"key": "commander", "cards": [_card("Goblin Matron", "goblin synergy, typal goblin")]},
-        {"key": "similar", "cards": []},
-        {"key": "staples", "cards": [_card("Sol Ring"), _card("<b>x</b>", "like <i>")]},
-    ],
-}
-
-
-def _render(tmp_path: Path, top: object, deck: dict[str, int] | None = None) -> str:
+def _node(tmp_path: Path, js: str) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
-    script = tmp_path / "top.js"
-    script.write_text(
-        _fn(CORE, "escapeHtml")
-        + f"const _build = {{ deck: {json.dumps(deck or {})} }};\n"
-        + "function _buildMaxed(n) { return !!_build.deck[n]; }\n"
-        + _const(BUILD, "_cardImg")
-        + _fn(BUILD, "_stackCard")
-        + _fn(BUILD, "_addBtn")
-        + _const(BUILD, "_TOP_SECTIONS")
-        + _fn(BUILD, "_topCardsHtml")
-        + f"process.stdout.write(_topCardsHtml({json.dumps(top)}));\n"
-    )
+    script = tmp_path / "t.js"
+    script.write_text(js)
     proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     return proc.stdout
 
 
-def test_sections_in_order_and_empty_ones_hidden(tmp_path: Path) -> None:
-    html = _render(tmp_path, TOP)
-    assert html.index("For your commander") < html.index("Staples")
+TOP = {
+    "sections": [
+        {"key": "commander", "cards": [{"id": "1", "name": "Goblin Matron", "score": 61}]},
+        {"key": "similar", "cards": []},
+        {"key": "staples", "cards": [{"id": "2", "name": "Sol Ring", "score": 40}]},
+    ],
+}
+
+
+def _sections(tmp_path: Path, top: object) -> str:
+    return _node(
+        tmp_path,
+        _fn(CORE, "escapeHtml")
+        + "let _buildLastCards = [];\n"
+        + "function _buildCardRows(cards) { _buildLastCards = cards;"
+        + " return '[' + cards.map((c) => c.name).join(',') + ']'; }\n"
+        + _const(BUILD, "_TOP_SECTIONS")
+        + _fn(BUILD, "_topSectionsHtml")
+        + f"process.stdout.write(_topSectionsHtml({json.dumps(top)})"
+        + " + '|' + _buildLastCards.map((c) => c.id).join(','));\n",
+    )
+
+
+def test_sections_in_order_with_the_shared_rows_and_empty_ones_hidden(tmp_path: Path) -> None:
+    html, last = _sections(tmp_path, TOP).split("|")
+    assert html.index("For your commander") < html.index("[Goblin Matron]")
+    assert html.index("[Goblin Matron]") < html.index("Staples") < html.index("[Sol Ring]")
     assert "Like your deck" not in html
-
-
-def test_card_is_its_image_with_add_and_reason_caption(tmp_path: Path) -> None:
-    html = _render(tmp_path, TOP)
-    assert 'src="https://img/Goblin Matron.jpg"' in html
-    assert 'data-build-add="Goblin Matron"' in html
-    assert "<figcaption>goblin synergy, typal goblin</figcaption>" in html
-
-
-def test_no_reason_means_no_caption_and_text_is_escaped(tmp_path: Path) -> None:
-    html = _render(tmp_path, TOP)
-    assert html.count("<figcaption>") == 2
-    assert "<b>x</b>" not in html and "like &lt;i&gt;" in html
-
-
-def test_card_already_in_deck_shows_remove(tmp_path: Path) -> None:
-    html = _render(tmp_path, TOP, {"Sol Ring": 1})
-    assert 'data-build-remove="Sol Ring"' in html
+    assert last == "1,2"  # role edits and view switches see every shown card
 
 
 def test_nothing_to_suggest(tmp_path: Path) -> None:
-    html = _render(tmp_path, {"sections": [{"key": "staples", "cards": []}]})
+    html, _ = _sections(tmp_path, {"sections": [{"key": "staples", "cards": []}]}).split("|")
     assert 'class="empty"' in html
+
+
+def test_score_chip_is_visible_text(tmp_path: Path) -> None:
+    out = _node(
+        tmp_path,
+        _fn(BUILD, "_scoreChip")
+        + "process.stdout.write(_scoreChip({score: 87}) + '|' + _scoreChip({name: 'x'}));\n",
+    )
+    chip, none = out.split("|")
+    assert ">87<" in chip and 'class="build-score"' in chip and none == ""
+
+
+def test_both_views_show_score_and_reason() -> None:
+    rows = _fn(BUILD, "_buildCardRows")
+    assert rows.count("_scoreChip(c)") == 2  # list row and stack card
+    assert "c.reason" in rows
+
+
+def test_every_panel_offers_top_score_and_the_step_preselects_it() -> None:
+    assert '["top", "Top score"]' in _fn(BUILD, "_buildSearchPanelHtml")
+    assert '_buildSearchPanelHtml(null, true, "top")' in _fn(BUILD, "_renderBuildTopStep")
+
+
+def test_top_sort_asks_top_cards_with_the_panel_filter() -> None:
+    run = _fn(BUILD, "_runBuildSearch")
+    assert '"/decks/top-cards' in run and "q: parts.join" in run
+    assert "_topSectionsHtml(" in run
+
+
+def test_view_switch_rerenders_sections() -> None:
+    click = BUILD[BUILD.index('const view = e.target.closest("[data-build-view]")') :][:900]
+    assert "_buildLastTop" in click
 
 
 def test_top_cards_step_sits_between_lands_and_cut() -> None:

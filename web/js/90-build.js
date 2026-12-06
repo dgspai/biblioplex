@@ -709,6 +709,9 @@ function _swapBtn(c, compact) {
   const prod = (c.produced_mana || []).filter((x) => "WUBRG".includes(x)).join("");
   return `<button type="button" class="build-add" data-build-swap="${escapeHtml(c.name)}" data-build-swap-produces="${prod}">${compact ? "⇄" : "⇄ swap"}</button>`;
 }
+function _scoreChip(c) {
+  return c.score == null ? "" : `<span class="build-score" aria-label="Score ${c.score} of 100">${c.score}</span>`;
+}
 function _buildCardRows(cards) {
   _buildLastCards = cards || [];
   const control = (c, compact) => _addBtn(c.name, _buildMaxed(c.name), compact) + _swapBtn(c, compact);
@@ -719,7 +722,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -727,10 +730,10 @@ function _buildCardRows(cards) {
     const usd = c.prices && c.prices.usd ? formatUsd(c.prices.usd) : "";
     // Cost is trusted symbol HTML (renderSymbols escapes its own text), so
     // keep it out of the escaped text join and prepend it.
-    const textMeta = [c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
+    const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
     const meta = [cost, textMeta].filter(Boolean).join(" · ");
     return `<li data-id="${escapeHtml(c.id || "")}" data-preview="">
-      <span class="build-card-name">${escapeHtml(c.name)}</span>${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
+      <span class="build-card-name">${escapeHtml(c.name)}</span>${_scoreChip(c)}${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
       <span class="help">${meta}</span>
       ${control(c, false)}</li>`;
   }).join("")}</ul>`;
@@ -740,13 +743,13 @@ function _buildCardRows(cards) {
 // the step's recommended filter (e.g. "pred:ramp", "t:land") — offered as a
 // toggle so search complements the auto-suggestions. Results reuse the
 // +add rows, so adding from here behaves like adding a suggestion.
-function _buildSearchPanelHtml(slotPred, open) {
+function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
   const on = (id) => (_buildPrefs[id] ? " checked" : "");
   const slotChk = slotPred
     ? `<label><input type="checkbox" id="bsSlot"${on("bsSlot")}> This slot only</label>`
     : "";
-  const sortOpts = [["edhrec", "EDHREC rank"], ["name", "name"], ["usd", "price"], ["released", "newest"], ["relevance", "best match"]]
-    .map(([v, l]) => `<option value="${v}"${_buildPrefs.bsSort === v ? " selected" : ""}>${l}</option>`).join("");
+  const sortOpts = [["top", "Top score"], ["edhrec", "EDHREC rank"], ["name", "name"], ["usd", "price"], ["released", "newest"], ["relevance", "best match"]]
+    .map(([v, l]) => `<option value="${v}"${sort === v ? " selected" : ""}>${l}</option>`).join("");
   const summary = open ? "Recommendations" : "Search cards to add";
   return `<details class="build-search"${open ? " open" : ""}><summary>${summary}</summary>
     <div class="build-search-body" data-slot="${escapeHtml(slotPred || "")}">
@@ -811,8 +814,8 @@ async function _runBuildSearch() {
     parts.push(types.length > 1 ? `(${types.join(" or ")})` : types[0]);
   }
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
-  if (!parts.length) { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
+  if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
   // Ramp step: a land only counts as ramp if it makes extra mana or plays
   // extra lands — drop plain fixing/utility lands the classifier tags ramp.
   const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
@@ -821,7 +824,16 @@ async function _runBuildSearch() {
     echo.textContent = `filter: ${parts.join(" ")}${rampMode ? " (ramp lands only)" : ""}  ·  sort: ${sort}`;
   }
   out.innerHTML = `<p class="empty">Searching…</p>`;
+  _buildLastTop = null;
   try {
+    if (sort === "top") {
+      // Scored server-side against the whole deck; cards already in it never come back.
+      const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), q: parts.join(" ") || null });
+      if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+      _buildLastTop = top;
+      out.innerHTML = _topSectionsHtml(top);
+      return;
+    }
     // Full page (no limit): hide-in-deck and ramp-land filter client-side,
     // and a deck can hold most of the top 40.
     const res = await api(`/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`);
@@ -1272,21 +1284,19 @@ function _cutPanelHtml(cuts, slot) {
 let _buildCutSlot = null;
 const _TOP_SECTIONS = { commander: "For your commander", similar: "Like your deck", staples: "Staples" };
 
-function _topCardsHtml(top) {
+let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
+function _topSectionsHtml(top) {
   const sections = ((top && top.sections) || []).filter((s) => s.cards.length);
-  if (!sections.length) return `<p class="empty">Nothing to suggest.</p>`;
-  return sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>
-    <div class="build-top-grid">${s.cards.map((c) => `<figure class="build-top-card">${_stackCard({
-      id: c.id, name: c.name, img: _cardImg(c), ctl: _addBtn(c.name, _buildMaxed(c.name), true),
-    })}${c.reason ? `<figcaption>${escapeHtml(c.reason)}</figcaption>` : ""}</figure>`).join("")}</div>`).join("");
+  const html = sections.length
+    ? sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>${_buildCardRows(s.cards)}`).join("")
+    : `<p class="empty">Nothing to suggest.</p>`;
+  _buildLastCards = sections.flatMap((s) => s.cards);
+  return html;
 }
 
 async function _renderBuildTopStep(body) {
-  body.innerHTML = `<label class="build-top-owned"><input type="checkbox" id="bsOwned"${_buildPrefs.bsOwned ? " checked" : ""}> Owned only</label>
-    <div id="buildTopCards"><p class="empty">Loading…</p></div>`;
-  const top = await _buildPost("/decks/top-cards", { decklist: _buildDecklist(), owned: !!_buildPrefs.bsOwned });
-  const el = $("#buildTopCards");
-  if (el && _build.step === _TOP_STEP) el.innerHTML = _topCardsHtml(top);
+  body.innerHTML = _buildSearchPanelHtml(null, true, "top");
+  await _runBuildSearch();
 }
 
 async function _renderBuildCutStep(body) {
@@ -1538,7 +1548,6 @@ buildPaneEl.addEventListener("change", (e) => {
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   _saveBuildPrefs();
-  if (id === "bsOwned" && _build.step === _TOP_STEP) _renderBuildStep();
 });
 // One delegated listener for the whole wizard.
 buildPaneEl.addEventListener("keydown", (e) => {
@@ -1598,7 +1607,8 @@ buildPaneEl.addEventListener("click", async (e) => {
       await _renderDeckPanel();
       if ($("#buildCutList")) await _renderBuildStep();
     } else {
-      if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
+      if ($("#bsResults") && _buildLastTop) $("#bsResults").innerHTML = _topSectionsHtml(_buildLastTop);
+      else if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
     }
     return;
   }
