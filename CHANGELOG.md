@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.31.1 (2026-12-08)
+
+### Bug Fixes
+
+- Deck import — commander counted twice, front-face card names unresolved
+  ([#52](https://github.com/dgspai/biblioplex/pull/52),
+  [`16ba38d`](https://github.com/dgspai/biblioplex/commit/16ba38dc04c40ff694105a3f95567d6265e9050c))
+
+
 ## v0.31.0 (2026-12-06)
 
 ### Features
