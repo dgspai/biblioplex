@@ -26,6 +26,8 @@ _SORT_COLUMN = {
     "cmc": "c.cmc",
     "edhrec": "c.edhrec_rank",
 }
+# Allowlist, not .upper(): only literal SQL reaches the ORDER BY.
+_SORT_DIRECTION = {"asc": "ASC", "desc": "DESC"}
 
 
 class _Connection(Protocol):
@@ -73,4 +75,5 @@ async def card_list_where(
 def card_list_order(sort: ListSort, direction: ListDirection, alias: str) -> str:
     """ORDER BY for `table AS alias`; name then id keep pages stable."""
     column = _SORT_COLUMN[sort].format(a=alias)
-    return f"ORDER BY {column} {direction.upper()} NULLS LAST, {alias}.card_name ASC, {alias}.id "
+    order = _SORT_DIRECTION[direction]
+    return f"ORDER BY {column} {order} NULLS LAST, {alias}.card_name ASC, {alias}.id "

@@ -19,3 +19,9 @@ from biblioplex.dsl.card_list_filter import card_list_order
 )
 def test_card_list_order(sort: str, direction: str, expected: str) -> None:
     assert card_list_order(sort, direction, "i") == expected  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("direction", ["asc; DROP TABLE inventory", "ASC", ""])
+def test_card_list_order_rejects_unknown_direction(direction: str) -> None:
+    with pytest.raises(KeyError):
+        card_list_order("name", direction, "i")  # type: ignore[arg-type]
