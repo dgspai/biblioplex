@@ -72,9 +72,18 @@ let _buildAnalyzeTimer = null;
 function _loadBuild() {
   try {
     const s = JSON.parse(localStorage.getItem(BUILD_KEY));
-    if (s && typeof s === "object" && s.deck) return s;
+    if (s && typeof s === "object" && s.deck) { _pullCommanderFromDeck(s); return s; }
   } catch (_e) { /* ignore */ }
   return { step: 1, commander: "", deck: {} };
+}
+// The commander is its own slot, so a list that also names it in the 99
+// must lose one copy, or it counts twice and the extra can't be removed.
+function _pullCommanderFromDeck(b = _build) {
+  const cmd = (b.commander || "").toLowerCase();
+  const key = cmd && Object.keys(b.deck).find((n) => n.toLowerCase() === cmd);
+  if (!key) return;
+  b.deck[key] -= 1;
+  if (b.deck[key] <= 0) delete b.deck[key];
 }
 function _saveBuild() {
   try { localStorage.setItem(BUILD_KEY, JSON.stringify(_build)); } catch (_e) { /* ignore */ }
@@ -913,11 +922,7 @@ async function _loadSavedDeck(id) {
     _build.deck[r.name] = (_build.deck[r.name] || 0) + (r.qty || 1);
   }
   _build.commander = stored || listCmd;
-  // Never double-count: the commander is its own slot, not a deck card.
-  if (_build.commander && _build.deck[_build.commander]) {
-    _build.deck[_build.commander] -= 1;
-    if (_build.deck[_build.commander] <= 0) delete _build.deck[_build.commander];
-  }
+  _pullCommanderFromDeck();
   _build.step = 1;
   _buildAnalysis = null; _buildCmdCard = null;
   _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
@@ -1803,6 +1808,7 @@ buildPaneEl.addEventListener("click", async (e) => {
       }
     }
     _build.commander = card ? card.name : ""; _buildCmdCard = card;
+    _pullCommanderFromDeck();
     _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
@@ -1823,6 +1829,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const useCmd = e.target.closest("[data-build-use-cmd]");
   if (useCmd) {
     _build.commander = useCmd.dataset.buildUseCmd; _buildCmdCard = null;
+    _pullCommanderFromDeck();
     _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
@@ -1831,6 +1838,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const txt = ($("#buildPaste").value || "").trim();
     if (!txt) return;
     _build.deck = _parseListToDeck(txt);
+    _pullCommanderFromDeck();
     _saveBuild(); _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
   if (e.target.closest("#buildLoadDeckBtn")) {
