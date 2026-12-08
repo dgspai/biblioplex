@@ -17,6 +17,7 @@ def _analysis(
     curve: dict[str, int],
     coverage_pct: float | None = None,
     cards: list[dict] | None = None,
+    missing_cards: list[dict] | None = None,
 ) -> dict:
     """Build a minimal analyze-shaped payload for the engine."""
     targets = {
@@ -47,7 +48,7 @@ def _analysis(
         "inventory_summary": (
             {"coverage_pct": coverage_pct} if coverage_pct is not None else None
         ),
-        "missing_cards": [],
+        "missing_cards": missing_cards or [],
     }
 
 
@@ -162,3 +163,28 @@ def test_coverage_tip_when_inventory_partial() -> None:
     res = evaluate_deck(_analysis(counts=counts, curve=curve, coverage_pct=72.0))
     assert "partial_ownership" in _codes(res)
     assert res["summary"]["coverage_pct"] == 72.0
+
+
+def _missing(name: str, qty: int = 1) -> dict:
+    return {"name": name, "qty_missing": qty}
+
+
+def _ownership_message(missing: list[dict]) -> str:
+    counts = {"ramp": 12, "card_advantage": 12, "targeted_disrupt": 12,
+              "mass_disrupt": 6, "plan": 30, "land": 38}
+    curve = {"1": 9, "2": 18, "3": 15, "4": 10, "5": 5, "6": 5}
+    res = evaluate_deck(
+        _analysis(counts=counts, curve=curve, coverage_pct=89.0, missing_cards=missing)
+    )
+    return next(t["message"] for t in res["tips"] if t["code"] == "partial_ownership")
+
+
+def test_coverage_tip_names_the_missing_cards() -> None:
+    msg = _ownership_message([_missing("Sol Ring"), _missing("Island", 2)])
+    assert msg == "You own 89% of this deck. Missing: Sol Ring, 2 Island."
+
+
+def test_coverage_tip_caps_the_list() -> None:
+    msg = _ownership_message([_missing(f"Card {i}") for i in range(13)])
+    assert msg.endswith("Card 9, +3 more.")
+    assert "Card 10" not in msg

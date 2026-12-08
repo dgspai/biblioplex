@@ -45,6 +45,21 @@ def _curve_peak(curve: dict[str, int]) -> str | None:
     return best if best_n > 0 else None
 
 
+_MISSING_SHOWN = 10
+
+
+def _missing_suffix(missing: list[dict[str, Any]]) -> str:
+    if not missing:
+        return ""
+    names = [
+        m["name"] if m["qty_missing"] == 1 else f"{m['qty_missing']} {m['name']}"
+        for m in missing[:_MISSING_SHOWN]
+    ]
+    if len(missing) > _MISSING_SHOWN:
+        names.append(f"+{len(missing) - _MISSING_SHOWN} more")
+    return f" Missing: {', '.join(names)}."
+
+
 def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
     """Summarise + grade an analyze payload against the guide template."""
     counts: dict[str, int] = analysis.get("counts", {})
@@ -198,10 +213,8 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
             {
                 "code": "partial_ownership",
                 "severity": "info",
-                "message": (
-                    f"You own {coverage_pct:.0f}% of this deck; "
-                    "see the missing cards in the card list below."
-                ),
+                "message": f"You own {coverage_pct:.0f}% of this deck."
+                + _missing_suffix(analysis.get("missing_cards") or []),
             }
         )
 
