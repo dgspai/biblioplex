@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.31.2 (2026-12-08)
+
+### Bug Fixes
+
+- Code-scanning SQL alerts, evaluation missing-cards tip, deck export
+  ([#53](https://github.com/dgspai/biblioplex/pull/53),
+  [`fc088ce`](https://github.com/dgspai/biblioplex/commit/fc088cec46798ab10888d00cf6418b13557e74e4))
+
+
 ## v0.31.1 (2026-12-08)
 
 ### Bug Fixes
