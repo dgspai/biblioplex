@@ -495,6 +495,11 @@ function _renderDeckDetail(deck) {
       <h2>${escapeHtml(deck.name)}</h2>
       <button type="button" id="deckToWizardBtn" class="btn btn--ghost btn--sm">Open in Build</button>
       <button type="button" id="deckForkBtn" class="btn btn--ghost btn--sm">Fork</button>
+      <select id="deckExportSel" class="btn btn--ghost btn--sm" aria-label="Export deck">
+        <option value="">Export…</option>
+        <option value="all">All cards</option>
+        <option value="buy">Cards to buy</option>
+      </select>
       <button type="button" id="deckDeleteBtn" class="btn btn--danger btn--sm">Delete deck</button>
     </div>
     <p class="deck-sub">${escapeHtml(deck.format)}<span id="deckHeaderCC">${_deckCommanderCompanionHtml(deck, deck.commander, deck.companion)}</span> · ${plural(deck.total_cards, "card")} · ${deck.distinct_cards} unique${deck.unresolved_count ? ` · <span class="upload-warn">${deck.unresolved_count} unresolved</span>` : ""}</p>
@@ -656,6 +661,37 @@ function _sortedDeckCards() {
   });
 }
 
+// Section headers match what the importer reads back; the buy list stays
+// bare "N Name" lines, the shape store mass-entry boxes take.
+function _deckExportText(cards, toBuy) {
+  const rows = cards
+    .filter((c) => !toBuy || c.qty_missing > 0)
+    .sort((a, b) => (_DECK_SECTION_ORDER[a.section] ?? 9) - (_DECK_SECTION_ORDER[b.section] ?? 9)
+      || (a.name || "").localeCompare(b.name || ""));
+  if (toBuy) return rows.map((c) => `${c.qty_missing} ${c.name}\n`).join("");
+  const header = { commander: "Commander", main: "Deck", sideboard: "Sideboard" };
+  let out = "";
+  let section = null;
+  for (const c of rows) {
+    if (c.section !== section) {
+      out += `${section === null ? "" : "\n"}${header[c.section] || c.section}\n`;
+      section = c.section;
+    }
+    out += `${c.qty} ${c.name}\n`;
+  }
+  return out;
+}
+
+function _downloadDeckExport(kind) {
+  const toBuy = kind === "buy";
+  const blob = new Blob([_deckExportText(_deckCards, toBuy)], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${_deckCurrentName()}${toBuy ? " - to buy" : ""}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 0);
+}
+
 function _deckCardRow(row) {
   // `resolved: false` rows have `id: null`. They still count toward the
   // deck total, so hiding them would make the table disagree with its own
@@ -719,6 +755,8 @@ function _renderDeckCardTable() {
     out += _deckCardRow(row);
   }
   const s = _deckCardSummary || {};
+  const buyOpt = $("#deckExportSel option[value=buy]");
+  if (buyOpt) buyOpt.disabled = !s.missing_cards;
   const arrow = (k) => (_deckCardSort.key === k ? (_deckCardSort.dir > 0 ? " ▲" : " ▼") : "");
   el.innerHTML = `
     <p class="help deck-card-summary">${plural(s.total_cards || 0, "card")} · ${s.owned_cards || 0} owned · ${s.missing_cards || 0} missing${
@@ -1531,6 +1569,12 @@ if (deckDetailEl) {
     }
   });
 
+  deckDetailEl.addEventListener("change", (e) => {
+    const sel = e.target.closest("#deckExportSel");
+    if (!sel || !sel.value) return;
+    _downloadDeckExport(sel.value);
+    sel.value = "";
+  });
   deckDetailEl.addEventListener("submit", async (e) => {
     if (e.target.closest("#deckVersionImportForm")) {
       e.preventDefault();
