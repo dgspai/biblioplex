@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy import text
 
 from biblioplex.decklist.diff import diff_qty_maps
-from biblioplex.decklist.resolve import resolve_names
+from biblioplex.decklist.resolve import named_card_sql, resolve_names
 from biblioplex.decklist.sections import parse_sections, subtract_entries
 
 _Connection = Any
@@ -882,9 +882,7 @@ async def rebuild_deck_cards(
             "INSERT INTO deck_cards (deck_id, section, card_name, oracle_id, qty) "  # noqa: S608
             "SELECT CAST(:deck_id AS uuid), v.section, v.card_name, c.oracle_id, v.qty "
             f"FROM (VALUES {', '.join(values)}) AS v(section, card_name, qty) "
-            "LEFT JOIN LATERAL ("
-            "  SELECT oracle_id FROM cards WHERE lower(name) = lower(v.card_name) LIMIT 1"
-            ") c ON TRUE"
+            f"LEFT JOIN LATERAL ({named_card_sql('v.card_name', 'c.oracle_id')}) c ON TRUE"
         ),
         params,
     )
@@ -990,9 +988,11 @@ async def _live_deck_card_rows(conn: _Connection, decklist: str) -> list[Any]:
         "       (wl.n IS NOT NULL) AS on_wishlist "
         f"FROM (VALUES {', '.join(values)}) AS v(section, card_name, qty) "
         "LEFT JOIN LATERAL ("
-        "  SELECT id, oracle_id, name, type_line, mana_cost, cmc, price_usd "
-        "  FROM cards WHERE lower(name) = lower(v.card_name) LIMIT 1"
-        ") c ON TRUE "
+        + named_card_sql(
+            "v.card_name",
+            "c.id, c.oracle_id, c.name, c.type_line, c.mana_cost, c.cmc, c.price_usd",
+        )
+        + ") c ON TRUE "
         "LEFT JOIN LATERAL ("
         "  SELECT SUM(quantity) AS owned FROM inventory WHERE oracle_id = c.oracle_id"
         ") inv ON TRUE "

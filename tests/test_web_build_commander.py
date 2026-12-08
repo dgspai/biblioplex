@@ -62,7 +62,7 @@ def test_saved_deck_load_uses_stored_commander_and_no_duplicate() -> None:
     h = _load_saved_deck()
     assert "meta.commander" in h  # fetched, so the step-1 picker gets it too
     # Commander slot is decremented out of the main deck, never double-counted.
-    assert "_build.deck[_build.commander] -= 1" in h
+    assert "_pullCommanderFromDeck()" in h
 
 
 def test_saved_deck_load_carries_sideboard() -> None:
@@ -71,3 +71,20 @@ def test_saved_deck_load_carries_sideboard() -> None:
     assert 'r.section === "sideboard") continue' not in h
     dl = JS[JS.index("function _buildDecklist") : JS.index("function _buildCount")]
     assert '"Sideboard"' in dl
+
+
+def test_commander_never_also_counts_in_the_99() -> None:
+    """A pasted list naming the commander, then Set commander, counted it twice
+    and left an un-removable second copy. Every path that sets the commander
+    or replaces the deck pulls one copy out of the 99."""
+    h = JS[JS.index("function _pullCommanderFromDeck") :]
+    h = h[: h.index("\n}\n")]
+    assert "toLowerCase()" in h  # pasted casing need not match the canonical name
+    assert "_pullCommanderFromDeck()" in _set_handler()
+    use = JS[JS.index("const useCmd = e.target.closest") : JS.index("#buildLoadPaste")]
+    assert "_pullCommanderFromDeck()" in use
+    paste = JS[JS.index('e.target.closest("#buildLoadPaste")') : JS.index("#buildLoadDeckBtn")]
+    assert "_pullCommanderFromDeck()" in paste
+    assert "_pullCommanderFromDeck()" in _load_saved_deck()
+    restore = JS[JS.index("function _loadBuild") : JS.index("function _saveBuild")]
+    assert "_pullCommanderFromDeck" in restore  # heals builds already saved doubled
