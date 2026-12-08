@@ -434,3 +434,40 @@ async def test_resolve_and_fetch_dedup_by_lowered_form() -> None:
     # Only ONE input string was submitted to the SQL (dedup).
     submitted_names = conn.calls[0][1]["names"]
     assert submitted_names == ["Sol Ring"]
+
+
+async def test_front_face_name_resolves_split_and_adventure_cards() -> None:
+    """`Jidoor, Aristocratic Capital` is stored as `… // Overture`.
+
+    Neither pass caught it: the exact join needs the full `A // B` name and
+    the trigram score of a front face against the whole name falls under
+    the threshold. Misses try the front face first, index-backed through
+    `cards_name_lower_pattern_idx`, before falling back to trigram.
+    """
+    from biblioplex.decklist.resolve import _FRONT_FACE_SQL, _RESOLVE_AND_FETCH_SQL
+
+    assert "~>=~ (LOWER(m.n) || ' // ')" in _FRONT_FACE_SQL
+    assert "USING ~<~" in _FRONT_FACE_SQL  # else the planner picks the collation index
+    sql = _RESOLVE_AND_FETCH_SQL
+    face = sql[sql.index("face_hits AS") : sql.index("fuzzy_hits AS")]
+    assert "FROM misses" in face and _FRONT_FACE_SQL in face
+    assert "NULL::float AS similarity" in face  # a face hit is exact, not a guess
+    fuzzy = sql[sql.index("fuzzy_hits AS") : sql.index("resolved AS")]
+    assert "NOT IN (SELECT input_name FROM face_hits)" in fuzzy
+
+    conn = _FakeConn(exact_rows=[], fuzzy_rows=[])
+    await resolve_names(conn, ["Jidoor, Aristocratic Capital"])
+    assert len(conn.calls) == 2
+    assert _FRONT_FACE_SQL in conn.calls[1][0]
+
+
+def test_deck_library_lookups_match_front_faces() -> None:
+    """The deck table listed `Virtue of Strength` as unresolved: its two
+    LATERAL lookups matched the full `A // B` name only."""
+    import inspect
+
+    from biblioplex.decks import service
+
+    src = inspect.getsource(service)
+    assert "lower(name) = lower(v.card_name)" not in src
+    assert src.count("named_card_sql(") == 2

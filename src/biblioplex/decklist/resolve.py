@@ -34,6 +34,7 @@ from sqlalchemy import text
 
 __all__ = [
     "FUZZY_THRESHOLD",
+    "named_card_sql",
     "ResolveResult",
     "ResolvedDeckRow",
     "resolve_and_fetch_deck_rows",
@@ -42,6 +43,24 @@ __all__ = [
 
 
 FUZZY_THRESHOLD = 0.4
+
+
+def named_card_sql(name: str, cols: str) -> str:
+    """One `cards c` row named `name` in full, else by its front face.
+
+    `Jidoor, Aristocratic Capital` is stored as `… // Overture`. Both arms
+    hit `cards_name_lower_pattern_idx`; '0' is the byte after '/'.
+    """
+    full = f"LOWER(c.name) = LOWER({name})"
+    return (
+        f"SELECT {cols} FROM cards c WHERE {full} "  # noqa: S608
+        f"OR (LOWER(c.name) ~>=~ (LOWER({name}) || ' // ') "
+        f"AND LOWER(c.name) ~<~ (LOWER({name}) || ' /0')) "
+        f"ORDER BY {full} DESC, LOWER(c.name) USING ~<~ LIMIT 1"
+    )
+
+
+_FRONT_FACE_SQL = named_card_sql("m.n", "c.id")
 
 
 # Columns fetched by ``resolve_and_fetch_deck_rows`` — pinned so the
@@ -161,15 +180,21 @@ async def resolve_names(conn: Any, names: Iterable[str]) -> ResolveResult:
         fuzzy_rows = (
             await conn.execute(
                 text(
+                    "WITH m(n) AS (SELECT unnest(CAST(:misses AS text[]))), "  # noqa: S608
+                    "face AS (SELECT m.n, f.id FROM m "
+                    f"  CROSS JOIN LATERAL ({_FRONT_FACE_SQL}) f) "
+                    "SELECT n AS input_name, id FROM face "
+                    "UNION ALL "
                     "SELECT m.n AS input_name, f.id "
-                    "FROM unnest(CAST(:misses AS text[])) AS m(n) "
+                    "FROM m "
                     "CROSS JOIN LATERAL ( "
                     "  SELECT c.id "
                     "  FROM cards c "
                     "  WHERE similarity(c.name_sort_key, LOWER(m.n)) >= :threshold "
                     "  ORDER BY similarity(c.name_sort_key, LOWER(m.n)) DESC "
                     "  LIMIT 1 "
-                    ") f"
+                    ") f "
+                    "WHERE m.n NOT IN (SELECT n FROM face)"
                 ),
                 {"misses": misses, "threshold": FUZZY_THRESHOLD},
             )
@@ -216,6 +241,11 @@ misses AS (
     FROM input i
     WHERE i.n NOT IN (SELECT input_name FROM exact_hits)
 ),
+face_hits AS (
+    SELECT m.ord, m.n AS input_name, f.id, NULL::float AS similarity
+    FROM misses m
+    CROSS JOIN LATERAL ({_FRONT_FACE_SQL}) f
+),
 fuzzy_hits AS (
     SELECT m.ord, m.n AS input_name, f.id, f.s AS similarity
     FROM misses m
@@ -226,9 +256,12 @@ fuzzy_hits AS (
         ORDER BY s DESC
         LIMIT 1
     ) f
+    WHERE m.n NOT IN (SELECT input_name FROM face_hits)
 ),
 resolved AS (
     SELECT ord, input_name, id, similarity FROM exact_hits
+    UNION ALL
+    SELECT ord, input_name, id, similarity FROM face_hits
     UNION ALL
     SELECT ord, input_name, id, similarity FROM fuzzy_hits
 )
