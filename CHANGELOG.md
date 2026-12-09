@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.32.0 (2026-12-09)
+
+### Continuous Integration
+
+- Rebuild Docker images for an existing tag ([#55](https://github.com/dgspai/biblioplex/pull/55),
+  [`aee6ba5`](https://github.com/dgspai/biblioplex/commit/aee6ba5945c0dcee106d071e260151d9cac77dc9))
+
+### Features
+
+- Partner commanders in deck building ([#56](https://github.com/dgspai/biblioplex/pull/56),
+  [`508f191`](https://github.com/dgspai/biblioplex/commit/508f191dc7df8a89cf1186a0e9ece84e322f6b0a))
+
+
 ## v0.31.3 (2026-12-09)
 
 ### Bug Fixes
