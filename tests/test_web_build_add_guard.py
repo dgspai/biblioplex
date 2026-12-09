@@ -31,13 +31,22 @@ META = {
 }
 
 
-def _run(expr: str, *, answer: bool = False, deck: dict | None = None) -> object:
+def _run(
+    expr: str,
+    *,
+    answer: bool = False,
+    deck: dict | None = None,
+    partner: str = "",
+    partner_ci: list[str] | None = None,
+) -> object:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
     script = (
-        f"let _build = {{commander: 'Karn, Legacy Reforged', deck: {json.dumps(deck or {'Junk Diver': 1})}}};\n"
+        f"let _build = {{commander: 'Karn, Legacy Reforged', partner: {json.dumps(partner)}, "
+        f"deck: {json.dumps(deck or {'Junk Diver': 1})}}};\n"
         "let _buildCmdCard = {color_identity: []};\n"
+        f"let _buildPartnerCard = {json.dumps({'color_identity': partner_ci} if partner_ci else None)};\n"
         f"const _cardMetaCache = {json.dumps(META)};\n"
         "const asked = [];\n"
         f"const confirm = (msg) => {{ asked.push(msg); return {json.dumps(answer)}; }};\n"
@@ -46,6 +55,8 @@ def _run(expr: str, *, answer: bool = False, deck: dict | None = None) -> object
         + _const("_BASIC_FOR")
         + _const("_COLOR_OF_BASIC")
         + _const("_BASIC_NAMES")
+        + _fn("_buildCmdNames")
+        + _fn("_buildCI")
         + _fn("_buildMaxed")
         + _fn("_addProblems")
         + _fn("_buildAdd")
@@ -87,3 +98,13 @@ def test_swap_in_asks_too_and_cancel_keeps_the_basic() -> None:
     assert out["r"] is False
     assert out["deck"] == {"Wastes": 3}
     assert out["asked"] == ["Lightning Bolt is outside the commander's colours. Add anyway?"]
+
+
+def test_partner_widens_the_identity_and_cannot_be_added_again() -> None:
+    out = _run(
+        "[_addProblems('Lightning Bolt'), _addProblems('Tymna the Weaver')]",
+        partner="Tymna the Weaver",
+        partner_ci=["R"],
+    )
+    assert out["r"][0] == []
+    assert out["r"][1] == ["already in the deck"]
