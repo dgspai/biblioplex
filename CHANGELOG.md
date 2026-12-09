@@ -12,7 +12,10 @@
 
 ### Additional Release Information
 
-- **decks**: Printings gains a flavor_name column and a partial index. Apply
+- **decks**: Printings gains a flavor_name column and a partial index. Apply in place, then run
+  make refresh to populate it and rebuild deck indexes: ALTER TABLE printings ADD COLUMN IF NOT
+  EXISTS flavor_name text; CREATE INDEX IF NOT EXISTS printings_flavor_name_lower_idx ON printings
+  (LOWER(flavor_name)) WHERE flavor_name IS NOT NULL;
 
 
 ## v0.31.2 (2026-12-08)
