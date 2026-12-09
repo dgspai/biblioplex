@@ -471,3 +471,17 @@ def test_deck_library_lookups_match_front_faces() -> None:
     src = inspect.getsource(service)
     assert "lower(name) = lower(v.card_name)" not in src
     assert src.count("named_card_sql(") == 2
+
+
+def test_named_card_sql_matches_printing_flavor_name() -> None:
+    """`Central Plexus Core` is the Star Trek flavor name of The Immortal Sun:
+    a miss on `cards.name` falls back to any printing's flavor name."""
+    from biblioplex.decklist.resolve import named_card_sql
+
+    sql = named_card_sql("m.n", "c.id")
+    assert (
+        "c.oracle_id IN (SELECT p.oracle_id FROM printings p "
+        "WHERE LOWER(p.flavor_name) = LOWER(m.n))"
+    ) in sql
+    # The real name still wins over a flavor-name hit.
+    assert "ORDER BY LOWER(c.name) = LOWER(m.n) DESC" in sql

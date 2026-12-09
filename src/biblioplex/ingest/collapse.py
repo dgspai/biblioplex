@@ -160,13 +160,14 @@ COLLAPSE_SQL: str = _render_collapse_sql(STAGING_COLUMNS)
 PRINTINGS_SQL: str = """
 DELETE FROM printings;
 INSERT INTO printings (id, oracle_id, set_code, set_name, collector_number,
-    released_at, rarity, finishes, image_small, image_normal, usd, usd_foil)
+    released_at, rarity, finishes, image_small, image_normal, usd, usd_foil, flavor_name)
 SELECT DISTINCT ON (id)
     id, oracle_id, raw->>'set', raw->>'set_name', raw->>'collector_number',
     released_at, rarity,
     ARRAY(SELECT jsonb_array_elements_text(COALESCE(raw->'finishes', '[]'))),
     img->>'small', img->>'normal',
-    (raw->'prices'->>'usd')::numeric, (raw->'prices'->>'usd_foil')::numeric
+    (raw->'prices'->>'usd')::numeric, (raw->'prices'->>'usd_foil')::numeric,
+    COALESCE(raw->>'flavor_name', card_faces->0->>'flavor_name')
 FROM cards_staging,
     LATERAL (SELECT COALESCE(raw->'image_uris', card_faces->0->'image_uris') AS img) i
 ORDER BY id;

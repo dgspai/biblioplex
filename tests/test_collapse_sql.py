@@ -137,3 +137,11 @@ def test_printings_sql_keeps_every_printing() -> None:
 def test_printings_sql_falls_back_to_first_face_image() -> None:
     """DFCs have no top-level image_uris; the first face's are used."""
     assert "COALESCE(raw->'image_uris', card_faces->0->'image_uris')" in PRINTINGS_SQL
+
+
+def test_printings_sql_keeps_flavor_name() -> None:
+    """Universes Beyond decklists use the printed flavor name
+    ("Central Plexus Core" = The Immortal Sun); keep it per printing."""
+    insert_cols = PRINTINGS_SQL.split("SELECT", 1)[0]
+    assert "flavor_name" in insert_cols
+    assert "COALESCE(raw->>'flavor_name', card_faces->0->>'flavor_name')" in PRINTINGS_SQL
