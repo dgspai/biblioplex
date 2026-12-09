@@ -13,15 +13,17 @@ from pydantic import BaseModel, Field
 
 from biblioplex.decklist.legality import LegalityResult, check_legality
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
-from biblioplex.decklist.sections import DeckSections, parse_sections
+from biblioplex.decklist.sections import parse_sections
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
 
 from ._common import (
     _ERROR_RESPONSE,
     DECKLIST_MAX_LEN,
+    _commander_name,
     _legality_body_entries,
-    _resolve_commander_ci,
+    _resolve_commanders,
+    _union_ci,
 )
 
 
@@ -49,16 +51,6 @@ class LegalityRequest(BaseModel):
             "commander is not counted in `qty_by_lower`."
         ),
     )
-
-
-def _parsed_commander(sections: DeckSections) -> str | None:
-    """First name under a `Commander` heading, or None.
-
-    Lets `/decks/legality` and `/decks/bracket` infer the commander a
-    stored export already names. An explicitly-passed `commander` always
-    wins — explicit beats inferred.
-    """
-    return sections.commander[0].name if sections.commander else None
 
 
 def _serialize_legality(result: LegalityResult) -> dict[str, Any]:
@@ -117,13 +109,15 @@ async def decklist_legality(
         # Explicit beats inferred: an explicitly-passed `commander` wins
         # over the name a `Commander` heading already carries, so a caller
         # can override what a stored export claims.
-        commander_name = body.commander or _parsed_commander(sections)
+        commander_name = body.commander or _commander_name(sections)
         commander_ci: list[str] | None = None
+        commanders: list[Any] = []
         if commander_name:
-            result_ci = await _resolve_commander_ci(conn, commander_name)
-            if isinstance(result_ci, JSONResponse):
-                return result_ci
-            commander_ci = result_ci
+            found = await _resolve_commanders(conn, commander_name)
+            if isinstance(found, JSONResponse):
+                return found
+            commanders = found
+            commander_ci = _union_ci(found)
 
         resolved_rows, unresolved = await resolve_and_fetch_deck_rows(
             conn, names
@@ -145,6 +139,7 @@ async def decklist_legality(
         fmt=body.format,
         commander_ci=commander_ci,
         unresolved=unresolved,
+        commanders=commanders,
     )
     payload = _serialize_legality(verdict)
     payload["unresolved"] = unresolved

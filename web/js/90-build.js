@@ -67,6 +67,8 @@ const _cardMetaCache = {};
 let _build = _loadBuild();
 let _buildAnalysis = null;
 let _buildCmdCard = null;     // resolved commander card (id + color_identity)
+let _buildPartnerCard = null; // resolved second commander (partner/background/companion)
+let _buildPartnerPool = { for: null, names: [] };  // legal second commanders for _build.commander
 let _buildAnalyzeTimer = null;
 
 function _loadBuild() {
@@ -74,16 +76,26 @@ function _loadBuild() {
     const s = JSON.parse(localStorage.getItem(BUILD_KEY));
     if (s && typeof s === "object" && s.deck) { _pullCommanderFromDeck(s); return s; }
   } catch (_e) { /* ignore */ }
-  return { step: 1, commander: "", deck: {} };
+  return { step: 1, commander: "", partner: "", deck: {} };
 }
 // The commander is its own slot, so a list that also names it in the 99
 // must lose one copy, or it counts twice and the extra can't be removed.
 function _pullCommanderFromDeck(b = _build) {
-  const cmd = (b.commander || "").toLowerCase();
-  const key = cmd && Object.keys(b.deck).find((n) => n.toLowerCase() === cmd);
-  if (!key) return;
-  b.deck[key] -= 1;
-  if (b.deck[key] <= 0) delete b.deck[key];
+  for (const cmd of [b.commander, b.partner].filter(Boolean).map((n) => n.toLowerCase())) {
+    const key = Object.keys(b.deck).find((n) => n.toLowerCase() === cmd);
+    if (!key) continue;
+    b.deck[key] -= 1;
+    if (b.deck[key] <= 0) delete b.deck[key];
+  }
+}
+function _buildCmdNames() {
+  return [_build.commander, _build.partner].filter(Boolean);
+}
+// Union of both commanders' identities, WUBRG order; null until resolved.
+function _buildCI() {
+  if (!_buildCmdCard) return null;
+  const have = new Set([_buildCmdCard, _buildPartnerCard].flatMap((c) => (c && c.color_identity) || []));
+  return [..."WUBRG"].filter((c) => have.has(c));
 }
 function _saveBuild() {
   try { localStorage.setItem(BUILD_KEY, JSON.stringify(_build)); } catch (_e) { /* ignore */ }
@@ -102,7 +114,7 @@ function _saveBuildPrefs() {
 }
 function _buildDecklist() {
   const lines = [];
-  if (_build.commander) lines.push("Commander", "1 " + _build.commander, "");
+  if (_build.commander) lines.push("Commander", ..._buildCmdNames().map((n) => "1 " + n), "");
   lines.push("Deck");
   for (const name of Object.keys(_build.deck)) lines.push(_build.deck[name] + " " + name);
   // Sideboard from a loaded saved deck rides along untouched (not editable here).
@@ -114,21 +126,21 @@ function _buildDecklist() {
   return lines.join("\n");
 }
 function _buildCount() {
-  let n = _build.commander ? 1 : 0;
+  let n = _buildCmdNames().length;
   for (const name of Object.keys(_build.deck)) n += _build.deck[name];
   return n;
 }
 // Basic lands take any number of copies; everything else is singleton.
 function _buildMaxed(name) {
   if (_BASIC_NAMES.has(name)) return false;
-  return _build.commander === name || Object.prototype.hasOwnProperty.call(_build.deck, name);
+  return _buildCmdNames().includes(name) || Object.prototype.hasOwnProperty.call(_build.deck, name);
 }
 // Rules a card would break in this deck, as "<name> is …" phrases.
 function _addProblems(name) {
   const meta = _cardMetaCache[name.toLowerCase()] || {};
   const out = [];
   if (_buildMaxed(name)) out.push("already in the deck");
-  const ci = _build.commander && _buildCmdCard && _buildCmdCard.color_identity;
+  const ci = _build.commander && _buildCI();
   if (ci && (meta.color_identity || []).some((c) => !ci.includes(c))) out.push("outside the commander's colours");
   const legal = meta.legalities && meta.legalities.commander;
   if (legal === "banned") out.push("banned in Commander");
@@ -138,7 +150,7 @@ function _addProblems(name) {
 // The one way into the deck: breaking a rule asks first (any-number cards
 // like Relentless Rats are unknown client-side, so it never hard-blocks).
 async function _buildAdd(name) {
-  if (!name || name === _build.commander) return false;
+  if (!name || _buildCmdNames().includes(name)) return false;
   await _ensureCardMeta([name]);
   const problems = _addProblems(name);
   if (problems.length && !confirm(`${name} is ${problems.join(" and ")}. Add anyway?`)) return false;
@@ -148,8 +160,8 @@ async function _buildAdd(name) {
   return true;
 }
 function _resetBuild() {
-  _build = { step: 1, commander: "", deck: {}, sideboard: {} };
-  _buildAnalysis = null; _buildCmdCard = null;
+  _build = { step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
+  _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
 }
 
@@ -162,10 +174,10 @@ function buildDetailActions(card) {
     ? `<button type="button" data-build-start="${n}">start deck</button>`
     : "";
   if (_buildMaxed(card.name)) return `<button type="button" disabled>✓ in build</button>${start}`;
-  const ci = _buildCmdCard ? _buildCmdCard.color_identity : null;
+  const ci = _buildCI();
   const add = window.bibliohelpers.inIdentity(card.color_identity, ci)
     ? `<button type="button" data-build-detail-add="${n}">+ build</button>`
-    : `<button type="button" disabled title="Outside ${escapeHtml(_build.commander)}'s colours">+ build</button>`;
+    : `<button type="button" disabled title="Outside ${escapeHtml(_buildCmdNames().join(" + "))}'s colours">+ build</button>`;
   return add + start;
 }
 function _startBuildFrom(name) {
@@ -217,7 +229,7 @@ function _pipBasicAllocation(n) {
   let total = weights.reduce((s, [, v]) => s + v, 0);
   if (total === 0) {
     // No colored pips yet — split evenly over the commander's identity.
-    const ci = (_buildCmdCard && _buildCmdCard.color_identity) || [];
+    const ci = _buildCI() || [];
     weights = (ci.length ? ci : ["C"]).map((c) => [c, 1]);
     total = weights.length;
   }
@@ -290,14 +302,14 @@ async function _buildManaSources() {
   const counts = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
   const qmap = {};
   for (const n of Object.keys(_build.deck)) qmap[n.toLowerCase()] = _build.deck[n];
-  if (_build.commander) qmap[_build.commander.toLowerCase()] = (qmap[_build.commander.toLowerCase()] || 0) + 1;
+  for (const c of _buildCmdNames()) qmap[c.toLowerCase()] = (qmap[c.toLowerCase()] || 0) + 1;
   // Basics locally.
   for (const n of Object.keys(_build.deck)) {
     if (_BASIC_NAMES.has(n)) counts[_COLOR_OF_BASIC[n]] += _build.deck[n];
   }
   // Everything else via one collection lookup (chunked at 75).
   const nonBasic = Object.keys(_build.deck).filter((n) => !_BASIC_NAMES.has(n));
-  if (_build.commander) nonBasic.push(_build.commander);
+  nonBasic.push(..._buildCmdNames());
   for (let i = 0; i < nonBasic.length; i += 75) {
     const chunk = nonBasic.slice(i, i + 75);
     let body;
@@ -414,8 +426,7 @@ async function _buildAnalyze() {
 // How many deck cards carry each tag — one aggregate query — then refresh
 // the theme chips so each shows its deck count.
 async function _refreshTagCounts() {
-  const names = Object.keys(_build.deck);
-  if (_build.commander) names.push(_build.commander);
+  const names = [...Object.keys(_build.deck), ..._buildCmdNames()];
   if (!names.length) { _buildTagCounts = {}; }
   else {
     try {
@@ -481,7 +492,7 @@ function _buildLandsHave() {
   return ((a.counts && a.counts.land) || 0) + ((a.lands && a.lands.mdfc) || 0);
 }
 function _buildLandMix() {
-  const n = ((_buildCmdCard && _buildCmdCard.color_identity) || []).length;
+  const n = (_buildCI() || []).length;
   const mix = { ..._LAND_MIX[Math.min(5, Math.max(1, n))] };
   mix.basic += _buildLandTarget() - 37;
   return mix;
@@ -515,9 +526,12 @@ function _buildLandGapFacets() {
   return out;
 }
 async function _ensureCmdCard() {
+  const named = (n) => api(`/cards/named?exact=${encodeURIComponent(n)}`).catch(() => null);
   if (_build.commander && (!_buildCmdCard || _buildCmdCard.name !== _build.commander)) {
-    _buildCmdCard = await api(`/cards/named?exact=${encodeURIComponent(_build.commander)}`).catch(() => null);
+    _buildCmdCard = await named(_build.commander);
   }
+  if (!_build.partner) _buildPartnerCard = null;
+  else if (!_buildPartnerCard || _buildPartnerCard.name !== _build.partner) _buildPartnerCard = await named(_build.partner);
 }
 const _LAND_COLOR_GROUP = {
   five: "5-color", four: "4-color", tri: "3-color", dual: "2-color",
@@ -539,7 +553,7 @@ function _landBucket(bucket, profile) {
   return c ? `${c} lands` : bucket;
 }
 function _deckBucket(name) {
-  if (name === _build.commander) return "Commander";
+  if (_buildCmdNames().includes(name)) return "Commander";
   return _typeBucket((_cardMetaCache[name.toLowerCase()] || {}).type_line);
 }
 function _typeBucket(typeLine) {
@@ -561,7 +575,7 @@ function _typeBucket(typeLine) {
 // itself already says which is which.
 function _dlRow(e, mark) {
   const cost = e.meta.mana_cost ? renderSymbols(e.meta.mana_cost) : "";
-  const rm = e.name === _build.commander ? ""
+  const rm = _buildCmdNames().includes(e.name) ? ""
     : `<button type="button" class="build-dl-rm" data-build-basic-minus="${escapeHtml(e.name)}" title="Remove one">×</button>`;
   const h = _buildHealth[e.name.toLowerCase()];
   const health = h ? `<span class="dl-health ${h.kind}">${escapeHtml(h.text)}</span>` : "";
@@ -613,7 +627,7 @@ async function _deckEntries(names) {
     const a = byName[name.toLowerCase()];
     return {
       name,
-      qty: name === _build.commander ? 1 : _build.deck[name],
+      qty: _buildCmdNames().includes(name) ? 1 : _build.deck[name],
       meta: _cardMetaCache[name.toLowerCase()] || {},
       labels: a ? a.predicted_labels : null,
       isLand: a ? !!a.is_land : _isLandType((_cardMetaCache[name.toLowerCase()] || {}).type_line),
@@ -627,8 +641,7 @@ async function _renderDeckPanel() {
   const el = $("#buildDeckList");
   if (!el) return;
   await symbolsReady;  // so mana costs render as glyphs, not {2}{R} text
-  const names = Object.keys(_build.deck);
-  if (_build.commander) names.push(_build.commander);
+  const names = [...Object.keys(_build.deck), ..._buildCmdNames()];
   const head = (n) => `<div class="build-decklist-head">Deck · ${n}${_viewToggle("dlView")}</div>`;
   if (!names.length) { el.innerHTML = head(0); return; }
   const { entries, byName } = await _deckEntries(names);
@@ -660,7 +673,7 @@ function _renderBuildScoreboard() {
   const bl = bracketLabel(_buildBracket, _buildCount());
   const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
   el.innerHTML = `
-    <p class="help">${plural(_buildCount(), "card")} (incl. commander) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_build.commander) : ""}${bracket}</p>
+    <p class="help">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket}</p>
     ${_renderDeckSlots({
       ...a,
       targets: { ...a.targets, land: _buildLandTarget() },
@@ -807,7 +820,7 @@ async function _runBuildSearch() {
   if ($("#bsLegal") && $("#bsLegal").checked) {
     parts.push("f:commander");
     await _ensureCmdCard();
-    const ci = (_buildCmdCard && _buildCmdCard.color_identity || []).join("").toLowerCase();
+    const ci = (_buildCI() || []).join("").toLowerCase();
     // Empty identity = colourless commander: `id<=c` (cardinality 0), not "no filter".
     if (_buildCmdCard) parts.push(ci ? `id<=${ci}` : "id<=c");
   }
@@ -897,7 +910,7 @@ async function _loadSavedDeck(id) {
     api(path).catch(() => ({})),
   ]);
   if (!res) return;
-  _build.commander = "";
+  _build.commander = ""; _build.partner = "";
   _build.deck = {};
   _build.sideboard = {};
   _build.sourceId = id;
@@ -905,7 +918,8 @@ async function _loadSavedDeck(id) {
   // The deck's stored (effective) commander wins over the list's own
   // commander rows; it may be an override naming a card in the main board.
   const stored = meta.commander || "";
-  let listCmd = "";
+  const companion = (meta.companion || "").toLowerCase();
+  const listCmds = [];
   for (const r of (res.data || [])) {
     if (!r.name) continue;
     _cardMetaCache[r.name.toLowerCase()] = {
@@ -916,15 +930,22 @@ async function _loadSavedDeck(id) {
       _build.sideboard[r.name] = (_build.sideboard[r.name] || 0) + (r.qty || 1);
       continue;
     }
-    // First commander-section row is the fallback commander; further rows
-    // (partner/companion) stay in the deck so they aren't lost.
-    if (r.section === "commander" && !listCmd) { listCmd = r.name; continue; }
+    // The first two non-companion commander rows are the command zone; the
+    // companion and anything further stay in the deck so they aren't lost.
+    if (r.section === "commander" && listCmds.length < 2 && r.name.toLowerCase() !== companion) {
+      listCmds.push(r.name); continue;
+    }
     _build.deck[r.name] = (_build.deck[r.name] || 0) + (r.qty || 1);
   }
-  _build.commander = stored || listCmd;
+  if (stored && stored !== listCmds.join(" // ")) {
+    _build.commander = stored;
+    for (const n of listCmds) _build.deck[n] = (_build.deck[n] || 0) + 1;
+  } else {
+    _build.commander = listCmds[0] || ""; _build.partner = listCmds[1] || "";
+  }
   _pullCommanderFromDeck();
   _build.step = 1;
-  _buildAnalysis = null; _buildCmdCard = null;
+  _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
   _saveBuild();
   _scheduleBuildAnalyze();
@@ -1004,6 +1025,7 @@ function _renderBuildStep1(body) {
       </label>
       <button type="button" id="buildSetCmd" class="btn btn--primary">Set commander</button>
     </div>
+    <div id="buildPartner"></div>
     <div id="buildCmdError" aria-live="polite"></div>
     <div class="build-cmd">
       <label>Load a saved deck
@@ -1028,19 +1050,46 @@ function _renderBuildStep1(body) {
     async (q) => (await api(`/cards/search?q=${encodeURIComponent("is:commander " + q)}&order=edhrec&limit=10&projection=name`)).data.map((c) => c.name),
     () => {});
   _fillSavedDecks();
+  _renderPartnerField();
+}
+
+// Second commander slot: only for a commander that can pair, offering only
+// the cards it can legally pair with (GET /commanders/partners).
+async function _renderPartnerField() {
+  const el = $("#buildPartner");
+  if (!el || !_build.commander) return;
+  if (_buildPartnerPool.for !== _build.commander) {
+    const res = await api(`/commanders/partners?name=${encodeURIComponent(_build.commander)}&fields=name`).catch(() => ({ data: [] }));
+    _buildPartnerPool = { for: _build.commander, names: (res.data || []).map((c) => c.name) };
+  }
+  if (!_buildPartnerPool.names.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <div class="build-cmd">
+      <label>Second commander
+        <span class="ac-host">
+          <input type="text" id="buildPartnerInput" autocomplete="off" value="${escapeHtml(_build.partner || "")}" placeholder="${escapeHtml(_buildPartnerPool.names[0])}">
+          <ul id="buildPartnerAc" class="ac-dropdown" role="listbox" hidden></ul>
+        </span>
+      </label>
+      <button type="button" id="buildSetPartner">Set</button>
+    </div>`;
+  attachSuggest($("#buildPartnerInput"), $("#buildPartnerAc"), async (q) => {
+    const f = q.toLowerCase();
+    return _buildPartnerPool.names.filter((n) => n.toLowerCase().includes(f)).slice(0, 10);
+  }, () => {});
 }
 
 async function _renderBuildStep2(body) {
   if (!_build.commander) { body.innerHTML = `<p class="empty">Set a commander in step 1 first.</p>`; return; }
-  if (!_buildCmdCard || _buildCmdCard.name !== _build.commander) {
-    _buildCmdCard = await api(`/cards/named?exact=${encodeURIComponent(_build.commander)}`).catch(() => null);
-  }
+  await _ensureCmdCard();
   if (!_buildCmdCard) { body.innerHTML = `<p class="empty">Couldn't resolve "${escapeHtml(_build.commander)}".</p>`; return; }
   // The theme chips (rendered into the panel by _renderThemeChips) are the
   // keyword-analysis control now — click one to list cards serving it.
+  const text = (c) => `${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
+    <p class="help">${escapeHtml(c.type_line || "")}</p>
+    <p>${renderSymbols(c.oracle_text || "")}</p>`;
   body.innerHTML = `
-    <p class="help">${escapeHtml(_buildCmdCard.type_line || "")}</p>
-    <p>${renderSymbols(_buildCmdCard.oracle_text || "")}</p>
+    ${[_buildCmdCard, _buildPartnerCard].filter(Boolean).map(text).join("")}
     ${_buildSearchPanelHtml(null, true)}`;
 }
 
@@ -1052,31 +1101,33 @@ async function _renderThemeChips() {
   if (!el) return;
   // Lands don't carry commander themes; on the land step they only hide results.
   if (!_build.commander || _build.step === _LAND_STEP) { el.innerHTML = ""; return; }
-  if (_buildCmdTagsFor !== _build.commander) {
-    if (!_buildCmdCard || _buildCmdCard.name !== _build.commander) {
-      _buildCmdCard = await api(`/cards/named?exact=${encodeURIComponent(_build.commander)}`).catch(() => null);
-    }
-    const ci = ((_buildCmdCard && _buildCmdCard.color_identity) || []).join("");
-    const [t, counts] = _buildCmdCard ? await Promise.all([
-      api(`/cards/${_buildCmdCard.id}/tags`).catch(() => ({ data: [] })),
+  const cmdKey = _buildCmdNames().join(" // ");
+  if (_buildCmdTagsFor !== cmdKey) {
+    await _ensureCmdCard();
+    const ci = (_buildCI() || []).join("");
+    const cards = [_buildCmdCard, _buildPartnerCard].filter(Boolean);
+    const [counts, ...tags] = cards.length ? await Promise.all([
       api(`/cards/identity-tag-counts?identity=${ci}`).catch(() => ({})),
-    ]) : [{ data: [] }, {}];
-    _buildCmdTags = t.data || [];
+      ...cards.map((c) => api(`/cards/${c.id}/tags`).catch(() => ({ data: [] }))),
+    ]) : [{}];
+    _buildCmdTags = [...new Set(tags.flatMap((t) => t.data || []))];
     _buildOwnedTagCounts = counts.owned || {};
     _buildTotalTagCounts = counts.total || {};
-    _buildCmdTagsFor = _build.commander;
+    _buildCmdTagsFor = cmdKey;
     // Reseed the candidate pool for the new commander (keeps any already
     // prioritised tags visible even if they came from a card).
     _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
     _buildFocusNew = new Set();
   }
+  // A step re-render during the awaits above replaced this panel.
+  if (!el.isConnected) return;
   // Most-represented themes first — surfaces what the deck is built around.
   const pool = Array.from(_buildFocusPool).sort((a, b) =>
     (_buildTagCounts[b] || 0) - (_buildTagCounts[a] || 0) || a.localeCompare(b));
   // The search box is written once per panel; later re-renders (e.g. a
   // card added in step 1 surfaces new tags) only replace the chips, so
   // they never wipe what is being typed.
-  if (!$("#buildFocusChips")) {
+  if (!el.querySelector("#buildFocusChips")) {
     el.innerHTML = `<span class="help">Focus</span>
       <input type="search" id="buildFocusQ" list="buildFocusList" class="build-focus-q" placeholder="Find a theme" aria-label="Find a theme" spellcheck="false" autocomplete="off">
       <datalist id="buildFocusList"></datalist>
@@ -1084,7 +1135,7 @@ async function _renderThemeChips() {
       <span class="help">Type</span><span id="buildTypeChips" class="build-themes"></span>`;
   }
   // The land step already filters t:land, so a type row there only conflicts.
-  const typeRow = $("#buildTypeChips");
+  const typeRow = el.querySelector("#buildTypeChips");
   const slot = ($(".build-search-body") || { dataset: {} }).dataset.slot || "";
   typeRow.hidden = typeRow.previousElementSibling.hidden = slot.startsWith("t:");
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
@@ -1092,7 +1143,7 @@ async function _renderThemeChips() {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
     return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
-  $("#buildFocusChips").innerHTML = pool.map((t) => {
+  el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
     const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
     const n = _buildTagCounts[t] || 0;
     const own = _buildOwnedTagCounts[t] || 0;
@@ -1232,7 +1283,7 @@ function _renderComboPanel(present, near) {
 // A build loaded from a saved deck saves back onto it as a new version.
 function _buildSaveRowHtml() {
   const name = _build.sourceId ? _build.sourceName
-    : _build.commander ? _build.commander + " (built)" : "New EDH deck";
+    : _build.commander ? _buildCmdNames().join(" & ") + " (built)" : "New EDH deck";
   const save = _build.sourceId
     ? `<button type="button" id="buildSaveVersion" class="btn btn--primary">Save new version</button>
       <button type="button" id="buildSaveDeck">Save as new deck</button>`
@@ -1807,9 +1858,23 @@ buildPaneEl.addEventListener("click", async (e) => {
         return;
       }
     }
+    if (!card || card.name !== _build.commander) { _build.partner = ""; _buildPartnerCard = null; }
     _build.commander = card ? card.name : ""; _buildCmdCard = card;
     _pullCommanderFromDeck();
     _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+    _saveBuild();
+    _scheduleBuildAnalyze(); _renderBuildStep(); return;
+  }
+  if (e.target.closest("#buildSetPartner")) {
+    const v = ($("#buildPartnerInput").value || "").trim();
+    const name = v ? _buildPartnerPool.names.find((n) => n.toLowerCase() === v.toLowerCase()) : "";
+    if (name === undefined) {
+      $("#buildCmdError").innerHTML = `<p class="state-error" role="alert">${escapeHtml(_build.commander)} can't share the command zone with “${escapeHtml(v)}”. Pick one from the suggestions.</p>`;
+      return;
+    }
+    _build.partner = name; _buildPartnerCard = null;
+    _pullCommanderFromDeck();
+    _buildCmdTagsFor = null;
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
@@ -1829,6 +1894,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const useCmd = e.target.closest("[data-build-use-cmd]");
   if (useCmd) {
     _build.commander = useCmd.dataset.buildUseCmd; _buildCmdCard = null;
+    _build.partner = ""; _buildPartnerCard = null;
     _pullCommanderFromDeck();
     _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
     _saveBuild();
@@ -1876,7 +1942,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const name = ($("#buildSaveName").value || "New EDH deck").trim();
     const st = $("#buildSaveStatus");
     try {
-      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _build.commander || null });
+      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null });
       _build.sourceId = deck.id; _build.sourceName = deck.name;
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
@@ -1889,7 +1955,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const st = $("#buildSaveStatus");
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
-        { name, decklist: _buildDecklist(), commander: _build.commander || null });
+        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null });
       _build.sourceName = deck.name;
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>.`;

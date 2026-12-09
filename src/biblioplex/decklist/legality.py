@@ -34,8 +34,11 @@ without a code update.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from biblioplex.decklist.partners import can_pair
 
 __all__ = [
     "COMMANDER_FORMATS",
@@ -131,6 +134,7 @@ def check_legality(
     fmt: str,
     commander_ci: list[str] | None,
     unresolved: list[str],
+    commanders: Sequence[Any] = (),
 ) -> LegalityResult:
     """Compute the legality verdict for a resolved decklist.
 
@@ -151,6 +155,8 @@ def check_legality(
         unresolved: Names that missed both exact + fuzzy resolve passes.
             Surfaced as ``reason='unresolved'`` violations — non-blocking
             in spirit but block the ``legal`` flag until fixed.
+        commanders: Resolved commander rows. Two shrink the expected body
+            to 98 and must be a legal pair (``partners.can_pair``).
 
     Returns:
         :class:`LegalityResult` with ``legal = not violations``.
@@ -167,7 +173,7 @@ def check_legality(
         # commander was supplied via body param, the caller passed 99
         # here; if it wasn't (agent submitted the whole 100 inline), we
         # accept 100 too.
-        expected_body = 99 if commander_ci is not None else 100
+        expected_body = 100 - max(len(commanders), 1) if commander_ci is not None else 100
         if deck_size != expected_body:
             violations.append(
                 Violation(
@@ -188,6 +194,15 @@ def check_legality(
                     detail=f"{deck_size} cards, expected at least 60",
                 )
             )
+
+    if len(commanders) > 2 or (len(commanders) == 2 and not can_pair(*commanders)):
+        violations.append(
+            Violation(
+                card=" // ".join(c.name for c in commanders),
+                reason="commander_pair",
+                detail="these two cards cannot be commanders together",
+            )
+        )
 
     # Unresolved surface up front so users see them even if the rest of
     # the deck is otherwise clean.

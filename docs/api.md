@@ -73,6 +73,16 @@ curl -fsS 'http://localhost:8000/commanders/suggest?tags=sacrifice-outlet,gravey
 
 Response is a Scryfall `List` envelope. `has_more` is `len(data) == limit`. Errors: malformed `colors` → `422 bad_request`; `limit` out of `[1, 175]` → 422.
 
+### `GET /commanders/partners?name=<card>`
+
+Cards that can be a second commander next to `name`: Partner, Partner with, Partner—&lt;group&gt; (Friends forever, Character select, …), Choose a Background, Doctor's companion. Works both ways (a Background lists its Choose a Background commanders). Empty `data` when `name` can't pair. Sorted by `edhrec_rank`; `fields` projects as elsewhere.
+
+```bash
+curl -fsS 'http://localhost:8000/commanders/partners?name=Tymna%20the%20Weaver&fields=name,color_identity'
+```
+
+Errors: unknown `name` → `404 not_found`.
+
 ### `GET /cards/random?q=<optional dsl>`
 
 Random card, optionally satisfying a DSL filter. Not cached by design.

@@ -32,6 +32,8 @@ def _run(setup: str, expr: str) -> object:
         + _const("_BASIC_FOR")
         + _const("_COLOR_OF_BASIC")
         + _const("_BASIC_NAMES")
+        + _fn("_buildCmdNames")
+        + _fn("_buildCI")
         + _fn("_buildMaxed")
         + _fn("_addBtn")
         + _fn("_pipBasicAllocation")
@@ -47,6 +49,7 @@ def _state(deck: dict, pips: dict | None = None, ci: list | None = None) -> str:
         f"let _build = {{commander: 'Kozilek', deck: {json.dumps(deck)}}};\n"
         f"let _buildAnalysis = {{pips: {json.dumps(pips or {})}}};\n"
         f"let _buildCmdCard = {{color_identity: {json.dumps(ci or [])}}};\n"
+        "let _buildPartnerCard = null;\n"
     )
 
 
