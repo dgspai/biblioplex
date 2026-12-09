@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.31.3 (2026-12-09)
+
+### Bug Fixes
+
+- **decks**: Resolve Universes Beyond flavor names
+  ([#54](https://github.com/dgspai/biblioplex/pull/54),
+  [`7fbdfce`](https://github.com/dgspai/biblioplex/commit/7fbdfce57dbdce082d73830da6ba6da514fe4887))
+
+### Additional Release Information
+
+- **decks**: Printings gains a flavor_name column and a partial index. Apply
+
+
 ## v0.31.2 (2026-12-08)
 
 ### Bug Fixes
