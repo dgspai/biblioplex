@@ -371,10 +371,14 @@ CREATE TABLE IF NOT EXISTS printings (
     image_small        text,
     image_normal       text,
     usd                numeric,
-    usd_foil           numeric
+    usd_foil           numeric,
+    -- Universes Beyond in-universe name ("Central Plexus Core").
+    flavor_name        text
 );
 
 CREATE INDEX IF NOT EXISTS printings_oracle_id_idx ON printings (oracle_id);
+CREATE INDEX IF NOT EXISTS printings_flavor_name_lower_idx
+    ON printings (LOWER(flavor_name)) WHERE flavor_name IS NOT NULL;
 
 -- D18.1: Inventory tracking table. Stores user owned card quantities,
 -- linked to `cards.oracle_id`. Includes optional set_code/set_name from export.

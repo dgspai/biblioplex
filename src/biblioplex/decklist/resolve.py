@@ -46,16 +46,19 @@ FUZZY_THRESHOLD = 0.4
 
 
 def named_card_sql(name: str, cols: str) -> str:
-    """One `cards c` row named `name` in full, else by its front face.
+    """One `cards c` row named `name` in full, else by front face or flavor name.
 
     `Jidoor, Aristocratic Capital` is stored as `… // Overture`. Both arms
     hit `cards_name_lower_pattern_idx`; '0' is the byte after '/'.
+    `Central Plexus Core` is a printing's flavor name for The Immortal Sun.
     """
     full = f"LOWER(c.name) = LOWER({name})"
     return (
         f"SELECT {cols} FROM cards c WHERE {full} "  # noqa: S608
         f"OR (LOWER(c.name) ~>=~ (LOWER({name}) || ' // ') "
         f"AND LOWER(c.name) ~<~ (LOWER({name}) || ' /0')) "
+        f"OR c.oracle_id IN (SELECT p.oracle_id FROM printings p "
+        f"WHERE LOWER(p.flavor_name) = LOWER({name})) "
         f"ORDER BY {full} DESC, LOWER(c.name) USING ~<~ LIMIT 1"
     )
 
