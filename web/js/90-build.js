@@ -673,7 +673,7 @@ function _renderBuildScoreboard() {
   const bl = bracketLabel(_buildBracket, _buildCount());
   const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
   el.innerHTML = `
-    <p class="help">${plural(_buildCount(), "card")} (incl. commander) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket}</p>
+    <p class="help">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket}</p>
     ${_renderDeckSlots({
       ...a,
       targets: { ...a.targets, land: _buildLandTarget() },
@@ -1119,13 +1119,15 @@ async function _renderThemeChips() {
     _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
     _buildFocusNew = new Set();
   }
+  // A step re-render during the awaits above replaced this panel.
+  if (!el.isConnected) return;
   // Most-represented themes first — surfaces what the deck is built around.
   const pool = Array.from(_buildFocusPool).sort((a, b) =>
     (_buildTagCounts[b] || 0) - (_buildTagCounts[a] || 0) || a.localeCompare(b));
   // The search box is written once per panel; later re-renders (e.g. a
   // card added in step 1 surfaces new tags) only replace the chips, so
   // they never wipe what is being typed.
-  if (!$("#buildFocusChips")) {
+  if (!el.querySelector("#buildFocusChips")) {
     el.innerHTML = `<span class="help">Focus</span>
       <input type="search" id="buildFocusQ" list="buildFocusList" class="build-focus-q" placeholder="Find a theme" aria-label="Find a theme" spellcheck="false" autocomplete="off">
       <datalist id="buildFocusList"></datalist>
@@ -1133,7 +1135,7 @@ async function _renderThemeChips() {
       <span class="help">Type</span><span id="buildTypeChips" class="build-themes"></span>`;
   }
   // The land step already filters t:land, so a type row there only conflicts.
-  const typeRow = $("#buildTypeChips");
+  const typeRow = el.querySelector("#buildTypeChips");
   const slot = ($(".build-search-body") || { dataset: {} }).dataset.slot || "";
   typeRow.hidden = typeRow.previousElementSibling.hidden = slot.startsWith("t:");
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
@@ -1141,7 +1143,7 @@ async function _renderThemeChips() {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
     return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
-  $("#buildFocusChips").innerHTML = pool.map((t) => {
+  el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
     const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
     const n = _buildTagCounts[t] || 0;
     const own = _buildOwnedTagCounts[t] || 0;
