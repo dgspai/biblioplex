@@ -275,3 +275,88 @@ async def test_legality_unresolved_surfaces_as_violation(app: FastAPI) -> None:
     reasons = [v["reason"] for v in body["violations"]]
     assert "unresolved" in reasons
     assert "Frobnicator" in body["unresolved"]
+
+
+class _ByNameConn(_FakeConn):
+    """Commander lookup answers per requested name, so ` // ` pairs resolve."""
+
+    def __init__(self, *, commanders: dict[str, Any], **kw: Any) -> None:
+        super().__init__(**kw)
+        self._by_name = {k.lower(): v for k, v in commanders.items()}
+
+    async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
+        sql = str(stmt)
+        if "color_identity" in sql and "LOWER(name)" in sql:
+            row = self._by_name.get(params["name"].lower())
+            return _FakeResult([row] if row is not None else [])
+        return await super().execute(stmt, params)
+
+
+def _cmd(name: str, ci: list[str], oracle: str = "Partner (...)") -> Any:
+    return SimpleNamespace(
+        name=name,
+        color_identity=ci,
+        type_line="Legendary Creature — Human",
+        oracle_search=oracle,
+    )
+
+
+_TYMNA = _cmd("Tymna the Weaver", ["W", "B"])
+_THRASIOS = _cmd("Thrasios, Triton Hero", ["G", "U"])
+_KRENKO = _cmd("Krenko, Mob Boss", ["R"], oracle="{T}: Create goblins.")
+_ISLAND = _resolve_row(name="Island", color_identity=[], type_line="Basic Land — Island")
+
+
+async def _post_legality(app: FastAPI, conn: _FakeConn, payload: dict[str, Any]) -> Any:
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        r = await ac.post("/decks/legality", json=payload)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.asyncio
+async def test_legality_partner_pair_is_a_legal_98_card_body(app: FastAPI) -> None:
+    conn = _ByNameConn(
+        commanders={_TYMNA.name: _TYMNA, _THRASIOS.name: _THRASIOS},
+        resolve_rows=[_ISLAND],
+    )
+    decklist = "Commander\n1 Tymna the Weaver\n1 Thrasios, Triton Hero\n\nDeck\n98 Island\n"
+    body = await _post_legality(app, conn, {"decklist": decklist})
+    assert body["violations"] == []
+    assert body["commander_color_identity"] == ["W", "U", "B", "G"]
+
+
+@pytest.mark.asyncio
+async def test_legality_explicit_joined_commander_resolves_both(app: FastAPI) -> None:
+    conn = _ByNameConn(
+        commanders={_TYMNA.name: _TYMNA, _THRASIOS.name: _THRASIOS},
+        resolve_rows=[_ISLAND],
+    )
+    body = await _post_legality(
+        app,
+        conn,
+        {"decklist": "98 Island", "commander": "Tymna the Weaver // Thrasios, Triton Hero"},
+    )
+    assert body["commander_color_identity"] == ["W", "U", "B", "G"]
+
+
+@pytest.mark.asyncio
+async def test_legality_flags_commanders_that_cannot_pair(app: FastAPI) -> None:
+    conn = _ByNameConn(
+        commanders={_TYMNA.name: _TYMNA, _KRENKO.name: _KRENKO},
+        resolve_rows=[_ISLAND],
+    )
+    decklist = "Commander\n1 Tymna the Weaver\n1 Krenko, Mob Boss\n\nDeck\n98 Island\n"
+    body = await _post_legality(app, conn, {"decklist": decklist})
+    assert [v["reason"] for v in body["violations"]] == ["commander_pair"]
+    assert body["legal"] is False
+
+
+@pytest.mark.asyncio
+async def test_legality_mdfc_commander_name_is_not_split(app: FastAPI) -> None:
+    esika = _cmd("Esika, God of the Tree // The Prismatic Bridge", ["G"], oracle="")
+    conn = _ByNameConn(commanders={esika.name: esika}, resolve_rows=[_ISLAND])
+    body = await _post_legality(app, conn, {"decklist": "99 Island", "commander": esika.name})
+    assert body["violations"] == []

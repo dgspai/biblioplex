@@ -22,6 +22,7 @@ from biblioplex.routers.cards import SEARCH_Q_MAX_LEN, _decorate, _Engine, get_r
 from ._common import (
     _ERROR_RESPONSE,
     DECKLIST_MAX_LEN,
+    _commander_name,
     _curve_deltas,
     _is_land,
     _resolve_commander_ci,
@@ -131,7 +132,7 @@ async def decklist_recommendations(
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         ci: list[str] | None = None
         if commander:
-            found = await _resolve_commander_ci(conn, commander)
+            found = await _resolve_commander_ci(conn, _commander_name(sections) or commander)
             if isinstance(found, JSONResponse):
                 return found
             ci = found

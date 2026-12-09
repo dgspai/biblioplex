@@ -39,8 +39,39 @@ _ERROR_RESPONSE: dict[str, Any] = {
 }
 
 _COMMANDER_CI_SQL = (
-    "SELECT color_identity FROM cards WHERE LOWER(name) = LOWER(:name)"
+    "SELECT name, type_line, oracle_search, color_identity FROM cards "
+    "WHERE LOWER(name) = LOWER(:name)"
 )
+
+
+async def _resolve_commanders(conn: Any, name: str) -> list[Any] | JSONResponse:
+    """Card rows for `name`, or for each ` // `-joined partner when no card has the whole name.
+
+    The whole-name lookup runs first so an MDFC commander (`Esika, God of
+    the Tree // The Prismatic Bridge`) is never split.
+    """
+    async def one(n: str) -> Any:
+        return (await conn.execute(text(_COMMANDER_CI_SQL), {"name": n})).one_or_none()
+
+    row = await one(name)
+    if row is not None:
+        return [row]
+    rows = []
+    for part in name.split(" // ") if " // " in name else [name]:
+        found = await one(part.strip())
+        if found is None:
+            return _scryfall_error(
+                422, "commander_not_found", f"No card found with name '{part.strip()}'"
+            )
+        rows.append(found)
+    return rows
+
+
+def _union_ci(rows: list[Any]) -> list[str]:
+    if len(rows) == 1:
+        return list(rows[0].color_identity or [])
+    have = {c for r in rows for c in r.color_identity or []}
+    return [c for c in "WUBRG" if c in have]
 
 
 async def _resolve_commander_ci(
@@ -48,23 +79,17 @@ async def _resolve_commander_ci(
 ) -> list[str] | JSONResponse:
     """Look up ``commander_ci`` by name; return the CI list or a 422 envelope.
 
+    A ` // `-joined partner pair resolves to the union of both identities.
     Callers ``isinstance``-check the result: ``JSONResponse`` is the
-    ready-to-return error path (unknown commander); a ``list[str]`` is
-    the resolved (possibly empty) color identity.
-
-    D10.13: factored out of the three identical resolve blocks in
-    ``/decks/suggest`` / ``/upgrade`` / ``/manabase``.
+    ready-to-return error path (unknown commander).
     """
-    row = (
-        await conn.execute(text(_COMMANDER_CI_SQL), {"name": name})
-    ).one_or_none()
-    if row is None:
-        return _scryfall_error(
-            422,
-            "commander_not_found",
-            f"No card found with name '{name}'",
-        )
-    return list(row.color_identity or [])
+    rows = await _resolve_commanders(conn, name)
+    return rows if isinstance(rows, JSONResponse) else _union_ci(rows)
+
+
+def _commander_name(sections: DeckSections) -> str | None:
+    """The decklist's `Commander` section, partners joined by ` // `."""
+    return " // ".join(e.name for e in sections.commander) or None
 
 # Curve buckets: 0, 1, 2, 3, 4, 5, 6, 7+. Cap at 7 so `Emrakul`s stack in
 # one bin — deckbuilders read "how many 7-drops or more", not "how many

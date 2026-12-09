@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+
 from biblioplex.decklist.partners import can_pair, pair_abilities
 
 

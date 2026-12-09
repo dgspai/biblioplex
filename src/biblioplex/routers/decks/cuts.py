@@ -20,12 +20,14 @@ from biblioplex.routers.cards import _Engine, get_read_engine
 from ._common import (
     _ERROR_RESPONSE,
     DECKLIST_MAX_LEN,
+    _commander_name,
     _compute_deck_inventory_coverage,
     _curve_deltas,
     _is_land,
     _legality_body_entries,
-    _resolve_commander_ci,
+    _resolve_commanders,
     _tally,
+    _union_ci,
 )
 from .combos import _COMBOS_SUBSET_SQL
 
@@ -77,11 +79,13 @@ async def decklist_cuts(
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         commander_ci: list[str] | None = None
+        commanders: list[Any] = []
         if commander:
-            ci = await _resolve_commander_ci(conn, commander)
-            if isinstance(ci, JSONResponse):
-                return ci
-            commander_ci = ci
+            found = await _resolve_commanders(conn, _commander_name(sections) or commander)
+            if isinstance(found, JSONResponse):
+                return found
+            commanders = found
+            commander_ci = _union_ci(found)
 
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
         t = _tally(entries, resolved, unresolved)
@@ -120,6 +124,7 @@ async def decklist_cuts(
         fmt="commander",
         commander_ci=commander_ci,
         unresolved=unresolved,
+        commanders=commanders,
     )
 
     cards = []
