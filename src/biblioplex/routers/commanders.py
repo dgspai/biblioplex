@@ -18,11 +18,13 @@ find without guessing the DSL sugar.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import text
 
+from biblioplex.decklist.partners import can_pair
 from biblioplex.errors import ErrorEnvelope
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.projection import ProjectionError, parse_projection, project
@@ -178,3 +180,50 @@ async def suggest_commanders(
         "data": data,
         "has_more": len(data) == limit,
     }
+
+
+_PARTNER_POOL_SQL = text(
+    "SELECT c.raw, c.name, c.type_line, c.oracle_search FROM cards c "
+    "WHERE c.oracle_search ~* '(partner|choose a background|doctor''s companion)' "
+    "OR c.type_line ~* '(background|time lord doctor)' "
+    "ORDER BY c.edhrec_rank ASC NULLS LAST, c.id ASC"
+)
+_CARD_BY_NAME_SQL = text(
+    "SELECT name, type_line, oracle_search FROM cards WHERE LOWER(name) = LOWER(:name)"
+)
+
+
+@router.get(
+    "/partners",
+    summary="Cards that can be a second commander alongside `name`",
+    description=(
+        "Partner, Partner with, Partner—<group> (Friends forever, ...), "
+        "Choose a Background and Doctor's companion pairings. Empty list "
+        "when `name` cannot share the command zone. Sorted by "
+        "`edhrec_rank`. Errors: 404 `not_found`."
+    ),
+    responses={404: _ERROR_RESPONSE, 422: _ERROR_RESPONSE},
+)
+async def commander_partners(
+    name: str = Query(..., description="Commander card name (case-insensitive)."),
+    fields: str | None = Query(
+        default=None, description="Comma-separated projection.", examples=["name,color_identity"]
+    ),
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
+    try:
+        paths = parse_projection(fields) if fields and fields.strip() else None
+    except ProjectionError as exc:
+        return _scryfall_error(422, "invalid_projection", str(exc))
+    async with engine.connect() as conn:  # type: ignore[attr-defined]
+        me = (await conn.execute(_CARD_BY_NAME_SQL, {"name": name})).mappings().one_or_none()
+        if me is None:
+            return _scryfall_error(404, "not_found", f"No card found with name '{name}'")
+        pool = (await conn.execute(_PARTNER_POOL_SQL)).mappings().all()
+    a = SimpleNamespace(**me)
+    data = [
+        project(dict(r["raw"]), paths) if paths else dict(r["raw"])
+        for r in pool
+        if can_pair(a, SimpleNamespace(**{k: r[k] for k in ("name", "type_line", "oracle_search")}))
+    ]
+    return {"object": "list", "data": data, "has_more": False}
