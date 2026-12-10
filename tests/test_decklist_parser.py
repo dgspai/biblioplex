@@ -340,6 +340,9 @@ def test_bug33_spaced_multiplier_is_the_documented_cost() -> None:
         ("1 Fire //Ice", "Fire // Ice"),
         ("1 Fire// Ice", "Fire // Ice"),
         ("Fire//Ice", "Fire // Ice"),
+        # Some exports write split cards with a single slash.
+        ("1 Road/Ruin", "Road // Ruin"),
+        ("1 Fire / Ice", "Fire // Ice"),
         # Already-canonical spacing anywhere in the name means hands off, so
         # a partially-spaced name is left as-is rather than half-rewritten.
         ("1 Fire // Ice//Wind", "Fire // Ice//Wind"),

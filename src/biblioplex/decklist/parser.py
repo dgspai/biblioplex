@@ -120,13 +120,15 @@ _TAIL_ANNOTATION_RE = re.compile(
 def normalize_card_name(raw_name: str) -> str:
     """Trim a card name and canonicalise split-card spacing.
 
-    ``Fire//Ice`` -> ``Fire // Ice``. A name that already contains the
+    ``Fire//Ice`` / ``Fire/Ice`` -> ``Fire // Ice``. A name that already contains the
     canonical `` // `` separator is returned untouched, which keeps the
     function idempotent.
     """
     name = raw_name.strip()
-    if "//" in name and " // " not in name:
-        name = " // ".join(part.strip() for part in name.split("//")).strip()
+    if "/" in name and " // " not in name:
+        parts = [part.strip() for part in re.split(r"/{1,2}", name)]
+        if all(parts):
+            name = " // ".join(parts)
     return name
 
 
