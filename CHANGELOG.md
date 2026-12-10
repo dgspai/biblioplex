@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.32.1 (2026-12-10)
+
+### Bug Fixes
+
+- **decklist**: Normalise single-slash split-card names
+  ([#57](https://github.com/dgspai/biblioplex/pull/57),
+  [`af040c2`](https://github.com/dgspai/biblioplex/commit/af040c2aae269da5b834cccf4f4c81faa7373935))
+
+
 ## v0.32.0 (2026-12-09)
 
 ### Continuous Integration
