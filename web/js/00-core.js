@@ -221,6 +221,8 @@ function _syncUrl() {
     search = "?tab=compare";
   } else if (_currentTab === "combos") {
     search = "?tab=combos" + _combosUrlSuffix();
+  } else if (_currentTab === "decks" && _deckSelectedId) {
+    search = "?tab=decks&deck=" + encodeURIComponent(_deckSelectedId);
   } else if (_currentTab !== "search") {
     search = "?tab=" + _currentTab;
   } else {

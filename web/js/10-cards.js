@@ -292,6 +292,7 @@ function _bootFromUrl() {
   // from the form's current contents (a second call would race it).
   if (tab === "combos") _combosStateFromUrl(params);
   _setTab(tab);
+  if (tab === "decks" && params.get("deck")) _loadDeck(params.get("deck"));
   if (tab === "combos") {
     resultsEl.innerHTML = `<p class="empty">Switch back to search to load results.</p>`;
     return;
