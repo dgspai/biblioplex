@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.33.0 (2026-12-12)
+
+### Features
+
+- **decks**: Share button and deck deep link ([#58](https://github.com/dgspai/biblioplex/pull/58),
+  [`0b55640`](https://github.com/dgspai/biblioplex/commit/0b55640eabca4207794ce1e755a69bcdca530248))
+
+
 ## v0.32.1 (2026-12-10)
 
 ### Bug Fixes
