@@ -494,6 +494,7 @@ function _renderDeckDetail(deck) {
     <div class="deck-head">
       <h2>${escapeHtml(deck.name)}</h2>
       <button type="button" id="deckToWizardBtn" class="btn btn--ghost btn--sm">Open in Build</button>
+      <button type="button" id="deckShareBtn" class="btn btn--ghost btn--sm">Share</button>
       <button type="button" id="deckForkBtn" class="btn btn--ghost btn--sm">Fork</button>
       <select id="deckExportSel" class="btn btn--ghost btn--sm" aria-label="Export deck">
         <option value="">Export…</option>
@@ -927,8 +928,26 @@ async function _renderDeckStats(deck) {
   } catch (_e) { el.innerHTML = ""; }
 }
 
+function _deckShareUrl(deckId) {
+  return `${location.origin}${location.pathname}?tab=decks&deck=${encodeURIComponent(deckId)}`;
+}
+
+// Native share sheet on mobile; clipboard where the browser has none.
+async function _shareDeck(btn) {
+  const url = _deckShareUrl(_deckSelectedId);
+  if (navigator.share) {
+    try { await navigator.share({ title: _deckDetailData?.name, url }); } catch (_e) { /* dismissed */ }
+    return;
+  }
+  const restore = btn.textContent;
+  try { await navigator.clipboard.writeText(url); btn.textContent = "Copied"; }
+  catch (_e) { btn.textContent = "Copy failed"; }
+  setTimeout(() => { btn.textContent = restore; }, 1200);
+}
+
 async function _loadDeck(deckId) {
   _deckSelectedId = deckId;
+  _syncUrl();
   // Reset per-deck view state — otherwise selecting a different deck could
   // keep an old branch filter or navigator selection that has no meaning
   // for the newly-selected deck.
@@ -1503,6 +1522,8 @@ if (deckDetailEl) {
       _setTab("build");
       return;
     }
+    const shareBtn = e.target.closest("#deckShareBtn");
+    if (shareBtn) { await _shareDeck(shareBtn); return; }
     // D19.37: clears an existing head pin and resumes auto-follow.
     if (e.target.closest("#deckUnpinBtn")) {
       await _unpinDeckHead();
@@ -1561,6 +1582,7 @@ if (deckDetailEl) {
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}`, "DELETE");
         _deckSelectedId = null;
         _deckDetailData = null;
+        _syncUrl();
         deckDetailEl.innerHTML = `<p class="empty">Pick a deck to see its versions.</p>`;
         await refreshDecksList();
       }
