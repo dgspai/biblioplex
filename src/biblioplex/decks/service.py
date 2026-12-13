@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from biblioplex.decklist.diff import diff_qty_maps
+from biblioplex.decklist.diff import QtyMap, diff_qty_maps
 from biblioplex.decklist.resolve import named_card_sql, resolve_names
 from biblioplex.decklist.sections import parse_sections, subtract_entries
 
@@ -745,6 +745,15 @@ def deck_card_rows(decklist: str) -> list[DeckCardRow]:
     return out
 
 
+def _change_counts(a_map: QtyMap, b_map: QtyMap) -> dict[str, int]:
+    diff = diff_qty_maps(a_map, b_map)
+    return {
+        "added": len(diff["added"]),
+        "removed": len(diff["removed"]),
+        "changed": len(diff["qty_changed"]),
+    }
+
+
 def _folded_qty_map(decklist: str) -> dict[str, tuple[str, int]]:
     """`deck_card_rows()` folded into `diff_qty_maps`'s input shape.
 
@@ -828,13 +837,7 @@ async def list_branches(conn: _Connection, deck_id: str) -> dict[str, Any] | Non
         if is_head:
             differs = {"added": 0, "removed": 0, "changed": 0}
         else:
-            tip_map = _folded_qty_map(tip["decklist"] or "")
-            diff = diff_qty_maps(head_map, tip_map)
-            differs = {
-                "added": len(diff["added"]),
-                "removed": len(diff["removed"]),
-                "changed": len(diff["qty_changed"]),
-            }
+            differs = _change_counts(head_map, _folded_qty_map(tip["decklist"] or ""))
         rows.append({
             "branch": tip["branch"],
             "version": tip["version"],
@@ -1660,22 +1663,26 @@ async def deck_exists(conn: _Connection, deck_id: str) -> bool:
 async def list_versions(
     conn: _Connection, deck_id: str, limit: int = 100, branch: str | None = None
 ) -> list[dict[str, Any]]:
-    """Newest-first version history for one deck, bodies excluded.
+    """Newest-first version history for one deck, raw files excluded.
 
-    `branch` optionally filters to one branch's own history — the same
-    global-version-number list, narrowed.
+    Each row carries `base_version` (the previous version on the SAME
+    branch) and `changes` against it. The window runs before the branch
+    filter and LIMIT, so the oldest row on a page still finds its base.
     """
     params: dict[str, Any] = {"deck_id": deck_id, "limit": limit}
     branch_clause = ""
     if branch:
-        branch_clause = "AND branch = :branch "
+        branch_clause = "WHERE branch = :branch "
         params["branch"] = branch
     rows = (
         (
             await conn.execute(
                 text(
-                    f"SELECT {_VERSION_SUMMARY} FROM deck_versions "  # noqa: S608
-                    "WHERE deck_id = CAST(:deck_id AS uuid) "
+                    f"SELECT * FROM (SELECT {_VERSION_SUMMARY}, decklist, "  # noqa: S608
+                    "LAG(version) OVER w AS base_version, "
+                    "LAG(decklist) OVER w AS base_decklist "
+                    "FROM deck_versions WHERE deck_id = CAST(:deck_id AS uuid) "
+                    "WINDOW w AS (PARTITION BY branch ORDER BY version)) v "
                     f"{branch_clause}"
                     "ORDER BY version DESC LIMIT :limit"
                 ),
@@ -1685,7 +1692,15 @@ async def list_versions(
         .mappings()
         .all()
     )
-    return [_version_payload(r) for r in rows]
+    out = []
+    for r in rows:
+        changes = None
+        if r["base_decklist"] is not None:
+            changes = _change_counts(
+                _folded_qty_map(r["base_decklist"]), _folded_qty_map(r["decklist"])
+            )
+        out.append({**_version_payload(r), "base_version": r["base_version"], "changes": changes})
+    return out
 
 
 async def get_version(

@@ -97,6 +97,9 @@ def _summary(version: int = 1, branch: str = "main", message: str | None = None)
         "distinct_cards": 99,
         "unresolved_count": 0,
         "created_at": MagicMock(isoformat=lambda: "2026-08-18T00:00:00+00:00"),
+        "decklist": "1 Sol Ring\n",
+        "base_version": None,
+        "base_decklist": None,
     }
 
 
@@ -104,14 +107,28 @@ def _summary(version: int = 1, branch: str = "main", message: str | None = None)
 
 
 @pytest.mark.asyncio
-async def test_version_listing_never_selects_the_bodies() -> None:
+async def test_version_listing_never_selects_the_raw_files() -> None:
     """Browsing history must not drag every stored file through the DB."""
     conn = _conn(_result([_summary(2), _summary(1)]))
     await deck_service.list_versions(conn, UUID_A)
     sql = _sql(conn, 0)
-    assert "decklist" not in sql
     assert "raw_content" not in sql
     assert "ORDER BY version DESC" in sql
+
+
+@pytest.mark.asyncio
+async def test_version_listing_counts_changes_against_the_previous_version_on_its_branch() -> None:
+    v3 = {**_summary(3), "decklist": "1 Sol Ring\n2 Island\n1 Opt\n",
+          "base_version": 1, "base_decklist": "1 Sol Ring\n1 Island\n1 Brainstorm\n"}
+    v1 = {**_summary(1), "decklist": "1 Sol Ring\n", "base_version": None, "base_decklist": None}
+    conn = _conn(_result([v3, v1]))
+    out = await deck_service.list_versions(conn, UUID_A)
+    assert "PARTITION BY branch" in _sql(conn, 0)
+    assert out[0]["base_version"] == 1
+    assert out[0]["changes"] == {"added": 1, "removed": 1, "changed": 1}
+    assert out[1]["base_version"] is None
+    assert out[1]["changes"] is None
+    assert "decklist" not in out[0] and "base_decklist" not in out[0]
 
 
 @pytest.mark.asyncio
