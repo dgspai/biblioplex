@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.34.0 (2026-12-13)
+
+### Features
+
+- **decks**: Version history with inline diffs ([#59](https://github.com/dgspai/biblioplex/pull/59),
+  [`d4469b9`](https://github.com/dgspai/biblioplex/commit/d4469b961f7080b948e6b24ee72a2a5e7fc74e3e))
+
+
 ## v0.33.0 (2026-12-12)
 
 ### Features
