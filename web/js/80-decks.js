@@ -10,6 +10,8 @@ let _deckDetailData = null;
 // D19.35: null means "the version timeline shows every branch, interleaved
 // by version DESC" — the row's explicit ask, not one list per branch.
 let _deckTimelineFilter = null;
+// Version whose row is open — mirrored to `&v=` so it deep-links.
+let _deckOpenVersion = null;
 // D19.35: null means "the card table follows the deck's head pointer" (the
 // pre-existing behaviour, unchanged). A branch name here means the table
 // is VIEWING that branch's own latest version instead — never a promote.
@@ -246,6 +248,7 @@ function _renderTimelineFilterChips() {
   const chip = (branch, label, count, selected) =>
     `<button type="button" class="deck-branch-chip deck-branch-filter${selected ? " selected" : ""}"
        data-timeline-branch="${branch === null ? "" : escapeHtml(branch)}">${escapeHtml(label)} <span class="help">${count}</span></button>`;
+  if (Object.keys(counts).length < 2) return "";
   const branchChips = DECK_BRANCHES.filter((b) => counts[b]).map((b) =>
     chip(b, b, counts[b], _deckTimelineFilter === b)
   ).join("");
@@ -255,53 +258,80 @@ function _renderTimelineFilterChips() {
   </div>`;
 }
 
-// D19.48: version rows deliberately do NOT show unresolved_count.
+// D19.48: version rows deliberately do NOT show unresolved_count — a
+// write-time snapshot nothing recomputes; the header badge owns it.
 //
-// It is a write-time snapshot from resolve_names, which fuzzy-matches where
-// the derived deck_cards index does not, and nothing ever recomputes it. So
-// after Bug.36 fixed the collector-number parse, every pre-fix version row
-// reported a number produced by a parser that no longer exists — and on a
-// HEAD version it contradicted the header badge outright (1 here, 0 there,
-// same content, same screen).
-//
-// The current state has an accurate home: the derived badge and D19.47's
-// named list. The column stays in GET /decks/:id/versions as history; it
-// just stops being rendered as though it described the present.
+// One native exclusive accordion (`<details name>`): opening a row loads
+// its diff against `base_version`, with a picker to compare against any other.
 function _renderVersionRows() {
   if (!_deckVersions.length) return `<p class="empty">No versions.</p>`;
-  // Head-aware, not merely "the globally highest version number" — a
-  // pinned deck can have newer writes on OTHER branches that never moved
-  // the pointer (D19.34), and the badge must follow the pointer or it
-  // lies about which version is actually current.
+  // Head-aware: a pinned deck can have newer writes on other branches (D19.34).
   const headVersion = _deckDetailData ? _deckDetailData.version : _deckVersions[0].version;
   const rows = _deckTimelineFilter
     ? _deckVersions.filter((v) => v.branch === _deckTimelineFilter)
     : _deckVersions;
   if (!rows.length) return `<p class="empty">No versions on ${escapeHtml(_deckTimelineFilter)} yet.</p>`;
-  return `<ul class="upload-list">${rows.map((v) => {
-    const when = new Date(v.created_at).toLocaleString();
-    const file = v.filename ? ` · ${escapeHtml(v.filename)}` : "";
+  const multiBranch = new Set(_deckVersions.map((v) => v.branch)).size > 1;
+  return `<div class="deck-versions">${rows.map((v) => {
+    const when = new Date(v.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const label = v.message || v.filename || v.source;
     const isCurrent = v.version === headVersion;
-    const branchChip = `<span class="deck-branch-chip deck-branch-chip-sm" data-branch-badge>${escapeHtml(v.branch)}</span>`;
-    const msg = v.message ? `<div class="upload-meta deck-version-msg">${escapeHtml(v.message)}</div>` : "";
-    return `<li class="upload-row">
-      <div class="upload-main">
-        <span class="upload-kind">v${v.version}</span>
-        ${branchChip}
-        <span class="upload-name">${escapeHtml(v.source)}${file}</span>
-        <span class="help">${escapeHtml(when)}</span>
+    const opts = [`<option value="">—</option>`, ..._deckVersions
+      .filter((o) => o.version !== v.version)
+      .map((o) => `<option value="${o.version}"${o.version === v.base_version ? " selected" : ""}>v${o.version}${multiBranch ? ` ${escapeHtml(o.branch)}` : ""}</option>`)].join("");
+    return `<details class="deck-version" name="deck-versions" data-version="${v.version}"${v.version === _deckOpenVersion ? " open" : ""}>
+      <summary>
+        <span class="deck-version-num">v${v.version}</span>
+        <span class="deck-version-label">${escapeHtml(label)}</span>
+        ${multiBranch ? `<span class="deck-branch-chip deck-branch-chip-sm" data-branch-badge>${escapeHtml(v.branch)}</span>` : ""}
         ${isCurrent ? `<span class="deck-current">current</span>` : ""}
+        <span class="deck-version-changes">${_deckChangesHtml(v)}</span>
+        <time class="deck-version-when" datetime="${escapeHtml(v.created_at)}">${escapeHtml(when)}</time>
+      </summary>
+      <div class="deck-version-body">
+        <div class="deck-version-bar">
+          <label>Compare with <select class="deck-version-base">${opts}</select></label>
+          <span class="deck-version-actions">
+            <a class="btn btn--ghost btn--sm" href="/api/decks/${encodeURIComponent(_deckSelectedId)}/versions/${v.version}/download?name=${encodeURIComponent(_deckCurrentName())}">Download</a>
+            ${isCurrent ? "" : `<button type="button" class="btn btn--ghost btn--sm deck-restore" data-version="${v.version}">Restore</button>`}
+          </span>
+        </div>
+        <div class="deck-version-diff"></div>
       </div>
-      ${msg}
-      <div class="upload-meta help">
-        ${plural(v.total_cards, "card")} · ${v.distinct_cards} unique · ${escapeHtml(_fmtBytes(v.size_bytes))}
-      </div>
-      <div class="upload-actions">
-        <a class="ext-link" href="/api/decks/${encodeURIComponent(_deckSelectedId)}/versions/${v.version}/download?name=${encodeURIComponent(_deckCurrentName())}">Download</a>
-        ${isCurrent ? "" : `<button type="button" class="btn btn--ghost btn--sm deck-restore" data-version="${v.version}">Restore</button>`}
-      </div>
-    </li>`;
-  }).join("")}</ul>`;
+    </details>`;
+  }).join("")}</div>`;
+}
+
+function _deckChangesHtml(v) {
+  const c = v.changes;
+  if (!c) return `<span class="help">${plural(v.total_cards, "card")}</span>`;
+  const parts = [];
+  if (c.added) parts.push(`<span class="deck-chg-add">+${c.added}</span>`);
+  if (c.removed) parts.push(`<span class="deck-chg-del">−${c.removed}</span>`);
+  if (c.changed) parts.push(`<span class="deck-chg-qty">~${c.changed}</span>`);
+  return parts.length ? parts.join(" ") : `<span class="help">no changes</span>`;
+}
+
+async function _loadVersionDiff(details) {
+  const out = details.querySelector(".deck-version-diff");
+  const base = details.querySelector(".deck-version-base").value;
+  const ver = details.dataset.version;
+  if (!base) {
+    const v = _deckVersions.find((x) => String(x.version) === ver);
+    out.innerHTML = `<p class="help">${v ? `${plural(v.total_cards, "card")} · ${v.distinct_cards} unique` : ""}</p>`;
+    return;
+  }
+  out.innerHTML = `<p class="help">Loading…</p>`;
+  try {
+    const id = encodeURIComponent(_deckSelectedId);
+    const [va, vb] = await Promise.all([
+      api(`/decks/${id}/versions/${base}`),
+      api(`/decks/${id}/versions/${ver}`),
+    ]);
+    _renderDeckDiff(await _deckApiSend("/decks/diff", "POST", { a: va.decklist, b: vb.decklist }), out);
+  } catch (err) {
+    out.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
+  }
 }
 
 function _deckCurrentName() {
@@ -479,9 +509,6 @@ function _renderDeckDetail(deck) {
   // in the timeline both need the fetched deck object, not just what was
   // passed into this render call.
   _deckDetailData = deck;
-  const opts = _deckVersions.map((v) => `<option value="${v.version}">v${v.version}</option>`).join("");
-  const newest = _deckVersions.length ? _deckVersions[0].version : 1;
-  const prev = _deckVersions.length > 1 ? _deckVersions[1].version : newest;
   // `head_pinned` must be a VISIBLE state — a pinned deck whose head has
   // stopped auto-following imports must say so, or it reads as a bug
   // rather than a deliberate promote. D19.37 adds the un-pin control right
@@ -527,21 +554,8 @@ function _renderDeckDetail(deck) {
       <div id="deckVersions">${_renderVersionRows()}</div>
     </div>
 
-    ${_deckVersions.length > 1 ? `<h3>Compare versions</h3>
-    <form id="deckDiffForm" class="deck-diff-form">
-      <label for="deckDiffA" class="visually-hidden">Baseline version</label>
-      <select id="deckDiffA">${opts}</select>
-      <span class="help">→</span>
-      <label for="deckDiffB" class="visually-hidden">Compared version</label>
-      <select id="deckDiffB">${opts}</select>
-      <button type="submit">Diff</button>
-    </form>
-    <div id="deckDiffResult"></div>` : ""}`;
+`;
   _renderBranchNav();
-  const aSel = $("#deckDiffA");
-  const bSel = $("#deckDiffB");
-  if (aSel) aSel.value = String(prev);
-  if (bSel) bSel.value = String(newest);
 }
 
 // ---- Deck evaluation (GET /decks/:id/evaluate) --------------------------
@@ -945,8 +959,9 @@ async function _shareDeck(btn) {
   setTimeout(() => { btn.textContent = restore; }, 1200);
 }
 
-async function _loadDeck(deckId) {
+async function _loadDeck(deckId, openVersion = null) {
   _deckSelectedId = deckId;
+  _deckOpenVersion = openVersion;
   _syncUrl();
   // Reset per-deck view state — otherwise selecting a different deck could
   // keep an old branch filter or navigator selection that has no meaning
@@ -962,7 +977,9 @@ async function _loadDeck(deckId) {
     _deckVersions = versions.data || [];
     _renderDeckDetail(deck);
     _renderDeckStats(deck);
-    _loadDeckCards(deckId);
+    // Scroll after the card table fills, or it pushes the deep-linked row away.
+    _loadDeckCards(deckId).then(() =>
+      deckDetailEl.querySelector("details.deck-version[open]")?.scrollIntoView({ block: "center" }));
     _loadDeckSyncStrip(deckId);
     _renderDecksList({ data: _decksCurrent });
   } catch (err) {
@@ -970,36 +987,27 @@ async function _loadDeck(deckId) {
   }
 }
 
-function _renderDeckDiff(d, targetSel) {
-  const el = $(targetSel || "#deckDiffResult");
+function _renderDeckDiff(d, target) {
+  const el = typeof target === "string" ? $(target) : target;
   if (!el) return;
-  // PR-style: one row per change, removals then additions, a quantity
-  // change rendered as the pair (`-3 Sol Ring` then `+1 Sol Ring`) the way
-  // a line edit shows in a code diff.
-  //
-  // The +/− prefix is not decoration. Colour alone excludes anyone who
-  // cannot separate red from green, so the sign carries the same meaning
-  // and the colour merely reinforces it.
-  const row = (kind, sign, qty, name, note) => `<tr class="deck-diff-${kind}">
+  // The sign carries the meaning; colour only reinforces it (colour-blind users).
+  const row = (kind, sign, qty, name) => `<tr class="deck-diff-${kind}">
     <td class="deck-diff-sign" aria-hidden="true">${sign}</td>
     <td class="qty">${qty}</td>
-    <td>${escapeHtml(name)}${note ? ` <span class="help">${escapeHtml(note)}</span>` : ""}</td>
+    <td>${escapeHtml(name)}</td>
   </tr>`;
 
   const rows = [];
-  for (const x of d.removed || []) rows.push(row("del", "−", x.qty, x.name, ""));
-  for (const x of d.added || []) rows.push(row("add", "+", x.qty, x.name, ""));
-  for (const x of d.qty_changed || []) {
-    rows.push(row("del", "−", x.from, x.name, `was ${x.from}`));
-    rows.push(row("add", "+", x.to, x.name, `now ${x.to}`));
-  }
+  for (const x of d.removed || []) rows.push(row("del", "−", x.qty, x.name));
+  for (const x of d.added || []) rows.push(row("add", "+", x.qty, x.name));
+  for (const x of d.qty_changed || []) rows.push(row("chg", "~", `${x.from}→${x.to}`, x.name));
 
   if (!rows.length) {
     el.innerHTML = `<p class="empty">Identical.</p>`;
     return;
   }
   el.innerHTML = `
-    <p class="help">${d.a_total} cards → ${d.b_total} cards · ${d.unchanged_count} unchanged</p>
+    <p class="help">${d.a_total} → ${d.b_total} cards · ${d.unchanged_count} unchanged</p>
     <table class="deck-diff-table"><tbody>${rows.join("")}</tbody></table>`;
 }
 
@@ -1592,36 +1600,30 @@ if (deckDetailEl) {
   });
 
   deckDetailEl.addEventListener("change", (e) => {
+    const base = e.target.closest("select.deck-version-base");
+    if (base) { _loadVersionDiff(base.closest("details")); return; }
     const sel = e.target.closest("#deckExportSel");
     if (!sel || !sel.value) return;
     _downloadDeckExport(sel.value);
     sel.value = "";
   });
   deckDetailEl.addEventListener("submit", async (e) => {
-    if (e.target.closest("#deckVersionImportForm")) {
-      e.preventDefault();
-      await _importDeckVersion();
-      return;
-    }
-    if (!e.target.closest("#deckDiffForm")) return;
+    if (!e.target.closest("#deckVersionImportForm")) return;
     e.preventDefault();
-    const a = $("#deckDiffA");
-    const b = $("#deckDiffB");
-    const out = $("#deckDiffResult");
-    if (!a || !b || !out) return;
-    out.innerHTML = `<p class="help">Diffing…</p>`;
-    try {
-      // Two fetches plus the EXISTING /decks/diff — no bespoke
-      // version-diff endpoint exists, and none is needed (D19.5).
-      const [va, vb] = await Promise.all([
-        api(`/decks/${encodeURIComponent(_deckSelectedId)}/versions/${a.value}`),
-        api(`/decks/${encodeURIComponent(_deckSelectedId)}/versions/${b.value}`),
-      ]);
-      _renderDeckDiff(await _deckApiSend("/decks/diff", "POST", { a: va.decklist, b: vb.decklist }));
-    } catch (err) {
-      out.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
-    }
+    await _importDeckVersion();
   });
+  // `toggle` does not bubble — capture it at the container.
+  deckDetailEl.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!d.matches || !d.matches("details.deck-version")) return;
+    if (d.open) {
+      _deckOpenVersion = Number(d.dataset.version);
+      _loadVersionDiff(d);
+    } else if (_deckOpenVersion === Number(d.dataset.version)) {
+      _deckOpenVersion = null;
+    }
+    _syncUrl();
+  }, true);
 }
 
 if (tabDecksEl) {

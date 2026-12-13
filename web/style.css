@@ -888,7 +888,6 @@ ul.cards .meta .foil { color: var(--accent); }
   background: var(--accent); color: var(--accent-fg);
   border-radius: 3px; padding: 1px 5px;
 }
-.deck-diff-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* D19.18 folder tree. Indentation is driven by `--depth` set per row from
    the server-supplied `depth`, so nesting never depends on this file
@@ -960,13 +959,43 @@ ul.cards .meta .foil { color: var(--accent); }
    would be unreadable in the other. */
 .deck-diff-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); margin-top: 6px; }
 .deck-diff-table td { padding: 2px 6px; border: 0; }
-.deck-diff-table .qty { text-align: right; font-variant-numeric: tabular-nums; width: 3em; }
+.deck-diff-table .qty { text-align: right; font-variant-numeric: tabular-nums; width: 3.5em; white-space: nowrap; }
 .deck-diff-sign {
   width: 1.4em; text-align: center; font-weight: 700;
   font-family: ui-monospace, monospace;
 }
 .deck-diff-add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
 .deck-diff-del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+.deck-diff-chg { background: var(--bg-elev); }
+
+/* Version history: one exclusive accordion. */
+.deck-versions { border-top: 1px solid var(--border); }
+.deck-version { border-bottom: 1px solid var(--border); }
+.deck-version > summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding: 10px 6px; cursor: pointer; list-style: none;
+}
+.deck-version > summary::-webkit-details-marker { display: none; }
+.deck-version > summary:hover { background: var(--bg-hover); }
+.deck-version-num { color: var(--fg-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; min-width: 2.2em; }
+.deck-version-label { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-version[open] .deck-version-label { white-space: normal; }
+.deck-version-changes { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.deck-chg-add { color: var(--diff-add-fg); }
+.deck-chg-del { color: var(--diff-del-fg); }
+.deck-chg-qty { color: var(--fg-muted); }
+.deck-version-when { color: var(--fg-muted); font-size: var(--fs-xs); white-space: nowrap; }
+.deck-version-body { padding: 0 6px 14px; }
+.deck-version-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: var(--fs-sm); color: var(--fg-muted);
+}
+.deck-version-actions { display: flex; gap: 4px; }
+.deck-version-actions a { text-decoration: none; }
+.deck-version-diff .empty { padding: 8px 0; text-align: left; }
+@media (max-width: 600px) {
+  .deck-version-when { flex-basis: 100%; padding-left: calc(2.2em + 10px); }
+}
 
 
 /* D19.26: import-form metadata grid. Two columns on desktop, stacked on
@@ -1023,12 +1052,6 @@ ul.cards .meta .foil { color: var(--accent); }
   background: var(--bg-elev); border: 1px solid var(--border);
   border-radius: 10px; padding: 0 6px; cursor: default;
 }
-/* The message shares `.upload-meta` (grid-area: meta) with the stats line, so
-   without its own area the two paint on top of each other. */
-.upload-row:has(> .deck-version-msg) {
-  grid-template-areas: "main actions" "msg actions" "meta actions";
-}
-.deck-version-msg { font-style: italic; grid-area: msg; }
 .deck-branch-viewing, .deck-head-pinned { margin: 4px 0; }
 .deck-branch-nav { margin-bottom: 8px; }
 
