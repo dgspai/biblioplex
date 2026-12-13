@@ -57,7 +57,7 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 
 **Decks**
 - Import Moxfield, Archidekt and Deckbox exports (plain text, Arena, MTGO, CSV or the Deckbox print view); the format is detected from the content.
-- Keep a version history per deck, with a branch per source, restore, fork and a pinnable head.
+- Keep a version history per deck, with a branch per source, restore, fork and a pinnable head. Tap a version to see what changed since the one before it.
 - Evaluate a deck against an EDH template (12 ramp, 12 card advantage, 12 targeted, 6 mass disruption, 30 plan, 38 lands) with a mana curve, improvement tips and a 1–5 bracket estimate. The bracket is a heuristic: 2 or more detected combos give bracket 5 even in casual decks ([details](docs/deck-bracket.md)).
 - List the combos in a deck and the ones it is a card away from.
 - Ask "what should I buy next?" across all your decks, with a budget and a card limit.
@@ -85,10 +85,10 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 
 On a phone, the sidebar becomes a bottom tab bar and each list opens its detail on top, with a Back button:
 
-| | | | | | |
-|---|---|---|---|---|---|
-| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> | <img src="docs/images/mobile-recommendations.jpg" alt="Phone: Recommendations step, favorites first, then cards for the commander, each with a score" width="200"> |
-| Search | Card detail | Filter | Deck | Inventory (light theme) | Recommendations |
+| | | | | | | |
+|---|---|---|---|---|---|---|
+| <img src="docs/images/mobile-search.png" alt="Phone: search results with the bottom tab bar" width="200"> | <img src="docs/images/mobile-card.png" alt="Phone: card detail over the result list" width="200"> | <img src="docs/images/mobile-filter.png" alt="Phone: the filter popup full-screen, with role and land chips selected" width="200"> | <img src="docs/images/mobile-deck.png" alt="Phone: deck scoreboard and mana curve" width="200"> | <img src="docs/images/mobile-inventory-light.png" alt="Phone: inventory card detail in the light theme" width="200"> | <img src="docs/images/mobile-recommendations.jpg" alt="Phone: Recommendations step, favorites first, then cards for the commander, each with a score" width="200"> | <img src="docs/images/mobile-versions.png" alt="Phone: deck version history, one version open showing its diff against the previous version" width="200"> |
+| Search | Card detail | Filter | Deck | Inventory (light theme) | Recommendations | Version history |
 
 ## Install
 

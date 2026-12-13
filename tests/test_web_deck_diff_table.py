@@ -57,11 +57,11 @@ def test_quantity_change_shows_both_values(js: str) -> None:
     assert "from" in render and "to" in render
 
 
-def test_quantity_change_renders_as_a_paired_removal_and_addition(js: str) -> None:
-    """A PR diff shows a modified line as `-old` then `+new`."""
+def test_quantity_change_renders_as_one_row(js: str) -> None:
+    """`~ 3 → 1 Sol Ring` reads at a glance; a −/+ pair doubles the rows."""
     render = _fn(js, "_renderDeckDiff")
     body = render[render.index("qty_changed") :]
-    assert '"del"' in body and '"add"' in body, "qty change must emit both halves"
+    assert '"chg"' in body and "~" in body
     assert "x.from" in body and "x.to" in body
 
 

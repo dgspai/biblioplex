@@ -618,7 +618,7 @@ curl -fsS http://localhost:8000/decks/$ID/cards | jq .summary
 
 ### `GET /decks/:id/versions`
 
-Newest-first history of every state the deck's decklist has been in — imports **and** manual edits, so a diff between any two points is complete. Each row carries its `branch`, its `message`, its `source` (`upload` / `paste` / `url` / `edit` / `restore`), the originating filename when there was one, and the card counts that version produced. Bodies are excluded. `?limit=` caps at 500; `?branch=` filters to one branch's own history (200 with `data: []` for a real deck untouched on that branch — only a fully unknown deck 404s).
+Newest-first history of every state the deck's decklist has been in — imports **and** manual edits, so a diff between any two points is complete. Each row carries its `branch`, its `message`, its `source` (`upload` / `paste` / `url` / `edit` / `restore`), the originating filename when there was one, the card counts that version produced, plus `base_version` (the previous version on the same branch, or `null`) and `changes` (`added` / `removed` / `changed` card counts against it, or `null`). Raw files are excluded. `?limit=` caps at 500; `?branch=` filters to one branch's own history (200 with `data: []` for a real deck untouched on that branch — only a fully unknown deck 404s).
 
 ### `GET /decks/:id/versions/:n`
 
