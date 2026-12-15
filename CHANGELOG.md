@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.35.1 (2026-12-15)
+
+### Bug Fixes
+
+- **web**: Name autocomplete in the Collection and Wishlist filters
+  ([#62](https://github.com/dgspai/biblioplex/pull/62),
+  [`4831cd7`](https://github.com/dgspai/biblioplex/commit/4831cd7a2f9d2aa1deef82e27ac1806b6bfff576))
+
+
 ## v0.35.0 (2026-12-15)
 
 ### Bug Fixes
