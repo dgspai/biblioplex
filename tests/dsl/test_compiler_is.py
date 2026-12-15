@@ -102,14 +102,12 @@ def test_is_reserved_compiles_to_raw_reserved_true() -> None:
 def test_is_reserved_negatable() -> None:
     """`-is:reserved` negates the predicate.
 
-    SQLAlchemy compiles `NOT (x = 'true')` as `x != 'true'` — the
-    absence of `NOT` in the string is a rendering artifact, not a
-    semantic gap. Pin the operator flip instead.
+    A card without the key is not reserved, so NULL must not drop it.
     """
     cards = cards_table()
     sql = render(compile_ast(parse("-is:reserved"), cards)).lower()
     assert "reserved" in sql
-    assert "!= 'true'" in sql
+    assert "not coalesce((cards.raw ->> 'reserved') = 'true', false)" in sql
 
 
 def test_is_frenchvanilla_uses_catalog_regex_when_cached() -> None:
