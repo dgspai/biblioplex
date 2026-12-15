@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from biblioplex.dsl.compiler import compile_ast
 from biblioplex.dsl.parser import parse
 from tests.dsl.test_compiler import cards_table, render
@@ -53,3 +55,12 @@ def test_rarity_case_insensitive() -> None:
     a = render(compile_ast(parse("r:Mythic"), cards))
     b = render(compile_ast(parse("r:mythic"), cards))
     assert a == b
+
+
+@pytest.mark.parametrize(("short", "full"), [("c", "common"), ("u", "uncommon"), ("r", "rare"),
+                                             ("s", "special"), ("m", "mythic"), ("b", "bonus")])
+@pytest.mark.parametrize("op", [":", ">=", "<"])
+def test_rarity_initial_is_the_full_name(short: str, full: str, op: str) -> None:
+    """Scryfall's `r:m` / `r>=u`; the filter popup's Rarity chips write these."""
+    cards = cards_table()
+    assert render(compile_ast(parse(f"r{op}{short}"), cards)) == render(compile_ast(parse(f"r{op}{full}"), cards))
