@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.35.0 (2026-12-15)
+
+### Bug Fixes
+
+- **dsl**: Rarity accepts Scryfall's one-letter names
+  ([#61](https://github.com/dgspai/biblioplex/pull/61),
+  [`e4d5660`](https://github.com/dgspai/biblioplex/commit/e4d5660d1a8e6450bbf3cc74056f1ff3d92ba795))
+
+### Features
+
+- **web**: Exclude with a second tap or a leading minus
+  ([#60](https://github.com/dgspai/biblioplex/pull/60),
+  [`fa89ecb`](https://github.com/dgspai/biblioplex/commit/fa89ecbe8282b61df212a2abff1ea0d2a9214ec3))
+
+
 ## v0.34.0 (2026-12-13)
 
 ### Features
