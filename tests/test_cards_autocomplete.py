@@ -26,9 +26,11 @@ class _FakeConn:
     def __init__(self, rows: list[tuple[str]]) -> None:
         self._rows = rows
         self.last_params: dict[str, Any] | None = None
+        self.last_sql = ""
 
     async def execute(self, stmt: Any, params: dict[str, Any]) -> _Result:
         self.last_params = params
+        self.last_sql = str(stmt)
         return _Result(self._rows)
 
 
@@ -138,3 +140,32 @@ async def test_bug16_percent_metachar_escaped(app: FastAPI) -> None:
         await client.get("/cards/autocomplete", params={"q": "50%"})
     assert conn.last_params is not None
     assert conn.last_params["prefix"] == "50\\%%"
+
+
+@pytest.mark.parametrize("scope", ["inventory", "wishlist"])
+async def test_in_scopes_names_to_the_list(app: FastAPI, scope: str) -> None:
+    """Collection / Wishlist filters suggest only names that are in that list."""
+    conn = _FakeConn(rows=[])
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async for client in _client(app):
+        resp = await client.get("/cards/autocomplete", params={"q": "sol", "in": scope})
+    assert resp.status_code == 200
+    assert "(:scope = 'inventory' AND EXISTS (SELECT 1 FROM inventory " in conn.last_sql
+    assert "(:scope = 'wishlist' AND EXISTS (SELECT 1 FROM wishlist " in conn.last_sql
+    assert conn.last_params is not None and conn.last_params["scope"] == scope
+
+
+async def test_without_in_every_card_is_a_candidate(app: FastAPI) -> None:
+    conn = _FakeConn(rows=[])
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async for client in _client(app):
+        await client.get("/cards/autocomplete", params={"q": "sol"})
+    assert conn.last_params is not None and conn.last_params["scope"] is None
+
+
+async def test_unknown_in_is_rejected(app: FastAPI) -> None:
+    conn = _FakeConn(rows=[])
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async for client in _client(app):
+        resp = await client.get("/cards/autocomplete", params={"q": "sol", "in": "decks"})
+    assert resp.status_code == 422
