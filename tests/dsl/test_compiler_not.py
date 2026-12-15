@@ -6,9 +6,9 @@ import warnings
 
 import pytest
 
+from biblioplex.dsl.cards_table import CARDS
 from biblioplex.dsl.compiler import compile_ast
 from biblioplex.dsl.parser import parse
-from biblioplex.dsl.cards_table import CARDS
 from tests.dsl.test_compiler import render
 
 
@@ -18,3 +18,9 @@ def test_negation_treats_null_as_false(q: str) -> None:
         warnings.simplefilter("error")
         sql = render(compile_ast(parse(q), CARDS))
     assert "NOT coalesce(" in sql and "false)" in sql
+
+
+@pytest.mark.parametrize("q", ["-otag:mill", "-is:owned", "-kw:flying"])
+def test_negated_exists_stays_bare_for_the_anti_join(q: str) -> None:
+    sql = render(compile_ast(parse(q), CARDS))
+    assert "NOT (EXISTS" in sql and "coalesce(EXISTS" not in sql
