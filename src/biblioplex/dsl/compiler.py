@@ -698,6 +698,7 @@ def _compile_rarity(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
     shows up on truly ordered comparators).
     """
     value = node.value.strip().lower()
+    value = next((r for r in _RARITY_RANK if r[0] == value), value) if len(value) == 1 else value
     if value not in _RARITY_RANK:
         # Unknown rarity → constant-false (matches Scryfall's no-match behavior).
         return sa.false()
