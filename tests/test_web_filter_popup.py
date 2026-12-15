@@ -38,7 +38,7 @@ CASES: list[tuple[dict[str, object], str]] = [
     ({"tag": "removal"}, "otag:removal"),
     ({"keyword": "First strike"}, 'kw:"First strike"'),
     ({"set": "Khans of Tarkir (ktk)"}, "set:ktk"),
-    ({"collection": ["unowned", "wanted"]}, "is:unowned is:wanted"),
+    ({"collection": ["-owned", "wanted"]}, "-is:owned is:wanted"),
     ({"collection": ["owned", "favorite"]}, "is:owned is:favorite"),
     ({"land": ["tapped"]}, "land:tapped"),
     ({"land": ["dual", "tri", "untapped"]}, "land:untapped (land:dual or land:tri)"),
@@ -48,6 +48,20 @@ CASES: list[tuple[dict[str, object], str]] = [
         "(land:untapped or land:conditional) (land:colorless or land:mono or land:dual or land:tri or land:five)"
         " land:utility land:fetch",
     ),
+    # Exclusion: a chip's second tap, or a leading "-" before a letter in a text field.
+    ({"rarity": ["r", "-c"]}, "r:r -r:c"),
+    ({"role": ["ramp", "-plan", "card_advantage"]}, "(pred:ramp or pred:card_advantage) -pred:plan"),
+    ({"role": ["-mass_disrupt"]}, "-pred:mass_disrupt"),
+    ({"land": ["dual", "-tapped"]}, "-land:tapped land:dual"),
+    ({"type": "-creature"}, "-t:creature"),
+    ({"type": "Legendary -Creature"}, "t:Legendary -t:Creature"),
+    ({"type": "-"}, ""),
+    ({"tag": "-mill"}, "-otag:mill"),
+    ({"text": "-draw a card"}, '-o:"draw a card"'),
+    ({"text": "-1/-1 counter"}, 'o:"-1/-1 counter"'),
+    ({"keyword": "-Flying"}, "-kw:Flying"),
+    ({"name": "-Sol Ring"}, '-name:"Sol Ring"'),
+    ({"set": "-Khans of Tarkir (ktk)"}, "-set:ktk"),
     (
         {"type": "Dragon", "color": {"op": "<=", "on": ["r"]}, "price": {"key": "usd", "op": "<", "n": "1"}},
         "t:Dragon c<=r usd<1",
@@ -102,9 +116,9 @@ def test_build_search_has_a_filter_button() -> None:
 def test_sections_hide_fields_they_already_cover(tmp_path: Path) -> None:
     out = _node_run("console.log(JSON.stringify(_FILTER_OMIT));", tmp_path)
     omit = json.loads(out)
-    assert {"owned", "unowned"} <= set(omit["invQ"])
+    assert "owned" in omit["invQ"]
     assert "wanted" in omit["wlQ"]
-    assert {"owned", "unowned", "favorite", "format", "land"} <= set(omit["bsQ"])
+    assert {"owned", "favorite", "format", "land"} <= set(omit["bsQ"])
 
 
 def test_collection_offers_favorites(tmp_path: Path) -> None:
@@ -113,3 +127,40 @@ def test_collection_offers_favorites(tmp_path: Path) -> None:
         tmp_path,
     )
     assert ["favorite", "Favorite"] in json.loads(out)
+
+
+def test_not_owned_is_an_excluded_owned_chip(tmp_path: Path) -> None:
+    out = _node_run(
+        'console.log(JSON.stringify(_FILTER_FIELDS.find((f) => f.id === "collection").options.map(([v]) => v)));',
+        tmp_path,
+    )
+    assert json.loads(out) == ["owned", "wanted", "favorite"]
+
+
+def test_chip_tap_cycles_include_exclude_off(tmp_path: Path) -> None:
+    out = _node_run(
+        "const cls = new Set();\n"
+        "const attrs = {};\n"
+        "const b = { classList: { contains: (c) => cls.has(c), toggle: (c, on) => on ? cls.add(c) : cls.delete(c) },\n"
+        "  getAttribute: (k) => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; } };\n"
+        "const seen = [];\n"
+        "for (let i = 0; i < 3; i++) { cycleChip(b); seen.push([attrs['aria-pressed'], cls.has('not')]); }\n"
+        "console.log(JSON.stringify(seen));",
+        tmp_path,
+    )
+    assert json.loads(out) == [["true", False], ["true", True], ["false", False]]
+
+
+@pytest.mark.parametrize(
+    ("field", "q", "want"),
+    [("tag", "-mi", ["-mill"]), ("tag", "mi", ["mill"]), ("type", "Legendary -Cre", ["Legendary -Creature"])],
+)
+def test_suggestions_keep_the_minus(tmp_path: Path, field: str, q: str, want: list[str]) -> None:
+    out = _node_run(
+        'globalThis.api = async () => ({ data: [{ slug: "mill" }] });\n'
+        '_fTypes = Promise.resolve(["Creature"]);\n'
+        f"_FILTER_FIELDS.find((f) => f.id === {json.dumps(field)}).suggest({json.dumps(q)})"
+        ".then((r) => console.log(JSON.stringify(r)));",
+        tmp_path,
+    )
+    assert json.loads(out) == want

@@ -49,6 +49,9 @@ function _landRamps(c) {
 let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
+// Second tap on a theme or type chip excludes it: those cards are hidden.
+let _buildOtagNot = new Set();
+let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 let _buildFocusPool = new Set();
 let _buildFocusNew = new Set();
@@ -159,10 +162,23 @@ async function _buildAdd(name) {
   _scheduleBuildAnalyze();
   return true;
 }
+function _resetFocus() {
+  _buildOtagSel = new Set(); _buildOtagNot = new Set(); _buildTypeSel = new Set(); _buildTypeNot = new Set();
+  _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+}
+// Off → include → exclude → off; returns the chip class for the new state.
+function _cycleSel(inc, exc, k) {
+  if (inc.has(k)) { inc.delete(k); exc.add(k); } else if (exc.has(k)) exc.delete(k); else inc.add(k);
+  return _selClass(inc, exc, k);
+}
+const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not" : "";
+// The chip selection in _fChips' form: excluded values carry a leading "-".
+const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
+
 function _resetBuild() {
   _build = { step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
-  _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+  _resetFocus();
 }
 
 // Card-detail shortcuts (any tab): add to the in-progress build, or start
@@ -827,15 +843,10 @@ async function _runBuildSearch() {
   const slotChk = $("#bsSlot");
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
-  // Selected commander themes (union) bias the search toward on-theme cards.
-  if (_buildOtagSel.size && slotPred !== "t:land") {
-    const tags = Array.from(_buildOtagSel).map((t) => `otag:"${t}"`);
-    parts.push(tags.length > 1 ? `(${tags.join(" or ")})` : tags[0]);
-  }
-  if (_buildTypeSel.size && !slotPred.startsWith("t:")) {
-    const types = Array.from(_buildTypeSel).map((t) => `t:${t}`);
-    parts.push(types.length > 1 ? `(${types.join(" or ")})` : types[0]);
-  }
+  // Included themes/types are OR-ed together; excluded ones hide their cards.
+  const themes = slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
+  const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
+  for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
@@ -946,7 +957,7 @@ async function _loadSavedDeck(id) {
   _pullCommanderFromDeck();
   _build.step = 1;
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
-  _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+  _resetFocus();
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
@@ -1116,7 +1127,7 @@ async function _renderThemeChips() {
     _buildCmdTagsFor = cmdKey;
     // Reseed the candidate pool for the new commander (keeps any already
     // prioritised tags visible even if they came from a card).
-    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
+    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel, ..._buildOtagNot]);
     _buildFocusNew = new Set();
   }
   // A step re-render during the awaits above replaced this panel.
@@ -1141,10 +1152,10 @@ async function _renderThemeChips() {
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
   typeRow.innerHTML = _BUILD_TYPES.map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
-    return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
+    return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
   el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
-    const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
+    const cls = _selClass(_buildOtagSel, _buildOtagNot, t) + (_buildFocusNew.has(t) ? " new" : "");
     const n = _buildTagCounts[t] || 0;
     const own = _buildOwnedTagCounts[t] || 0;
     const total = _buildTotalTagCounts[t] || 0;
@@ -1158,7 +1169,7 @@ async function _renderThemeChips() {
 function _filterFocusChips() {
   const q = (($("#buildFocusQ") || {}).value || "").trim().toLowerCase();
   for (const chip of document.querySelectorAll("#buildFocusChips [data-build-otag]")) {
-    chip.hidden = !!q && !chip.classList.contains("selected") && !chip.dataset.buildOtag.toLowerCase().includes(q);
+    chip.hidden = !!q && !chip.matches(".selected, .not") && !chip.dataset.buildOtag.toLowerCase().includes(q);
   }
 }
 
@@ -1713,6 +1724,7 @@ buildPaneEl.addEventListener("input", async (e) => {
     $("#buildFocusList").innerHTML = "";
     _buildFocusPool.add(v);
     _buildOtagSel.add(v);
+    _buildOtagNot.delete(v);
     _buildFocusNew.delete(v);
     await _renderThemeChips();
     await _runBuildSearch();
@@ -1861,7 +1873,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     if (!card || card.name !== _build.commander) { _build.partner = ""; _buildPartnerCard = null; }
     _build.commander = card ? card.name : ""; _buildCmdCard = card;
     _pullCommanderFromDeck();
-    _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+    _resetFocus();
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
@@ -1896,7 +1908,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     _build.commander = useCmd.dataset.buildUseCmd; _buildCmdCard = null;
     _build.partner = ""; _buildPartnerCard = null;
     _pullCommanderFromDeck();
-    _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+    _resetFocus();
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
@@ -1915,19 +1927,16 @@ buildPaneEl.addEventListener("click", async (e) => {
   const typeChip = e.target.closest("[data-build-type]");
   if (typeChip) {
     const t = typeChip.dataset.buildType;
-    if (_buildTypeSel.has(t)) _buildTypeSel.delete(t); else _buildTypeSel.add(t);
-    typeChip.classList.toggle("selected", _buildTypeSel.has(t));
+    typeChip.className = `chip build-otag${_cycleSel(_buildTypeSel, _buildTypeNot, t)}`;
     await _runBuildSearch();
     return;
   }
 
   const otag = e.target.closest("[data-build-otag]");
   if (otag) {
-    // Toggle the theme; it's applied as a filter by _runBuildSearch.
     const tag = otag.dataset.buildOtag;
-    if (_buildOtagSel.has(tag)) { _buildOtagSel.delete(tag); otag.classList.remove("selected"); }
-    else { _buildOtagSel.add(tag); otag.classList.add("selected"); }
-    _buildFocusNew.delete(tag); otag.classList.remove("new");
+    _buildFocusNew.delete(tag);
+    otag.className = `chip build-otag${_cycleSel(_buildOtagSel, _buildOtagNot, tag)}`;
     _filterFocusChips();
     await _runBuildSearch();
     return;

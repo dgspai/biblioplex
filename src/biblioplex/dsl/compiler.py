@@ -306,7 +306,12 @@ def _compile(node: Expr, cards: sa.Table) -> sa.ColumnElement[bool]:
         case KeyValue():
             return _compile_kv(node, cards)
         case Not(child=child):
-            return sa.not_(_compile(child, cards))
+            # NULL means "doesn't match", so -X is the complement of X (-pow>3 keeps lands).
+            # EXISTS is never NULL; left bare, Postgres plans an anti-join (3x faster).
+            inner = _compile(child, cards)
+            if not isinstance(inner, sa.Exists):
+                inner = sa.func.coalesce(inner, sa.false(), type_=sa.Boolean)
+            return sa.not_(inner)
         case And(children=children):
             return sa.and_(*(_compile(c, cards) for c in children))
         case Or(children=children):
@@ -604,13 +609,12 @@ def _compile_oracle(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
              sa.func.split_part(front, ", ", 1)]
     selves: list[sa.ColumnElement[Any]] = [sa.func.nullif(_escape_ilike_sql(n), "") for n in names]
     selves += [sa.literal(f"this {t}") for t in _SELF_NOUNS]
-    hits = sa.or_(*(
+    return sa.or_(*(
         cards.c.oracle_search.ilike(
             sa.literal("%") + sa.func.replace(sa.literal(escaped_value), "~", s) + sa.literal("%")
         )
         for s in selves
     ))
-    return sa.func.coalesce(hits, sa.false())
 
 
 # Modern rules text names the card by its type ("When this creature enters").

@@ -4,6 +4,24 @@
 const _fq = (v) => /[\s"():]/.test(v) ? `"${v.replace(/"/g, "")}"` : v;
 const _fAny = (terms) => terms.length > 1 ? `(${terms.join(" or ")})` : terms.join("");
 const _fCmp = (v) => v.n === "" ? "" : `${v.key}${v.op}${v.n}`;
+// "-" before a letter excludes (a chip's second tap, or typed in a text field); "-1/-1" stays text.
+const _fNeg = /^-(?=\p{L}|$)/u;
+const _fNot = (term) => (v) => _fNeg.test(v) ? (v.slice(1).trim() ? `-${term(v.slice(1).trim())}` : "") : term(v);
+// Included chips are OR-ed, excluded ones each AND-ed.
+const _fChips = (v, term) => [_fAny(v.filter((x) => !_fNeg.test(x)).map(term)),
+  ...v.filter((x) => _fNeg.test(x)).map(_fNot(term))].filter(Boolean).join(" ");
+const _fNegSuggest = (suggest) => async (q) => {
+  const neg = _fNeg.test(q) ? "-" : "";
+  const r = await suggest(q.slice(neg.length));
+  return r && r.map((s) => neg + s);
+};
+
+// Tap cycle for a filter chip: off → include → exclude ("not") → off.
+function cycleChip(b) {
+  const next = b.classList.contains("not") ? "" : b.getAttribute("aria-pressed") === "true" ? "not" : "in";
+  b.setAttribute("aria-pressed", String(next !== ""));
+  b.classList.toggle("not", next === "not");
+}
 
 let _fTypes = null;
 let _fSets = null;
@@ -18,8 +36,9 @@ const _fPrefix = (list, q) => {
 // `type` takes several words; suggestions complete the last one.
 async function _fSuggestTypes(q) {
   const head = q.slice(0, q.lastIndexOf(" ") + 1);
-  const last = q.slice(head.length);
-  return last ? _fPrefix(await _fTypeList(), last).map((t) => head + t) : null;
+  const neg = _fNeg.test(q.slice(head.length)) ? "-" : "";
+  const last = q.slice(head.length + neg.length);
+  return last ? _fPrefix(await _fTypeList(), last).map((t) => head + neg + t) : null;
 }
 
 async function _fSuggestSets(q) {
@@ -37,11 +56,11 @@ const _LAND_FACETS = [
 const _LAND_LABEL = { conditional: "cond.", colorless: "C", five: "5c" };
 
 const _FILTER_FIELDS = [
-  { id: "name", label: "Name", kind: "text", term: (v) => `name:${_fq(v)}`,
-    suggest: async (q) => (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}`)).data },
-  { id: "text", label: "Text", kind: "text", term: (v) => `o:${_fq(v)}` },
+  { id: "name", label: "Name", kind: "text", term: _fNot((v) => `name:${_fq(v)}`),
+    suggest: _fNegSuggest(async (q) => (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}`)).data) },
+  { id: "text", label: "Text", kind: "text", term: _fNot((v) => `o:${_fq(v)}`) },
   { id: "type", label: "Type", kind: "text", suggest: _fSuggestTypes,
-    term: (v) => v.split(/\s+/).map((w) => `t:${_fq(w)}`).join(" ") },
+    term: (v) => v.split(/\s+/).map(_fNot((w) => `t:${_fq(w)}`)).filter(Boolean).join(" ") },
   { id: "color", label: "Colors", kind: "colors", pips: ["w", "u", "b", "r", "g", "c"],
     ops: [["=", "Exactly"], [">=", "Including"], ["<=", "At most"]],
     term: (v) => v.on.length ? `c${v.op}${v.on.join("")}` : "" },
@@ -51,29 +70,29 @@ const _FILTER_FIELDS = [
   { id: "price", label: "Price", kind: "compare", keys: [["usd", "USD"]], term: _fCmp },
   { id: "rarity", label: "Rarity", kind: "chips",
     options: [["c", "Common"], ["u", "Uncommon"], ["r", "Rare"], ["m", "Mythic"]],
-    term: (v) => _fAny(v.map((r) => `r:${r}`)) },
+    term: (v) => _fChips(v, (r) => `r:${r}`) },
   { id: "role", label: "Role", kind: "chips",
     options: PRED_LABELS.map((l) => [l, l.replace(/_/g, " "), `chip-pred pred-${l}`]),
-    term: (v) => _fAny(v.map((l) => `pred:${l}`)) },
+    term: (v) => _fChips(v, (l) => `pred:${l}`) },
   { id: "land", label: "Land", kind: "chips", groups: _LAND_FACETS,
     options: _LAND_FACETS.flat().map((f) => [f, _LAND_LABEL[f] || f]),
-    term: (v) => _LAND_FACETS.map((g) => _fAny(g.filter((f) => v.includes(f)).map((f) => `land:${f}`))).filter(Boolean).join(" ") },
+    term: (v) => _LAND_FACETS.map((g) => _fChips(v.filter((x) => g.includes(x.replace(_fNeg, ""))), (f) => `land:${f}`)).filter(Boolean).join(" ") },
   { id: "format", label: "Legal in", kind: "select",
     options: ["commander", "standard", "pioneer", "modern", "legacy", "vintage", "pauper", "brawl", "oathbreaker"],
     term: (v) => `f:${v}` },
-  { id: "tag", label: "Tag", kind: "text", term: (v) => `otag:${_fq(v)}`,
-    suggest: async (q) => (await api(`/tags?prefix=${encodeURIComponent(q)}&limit=20`)).data.map((r) => r.slug) },
-  { id: "keyword", label: "Keyword", kind: "text", term: (v) => `kw:${_fq(v)}`,
-    suggest: async (q) => (await api(`/keywords?prefix=${encodeURIComponent(q)}&limit=20`)).data.map((r) => r.keyword) },
-  { id: "set", label: "Set", kind: "text", suggest: _fSuggestSets,
-    term: (v) => `set:${(v.match(/\(([^)]+)\)$/) || [, v])[1]}` },
+  { id: "tag", label: "Tag", kind: "text", term: _fNot((v) => `otag:${_fq(v)}`),
+    suggest: _fNegSuggest(async (q) => (await api(`/tags?prefix=${encodeURIComponent(q)}&limit=20`)).data.map((r) => r.slug)) },
+  { id: "keyword", label: "Keyword", kind: "text", term: _fNot((v) => `kw:${_fq(v)}`),
+    suggest: _fNegSuggest(async (q) => (await api(`/keywords?prefix=${encodeURIComponent(q)}&limit=20`)).data.map((r) => r.keyword)) },
+  { id: "set", label: "Set", kind: "text", suggest: _fNegSuggest(_fSuggestSets),
+    term: _fNot((v) => `set:${(v.match(/\(([^)]+)\)$/) || [, v])[1]}`) },
   { id: "collection", label: "Collection", kind: "chips",
-    options: [["owned", "Owned"], ["unowned", "Not owned"], ["wanted", "Wanted"], ["favorite", "Favorite"]],
-    term: (v) => v.map((x) => `is:${x}`).join(" ") },
+    options: [["owned", "Owned"], ["wanted", "Wanted"], ["favorite", "Favorite"]],
+    term: (v) => v.map(_fNot((x) => `is:${x}`)).join(" ") },
 ];
 
 // What each section already filters by itself: a field id or a chip value.
-const _FILTER_OMIT = { invQ: ["owned", "unowned"], wlQ: ["wanted"], bsQ: ["owned", "unowned", "favorite", "format", "land"] };
+const _FILTER_OMIT = { invQ: ["owned"], wlQ: ["wanted"], bsQ: ["owned", "favorite", "format", "land"] };
 
 function _filterQuery(values) {
   return _FILTER_FIELDS.map((f) => values[f.id] ? f.term(values[f.id]) : "").filter(Boolean).join(" ");
@@ -116,7 +135,7 @@ function _filterValues(form) {
   for (const row of form.querySelectorAll("[data-field]")) {
     const f = _FILTER_FIELDS.find((x) => x.id === row.dataset.field);
     const part = (p) => row.querySelector(`[data-part="${p}"]`)?.value;
-    const on = [...row.querySelectorAll('[aria-pressed="true"]')].map((b) => b.dataset.v);
+    const on = [...row.querySelectorAll('[aria-pressed="true"]')].map((b) => (b.classList.contains("not") ? "-" : "") + b.dataset.v);
     if (f.kind === "compare") values[f.id] = { key: part("key"), op: part("op"), n: part("n").trim() };
     else if (f.kind === "colors" && f.ops) values[f.id] = { op: part("op"), on };
     else if (f.kind === "colors" || f.kind === "chips") values[f.id] = on;
@@ -146,7 +165,8 @@ function _filterForm(input) {
   form.addEventListener("click", (e) => {
     const b = e.target.closest("button[aria-pressed]");
     if (!b) return;
-    b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+    if (b.classList.contains("chip")) cycleChip(b);
+    else b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
     update();
   });
   form.addEventListener("submit", (e) => { e.preventDefault(); _filterApply(); });
@@ -181,7 +201,7 @@ function _filterApply() {
 function _filterClear() {
   const { form, update } = _filterForms.get(_filterTarget.id);
   form.reset();
-  for (const b of form.querySelectorAll('[aria-pressed="true"]')) b.setAttribute("aria-pressed", "false");
+  for (const b of form.querySelectorAll('[aria-pressed="true"]')) { b.setAttribute("aria-pressed", "false"); b.classList.remove("not"); }
   update();
 }
 

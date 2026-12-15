@@ -22,7 +22,7 @@ def test_selected_types_are_or_ed_into_the_search() -> None:
     body = _fn("_runBuildSearch")
     assert "_buildTypeSel" in body and "t:" in body
     # Hidden on type-slot steps (land), so it must not filter there either.
-    assert '_buildTypeSel.size && !slotPred.startsWith("t:")' in body
+    assert '!slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel' in body
 
 
 def test_type_chip_click_toggles_and_searches() -> None:
@@ -32,4 +32,24 @@ def test_type_chip_click_toggles_and_searches() -> None:
 
 
 def test_reset_clears_type_selection() -> None:
-    assert "_buildTypeSel = new Set()" in _fn("_resetBuild")
+    assert "_resetFocus()" in _fn("_resetBuild")
+    reset = _fn("_resetFocus")
+    for s in ("_buildTypeSel", "_buildTypeNot", "_buildOtagSel", "_buildOtagNot"):
+        assert f"{s} = new Set()" in reset
+
+
+def test_excluded_themes_and_types_are_negated_in_the_search() -> None:
+    body = _fn("_runBuildSearch")
+    assert "_fChips(_buildSel(_buildOtagSel, _buildOtagNot)" in body
+    assert "_fChips(_buildSel(_buildTypeSel, _buildTypeNot)" in body
+
+
+def test_chip_taps_cycle_include_exclude_off() -> None:
+    for attr in ("[data-build-type]", "[data-build-otag]"):
+        handler = BUILD[BUILD.index(f'closest("{attr}")') :]
+        handler = handler[: handler.index("return;")]
+        assert "_cycleSel(" in handler
+
+
+def test_excluded_focus_chips_stay_visible_while_searching() -> None:
+    assert ".not" in _fn("_filterFocusChips")

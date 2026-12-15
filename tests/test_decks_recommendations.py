@@ -181,7 +181,7 @@ async def test_default_query_is_legal_nonland_in_colours(app: FastAPI) -> None:
     conn = _FakeConn(DECK_ROWS)
     await _post(app, conn, {"decklist": DECK})
     slim = conn.sql["slim"]
-    assert "legalities" in slim and "color_identity <@" in slim and "NOT LIKE" in slim
+    assert "legalities" in slim and "color_identity <@" in slim and "NOT coalesce(lower(cards.type_search) LIKE" in slim
     assert "FROM favorites" in slim  # favorites join the pool, still under the filter
 
 
@@ -191,7 +191,7 @@ async def test_given_query_replaces_the_default(app: FastAPI) -> None:
     r = await _post(app, conn, {"decklist": DECK, "q": "t:land"})
     assert r.status_code == 200
     slim = conn.sql["slim"]
-    assert "NOT LIKE" not in slim and "color_identity <@" not in slim
+    assert "NOT coalesce(lower(cards.type_search) LIKE" not in slim and "color_identity <@" not in slim
 
 
 @pytest.mark.asyncio
