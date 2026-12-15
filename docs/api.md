@@ -145,6 +145,8 @@ curl -fsS 'http://localhost:8000/cards/identity-tag-counts?identity=rg' | jq '.t
 
 Scryfall-parity name autocomplete. Prefix hits (case-insensitive `LOWER(name) LIKE :prefix`) rank first, then `pg_trgm` word-similarity for typo tolerance. Returns up to 20 names in a Scryfall `catalog` envelope.
 
+`in=inventory` or `in=wishlist` keeps suggestions to names in that list (quantity > 0), like the `in:` search operator. The Collection and Wishlist filters use it.
+
 ```bash
 curl -fsS 'http://localhost:8000/cards/autocomplete?q=light'
 # {"object":"catalog","total_values":20,"data":["Lightning Bolt","Lightning Helix",...]}

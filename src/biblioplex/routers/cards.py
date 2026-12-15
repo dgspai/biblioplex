@@ -18,7 +18,7 @@ parse them as UUIDs and reject the request with 422 before dispatch.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Protocol, assert_never
+from typing import Any, Literal, Protocol, assert_never
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -732,6 +732,11 @@ async def autocomplete_cards(
         description="Query fragment; ≤100 chars.",
         examples=["light", "sol r"],
     ),
+    in_: Literal["inventory", "wishlist"] | None = Query(
+        default=None,
+        alias="in",
+        description="Only names in this list (quantity > 0), like the `in:` operator.",
+    ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Prefix-first, trigram-fallback name autocomplete."""
@@ -748,8 +753,13 @@ async def autocomplete_cards(
         result = await conn.execute(
             text(
                 "SELECT name FROM cards "
-                "WHERE LOWER(name) LIKE LOWER(:prefix) "
-                "   OR name_sort_key %> :q "
+                "WHERE (LOWER(name) LIKE LOWER(:prefix) "
+                "   OR name_sort_key %> :q) "
+                "AND (CAST(:scope AS text) IS NULL "
+                "  OR (:scope = 'inventory' AND EXISTS (SELECT 1 FROM inventory l "
+                "      WHERE l.oracle_id = cards.oracle_id AND l.quantity > 0)) "
+                "  OR (:scope = 'wishlist' AND EXISTS (SELECT 1 FROM wishlist l "
+                "      WHERE l.oracle_id = cards.oracle_id AND l.quantity > 0))) "
                 "ORDER BY (LOWER(name) LIKE LOWER(:prefix)) DESC, "
                 "         word_similarity(name_sort_key, :q) DESC, "
                 "         name_sort_key ASC "
@@ -758,6 +768,7 @@ async def autocomplete_cards(
             {
                 "prefix": _escape_ilike_value(q_stripped) + "%",
                 "q": q_stripped,
+                "scope": in_,
                 "limit": AUTOCOMPLETE_LIMIT,
             },
         )

@@ -13,11 +13,14 @@ function _looksLikeDsl(q) {
   return /[:<>=()"]/.test(q);
 }
 
-const { hide: hideAutocomplete } = attachSuggest(
-  qInput, acDropdownEl,
-  async (q) => _looksLikeDsl(q) ? null : (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}`)).data,
-  () => form.dispatchEvent(new SubmitEvent("submit", { cancelable: true })),
-);
+// Name suggestions for a search box; `scope` ("inventory" / "wishlist") keeps them to that list.
+function attachNameSuggest(input, list, scope) {
+  const only = scope ? `&in=${scope}` : "";
+  return attachSuggest(input, list,
+    async (q) => _looksLikeDsl(q) ? null : (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}${only}`)).data,
+    () => input.form.requestSubmit());
+}
+const { hide: hideAutocomplete } = attachNameSuggest(qInput, acDropdownEl);
 // D13.8 — typing hands the panel from history to autocomplete.
 qInput.addEventListener("input", () => { if (qInput.value.trim()) hideHistory(); });
 

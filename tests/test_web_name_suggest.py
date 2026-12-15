@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from tests.web_assets import app_js
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +25,7 @@ def test_shared_helper_exists_once() -> None:
 
 
 def test_main_search_uses_the_helper() -> None:
-    assert re.search(r"attachSuggest\(\s*qInput, acDropdownEl", JS)
+    assert "attachNameSuggest(qInput, acDropdownEl)" in JS
     assert "function _fetchAutocomplete" not in JS
 
 
@@ -44,3 +46,9 @@ def test_stale_responses_are_dropped() -> None:
     start = JS.index("function attachSuggest(")
     body = JS[start : JS.index("\n}\n", start)]
     assert "seq" in body
+
+
+@pytest.mark.parametrize(("input_id", "scope"), [("invQ", "inventory"), ("wlQ", "wishlist")])
+def test_list_filters_suggest_names_from_their_own_list(input_id: str, scope: str) -> None:
+    assert f'<ul id="{input_id}Ac" class="ac-dropdown" role="listbox" hidden></ul>' in INDEX
+    assert f'attachNameSuggest({input_id}El, $("#{input_id}Ac"), "{scope}")' in JS
