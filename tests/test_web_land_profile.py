@@ -131,7 +131,7 @@ def test_scoreboard_land_tile_uses_the_land_target() -> None:
 
 def test_land_step_ignores_commander_themes() -> None:
     search = _fn(BUILD, "_runBuildSearch")
-    assert 'slotPred !== "t:land"' in search[search.index("_buildOtagSel.size") - 60 :][:200]
+    assert 'slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel' in search
     assert "_LAND_STEP" in _fn(BUILD, "_renderThemeChips")
 
 

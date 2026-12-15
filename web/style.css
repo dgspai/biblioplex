@@ -1292,6 +1292,9 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .filter-ctl input[type="number"] { width: 6em; }
 .filter-ctl .chip { min-height: 28px; }
 .filter-ctl .chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Excluded chip (second tap): the "−" says it without colour. */
+.chip.not, .filter-ctl .chip.not { background: transparent; border-color: var(--danger); color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.chip.not::before { content: "−"; margin-right: 0.2em; }
 .filter-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .filter-preview { flex: 1 1 100%; min-height: 1.4em; font-family: ui-monospace, monospace; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .filter-foot .btn--primary { margin-left: auto; }
