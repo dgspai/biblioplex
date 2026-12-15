@@ -708,7 +708,7 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 .inv-sync-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .inv-sync-row input[type="text"] { flex: 1 1 320px; min-width: 200px; }
 .inv-search:not(.cards-filters) { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
-.inv-search input[type="search"] { flex: 1 1 240px; }
+.inv-search input[type="search"], .inv-search .ac-host { flex: 1 1 240px; }
 .inv-ok { color: var(--accent); margin: 6px 0; }
 .inv-paste summary { cursor: pointer; }
 .inv-paste textarea { width: 100%; margin-top: 4px; font-family: monospace; font-size: var(--fs-xs); }

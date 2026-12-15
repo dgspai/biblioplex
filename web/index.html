@@ -149,7 +149,10 @@
   <section id="inventoryPane" aria-label="Collection inventory" hidden>
     <form id="inventorySearchForm" class="cards-filters inv-search" role="search">
       <label for="invQ" class="visually-hidden">Filter owned cards</label>
-      <input id="invQ" type="search" placeholder="Filter" autocomplete="off">
+      <div class="ac-host">
+        <input id="invQ" type="search" placeholder="Filter" autocomplete="off">
+        <ul id="invQAc" class="ac-dropdown" role="listbox" hidden></ul>
+      </div>
       <button type="button" class="icon-btn" data-filter-for="invQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
       <label for="invSort" class="visually-hidden">Sort</label>
       <select id="invSort">
@@ -186,7 +189,10 @@
   <section id="wishlistPane" aria-label="Wishlist" hidden>
     <form id="wishlistSearchForm" class="cards-filters inv-search" role="search">
       <label for="wlQ" class="visually-hidden">Filter wanted cards</label>
-      <input id="wlQ" type="search" placeholder="Filter" autocomplete="off">
+      <div class="ac-host">
+        <input id="wlQ" type="search" placeholder="Filter" autocomplete="off">
+        <ul id="wlQAc" class="ac-dropdown" role="listbox" hidden></ul>
+      </div>
       <button type="button" class="icon-btn" data-filter-for="wlQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
       <label for="wlSort" class="visually-hidden">Sort</label>
       <select id="wlSort">

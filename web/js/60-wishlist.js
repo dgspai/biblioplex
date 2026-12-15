@@ -119,6 +119,7 @@ if (wlSyncFormEl) {
 }
 
 if (wlSearchFormEl) {
+  attachNameSuggest(wlQEl, $("#wlQAc"), "wishlist");
   wlSearchFormEl.addEventListener("submit", (e) => {
     e.preventDefault();
     _wlQ = wlQEl.value.trim();

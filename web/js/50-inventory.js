@@ -284,6 +284,7 @@ if (invSyncFormEl) {
 }
 
 if (invSearchFormEl) {
+  attachNameSuggest(invQEl, $("#invQAc"), "inventory");
   invSearchFormEl.addEventListener("submit", (e) => {
     e.preventDefault();
     _invQ = invQEl.value.trim();
