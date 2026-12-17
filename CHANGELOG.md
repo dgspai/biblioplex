@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.37.0 (2026-12-17)
+
+### Features
+
+- **web**: List/Stack toggle on the Cut step's deck section
+  ([#65](https://github.com/dgspai/biblioplex/pull/65),
+  [`393cae4`](https://github.com/dgspai/biblioplex/commit/393cae4cd6f6d65b3e59382ea30e0905e55e920b))
+
+
 ## v0.36.0 (2026-12-17)
 
 ### Features
