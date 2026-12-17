@@ -1397,7 +1397,7 @@ async function _renderBuildCutStep(body) {
     _deckEntries(Object.keys(_build.deck)),
   ]);
   body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
-    <h3>Deck</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
+    <h3 class="build-decklist-head">Deck${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
 
 // Two render phases so the heavy goldfish/combos fetch runs once (on entry)
