@@ -78,3 +78,8 @@ def test_stack_controls_sit_below_the_title_bar() -> None:
     assert "top: var(--title-h)" in ctl
     stack = CSS[CSS.index(".build-stack {") :].split("}", 1)[0]
     assert "--peek: calc(var(--title-h) +" in stack
+
+
+def test_cut_step_deck_section_offers_the_toggle() -> None:
+    cut = _fn("_renderBuildCutStep")
+    assert 'Deck${_viewToggle("dlView")}' in cut
