@@ -1161,14 +1161,14 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-stacks { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin: 0.4rem 0; }
 /* --title-h: a real card's name + mana-cost bar (~15% of its width). */
 .build-stack { --card-w: 146px; --title-h: calc(var(--card-w) * 0.15); --peek: calc(var(--title-h) + 22px); width: var(--card-w); }
-.build-decklist .build-stack { --card-w: 200px; }
+.build-decklist .build-stack, .cut-stacks .build-stack { --card-w: 200px; }
 .build-stack-card { position: relative; display: block; width: var(--card-w); aspect-ratio: 488 / 680; border-radius: 4.75% / 3.5%; overflow: hidden; background: var(--bg-elev); box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); transition: transform 0.15s ease; outline-offset: 2px; }
 .build-stack-card + .build-stack-card { margin-top: calc(var(--peek) - var(--card-w) * 680 / 488); }
 .build-stack-card:hover ~ .build-stack-card,
 .build-stack-card:focus-within ~ .build-stack-card { transform: translateY(calc(var(--card-w) * 680 / 488 - var(--peek))); }
 @media (max-width: 680px) {
   .build-stacks { flex-direction: column; align-items: center; }
-  .build-stack, .build-decklist .build-stack { --card-w: min(300px, calc(100vw - 32px)); }
+  .build-stack, .build-decklist .build-stack, .cut-stacks .build-stack { --card-w: min(300px, calc(100vw - 32px)); }
 }
 .build-stack:hover, .build-stack:focus-within { position: relative; z-index: 2; }
 .build-stack-card img { display: block; width: 100%; height: 100%; }

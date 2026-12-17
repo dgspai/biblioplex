@@ -40,7 +40,10 @@ CUTS = {
 }
 
 
-def _render(tmp_path: Path, cuts: object, slot: str | None = None) -> str:
+META = {"card 0": {"id": "id-0", "imgs": ["https://img/0.jpg"]}}
+
+
+def _render(tmp_path: Path, cuts: object, slot: str | None = None, view: str = "list") -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
@@ -50,8 +53,13 @@ def _render(tmp_path: Path, cuts: object, slot: str | None = None) -> str:
         + _const(CORE, "PRED_LABELS")
         + _const(CORE, "_ROLE_CODE")
         + _fn(CORE, "roleTags")
+        + f"const _buildPrefs = {{dlView: {json.dumps(view)}}};\n"
+        + f"const _cardMetaCache = {json.dumps(META)};\n"
+        + _fn(BUILD, "_viewToggle")
+        + _fn(BUILD, "_stackCard")
         + _const(BUILD, "_CUT_FLAG_LABEL")
         + _fn(BUILD, "_cutRow")
+        + _fn(BUILD, "_cutRows")
         + _fn(BUILD, "_cutPanelHtml")
         + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, {json.dumps(slot)}));\n"
     )
@@ -97,3 +105,20 @@ def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
 def test_cut_step_sits_right_before_review() -> None:
     titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:]]
     assert titles[-2:] == ["Cut", "Review"]
+
+
+def test_list_rows_carry_the_card_id_for_the_hover_preview(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert 'class="cut-row" data-id="id-0"' in html
+
+
+def test_cut_list_offers_the_deck_view_toggle(tmp_path: Path) -> None:
+    assert 'data-build-view="dlView"' in _render(tmp_path, CUTS)
+
+
+def test_stack_view_shows_cut_suggestions_as_card_images(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS, view="stack")
+    assert '<div class="build-stacks cut-stacks">' in html
+    assert 'src="https://img/0.jpg"' in html
+    assert 'data-build-cut="Card 0" data-n="1"' in html  # the cut control survives
+    assert "combo piece" in html  # and so do the reasons

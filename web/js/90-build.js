@@ -1331,26 +1331,33 @@ function _healthMap(cuts) {
 let _buildHealth = {};
 
 function _cutRow(name, n, chips) {
-  return `<div class="cut-row"><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
-    <button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button></div>`;
+  const meta = _cardMetaCache[name.toLowerCase()] || {};
+  const btn = `<button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button>`;
+  if (_buildPrefs.dlView === "stack") return _stackCard({ id: meta.id, name, imgs: meta.imgs, tags: chips, ctl: btn });
+  return `<div class="cut-row" data-id="${escapeHtml(meta.id || "")}" data-preview=""><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
+    ${btn}</div>`;
+}
+// Cut rows follow the deck's List/Stack view; a stack is one pile in rank order.
+function _cutRows(rows) {
+  return _buildPrefs.dlView === "stack" && rows.length
+    ? `<div class="build-stacks cut-stacks"><div class="build-stack">${rows.join("")}</div></div>`
+    : rows.join("");
 }
 
 // Free cuts, then ranked suggestions: the top `over + 10`, or every card of
 // the over-target slot picked in the chip row.
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
-  let html = `<h3>${cuts.over} to cut</h3>`;
-  if (cuts.flags.length) {
-    html += cuts.flags.map((f) =>
-      _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)).join("");
-  }
+  let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_viewToggle("dlView")}</h3>`;
+  html += _cutRows(cuts.flags.map((f) =>
+    _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
   const picked = cuts.surplus.find((s) => s.slot === slot);
   html += `<div class="cut-slots">` + cuts.surplus.map((s) =>
     `<button type="button" class="chip" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
   const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
-  return html + list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
-    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))).join("");
+  return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
+    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))));
 }
 
 let _buildCutSlot = null;
