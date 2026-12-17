@@ -24,7 +24,7 @@ const BUILD_STEP_SLOTS = { 3: ["card_advantage"], 4: ["ramp"], 5: ["targeted_dis
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
-  + ",prices.usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal";
+  + ",prices.usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
 
 // A land counts as ramp only if it makes extra mana or puts more lands on
 // the battlefield — plain fixing/utility lands (Command Tower, Reliquary
@@ -459,7 +459,7 @@ async function _refreshTagCounts() {
 async function _ensureCardMeta(names) {
   const wantImg = _buildPrefs.dlView === "stack";
   const need = [...new Set(names.map((n) => n.toLowerCase()))]
-    .filter((n) => !_cardMetaCache[n] || (wantImg && !("img" in _cardMetaCache[n])));
+    .filter((n) => !_cardMetaCache[n] || (wantImg && !("imgs" in _cardMetaCache[n])));
   for (let i = 0; i < need.length; i += 75) {
     const chunk = need.slice(i, i + 75);
     try {
@@ -467,7 +467,7 @@ async function _ensureCardMeta(names) {
       for (const c of (res.data || [])) {
         _cardMetaCache[(c.name || "").toLowerCase()] = {
           type_line: c.type_line, cmc: c.cmc, mana_cost: c.mana_cost, id: c.id,
-          oracle_id: c.oracle_id, img: _cardImg(c),
+          oracle_id: c.oracle_id, imgs: _cardImgs(c),
           color_identity: c.color_identity, legalities: c.legalities,
         };
       }
@@ -606,7 +606,7 @@ function _dlRow(e, mark) {
   const dcls = drag ? " build-dl-draggable" : "";
   const tags = e.isLand ? landTags(e.landProfile) : _roleEdit(e.meta.id, e.labels);
   if (_buildPrefs.dlView === "stack") {
-    return _stackCard({ id: e.meta.id, name: e.name, img: e.meta.img, qty: e.qty, tags: health + tags, ctl: rm, cls: cls + dcls, attrs: drag });
+    return _stackCard({ id: e.meta.id, name: e.name, imgs: e.meta.imgs, qty: e.qty, tags: health + tags, ctl: rm, cls: cls + dcls, attrs: drag });
   }
   return `<div class="build-dl-row${cls}${dcls}" data-id="${escapeHtml(e.meta.id || "")}" data-name="${escapeHtml(e.name.toLowerCase())}" data-preview=""${drag}>
     <span class="build-dl-qty">${e.qty}</span>
@@ -698,7 +698,8 @@ function _renderBuildScoreboard() {
     ${_renderDeckCurve(a.curve, _CURVE_TARGET_MAP)}`;
 }
 
-const _cardImg = (c) => ((c.image_uris || (c.card_faces && c.card_faces[0] && c.card_faces[0].image_uris) || {}).normal || "");
+// Projections return `image_uris: {normal: null}` for DFCs, so faces come first.
+const _cardImgs = (c) => window.bibliohelpers.cardFaceImages(c).map((f) => f.url);
 
 // List/Stack switch for a panel; `key` is its pref (dlView / recView).
 function _viewToggle(key) {
@@ -708,13 +709,15 @@ function _viewToggle(key) {
 
 // One card image in a stack. Focusable so a tap (no hover on touch) or Tab
 // lifts it out of the pile; it is its own preview, so no hover popup.
-function _stackCard({ id, name, img, qty, ctl, tags = "", cls = "", attrs = "" }) {
+function _stackCard({ id, name, imgs = [], qty, ctl, tags = "", cls = "", attrs = "" }) {
+  const [img, back] = imgs;
   const face = img
-    ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(name)}" loading="lazy">`
+    ? `<img src="${escapeHtml(img)}"${back ? ` data-back="${escapeHtml(back)}"` : ""} alt="${escapeHtml(name)}" loading="lazy">`
     : `<span class="build-stack-name">${escapeHtml(name)}</span>`;
+  const flip = back ? `<button type="button" data-build-flip aria-label="Flip ${escapeHtml(name)}">⟲</button>` : "";
   const n = qty > 1 ? `<span class="build-stack-qty">×${qty}</span>` : "";
   return `<div class="build-stack-card${cls}" tabindex="0" data-no-hover data-id="${escapeHtml(id || "")}" data-name="${escapeHtml(name.toLowerCase())}"${attrs}>
-    ${face}<span class="build-stack-ctl">${tags}${n}${ctl}</span></div>`;
+    ${face}<span class="build-stack-ctl">${tags}${n}${flip}${ctl}</span></div>`;
 }
 
 function _addBtn(name, inDeck, compact) {
@@ -760,7 +763,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, img: _cardImg(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, imgs: _cardImgs(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -1478,8 +1481,9 @@ async function _renderSampleHand() {
   if (!el) return;
   const meta = (n) => _cardMetaCache[n.toLowerCase()] || {};
   const lands = hand.filter((n) => _isLandType(meta(n).type_line)).length;
-  const card = (n) => (meta(n).img
-    ? `<img src="${escapeHtml(meta(n).img)}" alt="${escapeHtml(n)}" loading="lazy">`
+  const front = (n) => (meta(n).imgs || [])[0];
+  const card = (n) => (front(n)
+    ? `<img src="${escapeHtml(front(n))}" alt="${escapeHtml(n)}" loading="lazy">`
     : `<span class="build-hand-name">${escapeHtml(n)}</span>`);
   el.innerHTML = `<h3>Sample hand · ${plural(lands, "land")}</h3>
     <div class="build-hand">${hand.map(card).join("")}</div>
@@ -1754,6 +1758,12 @@ buildPaneEl.addEventListener("click", async (e) => {
     if (!_buildLandSel.delete(f)) _buildLandSel.add(f);
     facet.setAttribute("aria-pressed", String(_buildLandSel.has(f)));
     await _runBuildSearch();
+    return;
+  }
+  const flip = e.target.closest("[data-build-flip]");
+  if (flip) {
+    const img = flip.closest(".build-stack-card").querySelector("img");
+    [img.src, img.dataset.back] = [img.dataset.back, img.getAttribute("src")];
     return;
   }
   const view = e.target.closest("[data-build-view]");
