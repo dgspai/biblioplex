@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.36.0 (2026-12-17)
+
+### Features
+
+- **web**: Preview cut suggestions and show them as a card stack
+  ([#64](https://github.com/dgspai/biblioplex/pull/64),
+  [`8f631e2`](https://github.com/dgspai/biblioplex/commit/8f631e2e68e8be3744b4b8158c141f39ca5a65c7))
+
+
 ## v0.35.2 (2026-12-17)
 
 ### Bug Fixes
