@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.35.2 (2026-12-17)
+
+### Bug Fixes
+
+- **web**: Show and flip double-faced cards in the Build stack view
+  ([#63](https://github.com/dgspai/biblioplex/pull/63),
+  [`6888e8a`](https://github.com/dgspai/biblioplex/commit/6888e8a800efaa97ea314548b5b427f502310cb9))
+
+
 ## v0.35.1 (2026-12-15)
 
 ### Bug Fixes
