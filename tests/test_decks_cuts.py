@@ -36,11 +36,14 @@ class _FakeConn:
         owned: dict[str, int],
         combos: list[list[str]],
         focus: dict[str, int] | None = None,
+        similar: list[tuple[str, str, float, bool]] | None = None,
     ) -> None:
         self._rows = rows
         self._owned = owned
         self._combos = combos
         self._focus = focus or {}
+        self._similar = similar or []
+        self.similar_params: list[Any] = []
         self.tag_params: list[Any] = []
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
@@ -55,6 +58,11 @@ class _FakeConn:
             )
         if "FROM combos co" in sql:
             return _FakeResult([SimpleNamespace(card_names=c) for c in self._combos])
+        if "<=>" in sql:
+            self.similar_params.append(params)
+            return _FakeResult(
+                [SimpleNamespace(a=a, b=b, dist=d, same=t) for a, b, d, t in self._similar]
+            )
         if "oracle_tags" in sql:
             self.tag_params.append(params)
             if "focus" in (params or {}):
@@ -218,3 +226,24 @@ async def test_cuts_synergy_counts_both_partner_commanders(app: FastAPI) -> None
     cmd_params = [p for p in conn.tag_params if "cmds" in (p or {})]
     assert cmd_params and sorted(cmd_params[0]["cmds"]) == [str(UUID(int=1001)), str(UUID(int=1002))]
     assert cmd_params[0]["max_tag_cards"] > 0  # trivia tags don't count as synergy
+
+
+@pytest.mark.asyncio
+async def test_cuts_name_the_nearest_kept_alternative(app: FastAPI) -> None:
+    rows = [
+        _row(1, "Karn, Legacy Reforged", type_line="Legendary Artifact Creature"),
+        _row(4, "Walking Ballista", labels=["plan"]),
+        _row(5, "Bare Bones", labels=["plan"]),
+        _row(6, "Command Tower", type_line="Land", produced=["C"]),
+    ]
+    similar = [("bare bones", "walking ballista", 0.1, False)]
+    conn = _FakeConn(rows, owned={str(UUID(int=1004)): 1}, combos=[], similar=similar)
+    deck = (
+        "Commander\n1 Karn, Legacy Reforged\n\n"
+        "Deck\n1 Walking Ballista\n1 Bare Bones\n1 Command Tower\n"
+    )
+    r = await _post(app, conn, deck)
+    assert r.status_code == 200
+    bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
+    assert bare["vs"] == [{"name": "Walking Ballista", "why": "owned"}]
+    assert sorted(conn.similar_params[0]["ids"]) == [str(UUID(int=4)), str(UUID(int=5))]  # nonland

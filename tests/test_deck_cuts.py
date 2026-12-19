@@ -189,3 +189,65 @@ def test_role_at_or_under_target_resists_the_cut() -> None:
     assert _reason(out, "Wipe", "needed") is not None  # at target: a cut leaves it short
     assert _reason(out, "Rock", "needed") is None
 
+
+def _pair(a: str, b: str) -> tuple[str, str]:
+    x, y = sorted((a.lower(), b.lower()))
+    return (x, y)
+
+
+RAMP = {"ramp": 20}
+
+
+def test_vs_names_the_two_nearest_stronger_keeps_in_the_same_role() -> None:
+    cards = [
+        _card("Cycle", ["ramp"], edhrec_rank=20000),
+        _card("Harrow", ["ramp"], edhrec_rank=100),
+        _card("Lore", ["ramp"], edhrec_rank=100),
+        _card("Far", ["ramp"], edhrec_rank=100),
+        _card("Counter", ["targeted_disrupt"], edhrec_rank=100),
+    ]
+    similar = {
+        _pair("Cycle", "Harrow"): (0.2, False),
+        _pair("Cycle", "Lore"): (0.1, False),
+        _pair("Cycle", "Far"): (0.5, False),
+        _pair("Cycle", "Counter"): (0.05, False),  # nearest, but another role
+    }
+    out = _run(cards, counts=RAMP, similar=similar)
+    cycle = next(r for r in out["ranked"] if r["name"] == "Cycle")
+    assert [v["name"] for v in cycle["vs"]] == ["Lore", "Harrow"]
+    harrow = next(r for r in out["ranked"] if r["name"] == "Harrow")
+    assert all(v["name"] != "Cycle" for v in harrow["vs"])  # only stronger keeps
+
+
+def test_vs_says_why_the_alternative_stays() -> None:
+    cards = [
+        _card("Roiling", ["ramp"], edhrec_rank=20000),
+        _card("Cycle", ["ramp"], edhrec_rank=20000, cmc=1),
+        _card("Harrow", ["ramp"], edhrec_rank=100),
+        _card("Pilgrim", ["ramp"], edhrec_rank=5000),
+    ]
+    similar = {
+        _pair("Roiling", "Cycle"): (0.09, True),
+        _pair("Roiling", "Harrow"): (0.2, False),
+        _pair("Roiling", "Pilgrim"): (0.3, False),
+    }
+    out = _run(cards, counts=RAMP, similar=similar, curve_deltas={**CURVE_OK, "2": 1})
+    why = {v["name"]: v["why"] for v in next(r for r in out["ranked"] if r["name"] == "Roiling")["vs"]}
+    assert why["Cycle"] == "same text"
+    assert why["Harrow"] == "staple"  # a keep reason the cut card lacks
+    pilgrim_out = _run(cards, counts=RAMP, similar={_pair("Roiling", "Pilgrim"): (0.3, False)})
+    roiling = next(r for r in pilgrim_out["ranked"] if r["name"] == "Roiling")
+    assert roiling["vs"] == [{"name": "Pilgrim", "why": "more played"}]  # a cut reason it lacks
+
+
+def test_vs_is_empty_without_similarity() -> None:
+    out = _run([_card("A", ["ramp"], edhrec_rank=20000), _card("B", ["ramp"], edhrec_rank=100)])
+    assert all(r["vs"] == [] for r in out["ranked"])
+
+
+def test_vs_pairs_a_reprint_even_when_both_score_the_same() -> None:
+    cards = [_card("Cycle", ["ramp"]), _card("Roiling", ["ramp"])]
+    out = _run(cards, counts=RAMP, similar={_pair("Cycle", "Roiling"): (0.09, True)})
+    first, second = out["ranked"]
+    assert first["vs"] == [{"name": second["name"], "why": "same text"}]
+    assert second["vs"] == []
