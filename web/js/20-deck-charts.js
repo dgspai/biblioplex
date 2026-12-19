@@ -19,7 +19,7 @@ const _SLOT_HELP = {
   targeted_disrupt: "Targeted, one-for-one interaction — spot removal, counterspells, phase-outs. Target 12.",
   mass_disrupt: "Mass resets — board wipes, artifact/enchantment sweepers, graveyard hate. Target 6.",
   plan: "The deck's core: synergy pieces, payoffs and win conditions. Target 30.",
-  land: "Your mana base — the 38-land mandate for early-game consistency.",
+  land: "Your mana base — the land count this curve wants.",
 };
 
 // `interactive` (step-8 review): render each slot as a button carrying
@@ -33,10 +33,9 @@ function _renderDeckSlots(body, interactive) {
   const started = Object.values(counts).some((n) => n > 0);
   const cells = _DECK_LABEL_ORDER.map((lab) => {
     const count = counts[lab] ?? 0;
-    // Land is excluded from the model's targets/deltas server-side, but the
-    // guide's 38-land mandate is a real target — show it like the others.
-    const target = targets[lab] ?? (lab === "land" ? 38 : undefined);
-    const delta = deltas[lab] ?? (lab === "land" ? count - 38 : undefined);
+    // Land has no model target; analyze sends the curve's land_target instead.
+    const target = targets[lab] ?? (lab === "land" ? body.land_target : undefined);
+    const delta = deltas[lab] ?? (lab === "land" && target != null ? count - target : undefined);
     const cls = lab === "land" ? "" : `pred-${lab}`;
     const targetTxt = target != null ? `/ ${target}` : "";
     const deltaTxt = delta == null
