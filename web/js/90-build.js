@@ -106,7 +106,7 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", dlSort: "cmc", recView: "list" };
 function _loadBuildPrefs() {
   try { return { ..._BUILD_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) }; }
   catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
@@ -469,6 +469,7 @@ async function _ensureCardMeta(names) {
           type_line: c.type_line, cmc: c.cmc, mana_cost: c.mana_cost, id: c.id,
           oracle_id: c.oracle_id, imgs: _cardImgs(c),
           color_identity: c.color_identity, legalities: c.legalities,
+          usd: c.prices && c.prices.usd,
         };
       }
     } catch (_e) { /* leave uncached */ }
@@ -617,6 +618,19 @@ function _dlRow(e, mark) {
     <span class="build-dl-cost">${cost}</span>${rm}${health}</div>`;
 }
 
+const _byName = (a, b) => a.name.localeCompare(b.name);
+const _usd = (e) => Number(e.meta.usd ?? -1);
+const _DL_SORT = {
+  cmc: { label: "Mana value", cmp: (a, b) => (a.meta.cmc ?? 0) - (b.meta.cmc ?? 0) || _byName(a, b) },
+  name: { label: "Name", cmp: _byName },
+  usd: { label: "Price", cmp: (a, b) => _usd(b) - _usd(a) || _byName(a, b) },
+};
+function _dlSortSelect() {
+  const opts = Object.entries(_DL_SORT).map(([v, o]) =>
+    `<option value="${v}"${_buildPrefs.dlSort === v ? " selected" : ""}>${o.label}</option>`).join("");
+  return `<select class="build-dl-sort" data-build-dl-sort aria-label="Sort deck">${opts}</select>`;
+}
+
 // Type-grouped (Creatures / Lands / …) block for a set of entries. `markFn`
 // returns the per-row emphasis, or null for none.
 function _dlTypeGroups(entries, markFn) {
@@ -628,7 +642,7 @@ function _dlTypeGroups(entries, markFn) {
   for (const label of _DECK_TYPE_ORDER) {
     const list = groups[label];
     if (!list.length) continue;
-    list.sort((a, b) => (a.meta.cmc ?? 0) - (b.meta.cmc ?? 0) || a.name.localeCompare(b.name));
+    list.sort((_DL_SORT[_buildPrefs.dlSort] || _DL_SORT.cmc).cmp);
     const n = list.reduce((s, e) => s + (e.qty || 1), 0);
     html += `<div class="build-dl-group${stack ? " build-stack" : ""}"><div class="build-dl-title">${label} · ${n}</div>`
       + list.map((e) => _dlRow(e, markFn ? markFn(e) : null)).join("") + `</div>`;
@@ -661,7 +675,7 @@ async function _renderDeckPanel() {
   if (!el) return;
   await symbolsReady;  // so mana costs render as glyphs, not {2}{R} text
   const names = [...Object.keys(_build.deck), ..._buildCmdNames()];
-  const head = (n) => `<div class="build-decklist-head">Deck · ${n}${_viewToggle("dlView")}</div>`;
+  const head = (n) => `<div class="build-decklist-head">Deck · ${n}${_dlSortSelect()}${_viewToggle("dlView")}</div>`;
   if (!names.length) { el.innerHTML = head(0); return; }
   const { entries, byName } = await _deckEntries(names);
   const focus = _panelFocusSlots();
@@ -1400,7 +1414,7 @@ async function _renderBuildCutStep(body) {
     _deckEntries(Object.keys(_build.deck)),
   ]);
   body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
-    <h3 class="build-decklist-head">Deck${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
+    <h3 class="build-decklist-head">Deck${_dlSortSelect()}${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
 
 // Two render phases so the heavy goldfish/combos fetch runs once (on entry)
@@ -1715,7 +1729,14 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !_rolePop.hidden) _closeRolePop();
 });
 
-buildPaneEl.addEventListener("change", (e) => {
+buildPaneEl.addEventListener("change", async (e) => {
+  if (e.target.matches("[data-build-dl-sort]")) {
+    _buildPrefs.dlSort = e.target.value;
+    _saveBuildPrefs();
+    await _renderDeckPanel();
+    if ($("#buildCutList")) await _renderBuildStep();
+    return;
+  }
   const id = e.target.id;
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
