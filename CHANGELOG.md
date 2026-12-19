@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.44.1 (2026-12-19)
+
+### Bug Fixes
+
+- **api**: /health embeddings_count reports the real total
+  ([#74](https://github.com/dgspai/biblioplex/pull/74),
+  [`fa0f2c1`](https://github.com/dgspai/biblioplex/commit/fa0f2c1bdef6fbfc036f7697a1d992e15b78fc77))
+
+
 ## v0.44.0 (2026-12-19)
 
 ### Features
