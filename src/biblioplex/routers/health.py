@@ -75,6 +75,24 @@ async def _table_estimate(
     return int(row)
 
 
+async def _embeddings_count(conn: Any, cards_count: int | None) -> int | None:
+    """Cards estimate minus rows still awaiting an embedding.
+
+    The pending count is an index-only scan on the partial index
+    ``cards_embedding_pending_idx`` (``WHERE embedding IS NULL``): it
+    reads only the pending rows, never the table.
+    """
+    if cards_count is None:
+        return None
+    try:
+        pending = await conn.execute(text("SELECT count(*) FROM cards WHERE embedding IS NULL"))
+        return max(0, cards_count - int(pending.scalar_one()))
+    except Exception as exc:
+        _log.warning("embeddings count failed; returning null: %s", exc)
+        await conn.rollback()
+        return None
+
+
 class _Engine(Protocol):
     """Subset of :class:`AsyncEngine` we actually use here.
 
@@ -221,19 +239,11 @@ async def health(
             # estimate path as tags/combos — the prior `count(*) FROM cards`
             # (with `count(*) FILTER (WHERE embedding IS NOT NULL)`) was
             # a full sequential scan on a growing table on every readiness
-            # probe. embeddings_count is dropped from the reltuples path
-            # (agents rarely poll it; the FILTER would force a full scan).
+            # probe.
             cards_count = await _table_estimate(
                 conn, "cards", probe_when_unanalysed=True
             )
-            # D16.8: recover a live embeddings count from the last
-            # completed `embed` stage's reported rows. Cheap — no DB
-            # touch; the stage telemetry is already populated by the
-            # refresh runner. `None` when no refresh has completed
-            # yet or when a subset run skipped the embed stage.
-            embeddings_count: int | None = next(
-                (s.rows for s in snapshot.stages if s.name == "embed"), None
-            )
+            embeddings_count = await _embeddings_count(conn, cards_count)
             oracle_tags_count = await _table_estimate(conn, "oracle_tags")
             combos_count = await _table_estimate(conn, "combos")
     except Exception:
