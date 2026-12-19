@@ -493,15 +493,8 @@ const _LAND_GAP_FACETS = {
   fetch: ["fetch"], dual: ["dual"], tri: ["tri"], rainbow: ["five"],
   utility: ["mono", "utility"], colorless: ["colorless"],
 };
-// Land count from the nonland curve's average MV; a 5+ MV commander wants more.
 function _buildLandTarget() {
-  const curve = (_buildAnalysis && _buildAnalysis.curve) || {};
-  let n = 0, sum = 0;
-  for (const [mv, q] of Object.entries(curve)) { n += q; sum += q * parseInt(mv, 10); }
-  const avg = n ? sum / n : 3;
-  const t = avg < 2.5 ? 34 : avg <= 3.5 ? 37 : 39;
-  const cmc = (_buildCmdCard && _buildCmdCard.cmc) || 0;
-  return cmc >= 5 ? Math.max(t, 40) : t;
+  return (_buildAnalysis && _buildAnalysis.land_target) || 37;
 }
 // Lands so far, with spell // land MDFCs as part of a land.
 function _buildLandsHave() {

@@ -935,7 +935,7 @@ async function _renderDeckStats(deck) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / 38${bracket}</p>`
+    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket}</p>`
       + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
       + _renderLandSummary(a.lands)
       + _renderComboPanel(combos && combos.combos, null);

@@ -188,3 +188,32 @@ def test_coverage_tip_caps_the_list() -> None:
     msg = _ownership_message([_missing(f"Card {i}") for i in range(13)])
     assert msg.endswith("Card 9, +3 more.")
     assert "Card 10" not in msg
+
+
+def test_land_target_follows_curve_and_commander_mv() -> None:
+    from biblioplex.decklist.evaluate import land_target
+
+    low = {"1": 20, "2": 30, "3": 10}  # avg < 2.5
+    mid = {"2": 20, "3": 20, "4": 10}  # 2.5..3.5
+    high = {"4": 20, "5": 20, "7+": 10}  # > 3.5
+    assert land_target(low) == 34
+    assert land_target(mid) == 37
+    assert land_target(high) == 39
+    assert land_target(low, commander_cmc=5) == 40
+    assert land_target({}) == 37
+
+
+def test_land_tip_uses_payload_land_target_and_mdfc() -> None:
+    counts = {"ramp": 12, "card_advantage": 12, "targeted_disrupt": 12,
+              "mass_disrupt": 6, "plan": 30, "land": 34}
+    curve = {"0": 0, "1": 9, "2": 18, "3": 15, "4": 10, "5": 5, "6": 3, "7+": 2}
+    a = _analysis(counts=counts, curve=curve)
+    a["land_target"] = 34
+    assert "low_lands" not in _codes(evaluate_deck(a))
+    a["land_target"] = 35
+    a["lands"] = {"mdfc": 1.48}  # two untapped MDFCs ≈ 1.5 lands
+    assert "low_lands" not in _codes(evaluate_deck(a))
+    a["land_target"] = 38
+    tip = next(t for t in evaluate_deck(a)["tips"] if t["code"] == "low_lands")
+    assert "38" in tip["message"]
+    assert "mandate" not in tip["message"]

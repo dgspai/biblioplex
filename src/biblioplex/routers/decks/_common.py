@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from biblioplex.classify.rules import LABELS, TARGETS
+from biblioplex.decklist.evaluate import land_target
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import DeckSections, parse_sections, subtract_entries
@@ -532,12 +533,15 @@ async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
     connection without redundant SQL setup. Callers validate the
     decklist envelope (length, non-empty) upstream.
     """
-    entries = _maindeck_entries(decklist)
+    sections = parse_sections(decklist)
+    entries = sections.main
     names = [e.name for e in entries]
     resolved_rows, unresolved_from_fetch = await resolve_and_fetch_deck_rows(
         conn, names
     )
     t = _tally(entries, resolved_rows, unresolved_from_fetch)
+    rows = {r.input_name.lower(): r.row for r in resolved_rows}
+    cmd = rows.get(sections.commander[0].name.lower()) if sections.commander else None
     inventory_summary, missing_cards = await _compute_deck_inventory_coverage(
         conn, entries, resolved_rows
     )
@@ -549,6 +553,7 @@ async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
         "curve": t.curve,
         "curve_targets": dict(_CURVE_TARGETS),
         "curve_deltas": _curve_deltas(t.curve),
+        "land_target": land_target(t.curve, float(getattr(cmd, "cmc", 0) or 0)),
         "pips": t.pips,
         "lands": _land_summary(t.cards_out),
         "cards": t.cards_out,
