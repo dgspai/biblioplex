@@ -34,9 +34,20 @@ _W_STAPLE = -3
 _W_NICHE = 1
 _W_FOCUS = -3
 _W_NEEDED = -2
+_W_OFF_THEME = 2
+# Rank cutoffs, relative to each deck: distances differ deck to deck.
+_NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
+_FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
+_THEME_SHIELDS = {"focus", "synergy", "staple", "combo"}
 _VS_PER_CARD = 2
-# Why an alternative stays, when its edge is a cut reason the candidate has and it lacks.
-_VS_CUT_EDGE = {"niche": "more played", "not_owned": "owned", "curve": "fits curve"}
+# A cut reason the candidate has and the alternative lacks, worded for the alternative.
+# Others (surplus, no role) describe only the candidate, so they give no edge.
+_VS_CUT_EDGE = {
+    "niche": "more played",
+    "not_owned": "owned",
+    "curve": "fits curve",
+    "off_theme": "fits theme",
+}
 # EDHREC rank (1 = most played). Unranked counts as niche.
 _STAPLE_RANK = 150
 _NICHE_RANK = 10000
@@ -92,6 +103,8 @@ def _reasons(
     missing: set[str],
     commander_tags: dict[str, int],
     focus_tags: dict[str, int],
+    near: set[str],
+    far: set[str],
 ) -> list[dict[str, Any]]:
     key = card["name"].lower()
     labels = card["labels"]
@@ -127,7 +140,7 @@ def _reasons(
         out.append(
             {"code": "synergy", "text": "fits commander", "weight": -min(shared, _W_SYNERGY_CAP)}
         )
-    if key in focus_tags:
+    if key in focus_tags or key in near:
         out.append({"code": "focus", "text": "on theme", "weight": _W_FOCUS})
     rank = card.get("edhrec_rank")
     if rank is not None and rank <= _STAPLE_RANK:
@@ -136,7 +149,19 @@ def _reasons(
         out.append({"code": "niche", "text": "niche", "weight": _W_NICHE})
     if key in missing:
         out.append({"code": "not_owned", "text": "not owned", "weight": _W_NOT_OWNED})
+    if key in far and not _THEME_SHIELDS & {r["code"] for r in out}:
+        out.append({"code": "off_theme", "text": "off theme", "weight": _W_OFF_THEME})
     return out
+
+
+def _theme_sets(cards: list[dict[str, Any]], dist: dict[str, float]) -> tuple[set[str], set[str]]:
+    """(near, far): nearest nonland cards to the commanders' text, farthest plan cards."""
+    labels = {c["name"].lower(): c["labels"] for c in cards if not c["is_land"]}
+    known = sorted((d, k) for k, d in dist.items() if k in labels)
+    near = {k for _, k in known[: len(known) // _NEAR_THEME_SHARE]}
+    plan = [k for _, k in reversed(known) if "plan" in labels[k]]
+    far = set(plan[: len(plan) // _FAR_THEME_SHARE]) - near
+    return near, far
 
 
 def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str:
@@ -152,8 +177,8 @@ def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str
     if edges:
         return str(edges[0]["text"])
     for r in sorted(cut["reasons"], key=lambda r: -r["weight"]):
-        if r["weight"] > 0 and r["code"] not in keep_codes:
-            return _VS_CUT_EDGE.get(r["code"], str(r["text"]))
+        if r["code"] in _VS_CUT_EDGE and r["code"] not in keep_codes:
+            return _VS_CUT_EDGE[r["code"]]
     return ""
 
 
@@ -192,12 +217,14 @@ def suggest_cuts(
     total: int,
     focus_tags: dict[str, int] | None = None,
     similar: dict[tuple[str, str], tuple[float, bool]] | None = None,
+    theme_dist: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
-    by a sorted pair of lowered names, giving (embedding distance, same text).
+    by a sorted pair of lowered names, giving (embedding distance, same text);
+    ``theme_dist`` by lowered name, giving distance to the nearest commander.
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
     needed_slots = set(targets) - set(over_slots)
@@ -210,6 +237,7 @@ def suggest_cuts(
         }
         for s, t in targets.items()
     ]
+    near, far = _theme_sets(cards, theme_dist or {})
     ranked = []
     for c in cards:
         if c["is_land"]:
@@ -223,6 +251,8 @@ def suggest_cuts(
             missing,
             commander_tags,
             focus_tags or {},
+            near,
+            far,
         )
         ranked.append(
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}

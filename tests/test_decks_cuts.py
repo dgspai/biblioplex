@@ -37,6 +37,7 @@ class _FakeConn:
         combos: list[list[str]],
         focus: dict[str, int] | None = None,
         similar: list[tuple[str, str, float, bool]] | None = None,
+        theme: dict[str, float] | None = None,
     ) -> None:
         self._rows = rows
         self._owned = owned
@@ -44,6 +45,8 @@ class _FakeConn:
         self._focus = focus or {}
         self._similar = similar or []
         self.similar_params: list[Any] = []
+        self._theme = theme or {}
+        self.theme_params: list[Any] = []
         self.tag_params: list[Any] = []
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
@@ -58,6 +61,9 @@ class _FakeConn:
             )
         if "FROM combos co" in sql:
             return _FakeResult([SimpleNamespace(card_names=c) for c in self._combos])
+        if "<=>" in sql and "min(" in sql:
+            self.theme_params.append(params)
+            return _FakeResult([SimpleNamespace(n=n, dist=d) for n, d in self._theme.items()])
         if "<=>" in sql:
             self.similar_params.append(params)
             return _FakeResult(
@@ -247,3 +253,24 @@ async def test_cuts_name_the_nearest_kept_alternative(app: FastAPI) -> None:
     bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
     assert bare["vs"] == [{"name": "Walking Ballista", "why": "owned"}]
     assert sorted(conn.similar_params[0]["ids"]) == [str(UUID(int=4)), str(UUID(int=5))]  # nonland
+
+
+@pytest.mark.asyncio
+async def test_cuts_flag_plan_cards_far_from_the_commanders_text(app: FastAPI) -> None:
+    rows = [
+        _row(1, "Karn, Legacy Reforged", type_line="Legendary Artifact Creature"),
+        _row(4, "Walking Ballista", labels=["plan"]),
+        _row(5, "Bare Bones", labels=["plan"]),
+        _row(6, "Junk Diver", labels=["plan"]),
+    ]
+    theme = {"walking ballista": 0.4, "junk diver": 0.5, "bare bones": 0.9}
+    conn = _FakeConn(rows, owned={}, combos=[], theme=theme)
+    deck = (
+        "Commander\n1 Karn, Legacy Reforged\n\n"
+        "Deck\n1 Walking Ballista\n1 Bare Bones\n1 Junk Diver\n"
+    )
+    r = await _post(app, conn, deck)
+    assert r.status_code == 200
+    bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
+    assert "off_theme" in {x["code"] for x in bare["reasons"]}
+    assert conn.theme_params[0]["cmds"] == [str(UUID(int=1))]

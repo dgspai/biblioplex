@@ -251,3 +251,69 @@ def test_vs_pairs_a_reprint_even_when_both_score_the_same() -> None:
     first, second = out["ranked"]
     assert first["vs"] == [{"name": second["name"], "why": "same text"}]
     assert second["vs"] == []
+
+
+def _codes(result: dict[str, Any], name: str) -> list[str]:
+    row = next(r for r in result["ranked"] if r["name"] == name)
+    return [x["code"] for x in row["reasons"]]
+
+
+def _theme_deck() -> tuple[list[dict[str, Any]], dict[str, float]]:
+    # Ten cards: the nearest tenth (1) is on theme; the farthest third of the
+    # six plan cards (2) is off theme.
+    cards = [_card("Near", ["ramp"])]
+    cards += [_card(f"Plan {i}", ["plan"]) for i in range(6)]
+    cards += [_card("Rock", ["ramp"]), _card("Rift", ["targeted_disrupt"]), _card("Tutor", ["plan"])]
+    dist = {"near": 0.3, "rock": 0.9, "rift": 0.95, "tutor": 0.1 + 0.85}
+    dist |= {f"plan {i}": 0.5 + i * 0.05 for i in range(6)}
+    return cards, dist
+
+
+def test_cards_close_to_the_commanders_text_are_on_theme() -> None:
+    cards, dist = _theme_deck()
+    out = _run(cards, theme_dist=dist)
+    assert _codes(out, "Near").count("focus") == 1
+    both = _run(cards, theme_dist=dist, focus_tags={"near": 1})
+    assert _codes(both, "Near").count("focus") == 1  # one "on theme" chip, not two
+
+
+def test_far_plan_cards_are_off_theme_but_role_cards_and_staples_are_not() -> None:
+    cards, dist = _theme_deck()
+    out = _run(cards, theme_dist=dist)
+    off = {r["name"] for r in out["ranked"] if "off_theme" in _codes(out, r["name"])}
+    assert off == {"Tutor", "Plan 5"}  # the farthest third of the seven plan cards
+    reason = next(x for x in out["ranked"] if x["name"] == "Tutor")["reasons"]
+    assert {"code": "off_theme", "text": "off theme", "weight": 2} in reason
+    staple = [c if c["name"] != "Tutor" else {**c, "edhrec_rank": 5} for c in cards]
+    out = _run(staple, theme_dist=dist)
+    assert "off_theme" not in _codes(out, "Tutor")
+    assert {r["name"] for r in out["ranked"] if "off_theme" in _codes(out, r["name"])} == {
+        "Plan 5"
+    }
+
+
+def test_no_theme_reasons_without_distances() -> None:
+    cards, _ = _theme_deck()
+    out = _run(cards)
+    assert not any(
+        c in ("focus", "off_theme") for r in out["ranked"] for c in _codes(out, r["name"])
+    )
+
+
+def test_vs_reads_fits_theme_when_the_cut_is_off_theme() -> None:
+    cards, dist = _theme_deck()
+    similar = {_pair("Tutor", "Plan 0"): (0.2, False)}
+    out = _run(cards, theme_dist=dist, similar=similar)
+    tutor = next(r for r in out["ranked"] if r["name"] == "Tutor")
+    assert tutor["vs"] == [{"name": "Plan 0", "why": "fits theme"}]
+
+
+def test_vs_never_names_the_cuts_own_surplus_as_the_keeps_edge() -> None:
+    # Narset (extra ramp, needed plan, 2 roles) ties Strionic (needed plan); the
+    # only difference is Narset's surplus, which says nothing about Strionic.
+    cards = [_card("Narset", ["ramp", "plan"]), _card("Strionic", ["plan"])]
+    counts = {"ramp": 20, "plan": 10}
+    out = _run(cards, counts=counts, similar={_pair("Narset", "Strionic"): (0.2, False)})
+    narset, strionic = out["ranked"]
+    assert narset["name"] == "Narset" and narset["score"] == strionic["score"]
+    assert narset["vs"] == [{"name": "Strionic", "why": ""}]
