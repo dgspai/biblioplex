@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.38.0 (2026-12-19)
+
+### Features
+
+- **web**: +/- stepper on basic lands in the build decklist
+  ([#66](https://github.com/dgspai/biblioplex/pull/66),
+  [`2a6d64a`](https://github.com/dgspai/biblioplex/commit/2a6d64aa597b2bf3d628b1b9f0041d349b883c2e))
+
+
 ## v0.37.0 (2026-12-17)
 
 ### Features
