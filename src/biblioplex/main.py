@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
 import httpx
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +31,7 @@ from biblioplex import __version__
 from biblioplex.config import Settings, get_settings
 from biblioplex.db import make_read_engine, make_refresh_engine
 from biblioplex.embed.model import assert_model_dim, load_model
+from biblioplex.errors import scryfall_error
 from biblioplex.ingest.refresh import ADVISORY_LOCK_KEY, AlreadyRunning, RefreshStatus
 from biblioplex.routers.admin import build_refresh_runner
 from biblioplex.routers.admin import router as admin_router
@@ -352,6 +354,13 @@ async def _validation_error_envelope(
     )
 
 
+async def _unhandled_error_envelope(_request: Request, exc: Exception) -> JSONResponse:
+    """Uncaught errors still answer in the envelope; Starlette logs the traceback."""
+    if isinstance(getattr(exc, "orig", None), psycopg.errors.QueryCanceled):
+        return scryfall_error(503, "timeout", "The request took too long. Try again.")
+    return scryfall_error(500, "internal_error", "Something went wrong on the server.")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct the FastAPI application.
 
@@ -367,6 +376,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=_operation_id_from_route_name,
     )
     app.add_exception_handler(RequestValidationError, _validation_error_envelope)  # type: ignore[arg-type]
+    app.add_exception_handler(Exception, _unhandled_error_envelope)
     app.state.settings = resolved
     # D16.6: strip the deployment-wide search filter once at boot. The /search
     # hot path reads it on every request; per-request `.strip()` is cheap but
