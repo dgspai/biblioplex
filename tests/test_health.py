@@ -48,8 +48,11 @@ class _FakeConn:
         embeddings_count: int = 0,
         estimates: dict[str, Any] | None = None,
         cards_floor: int = 0,
+        pending: int | Exception = 0,
     ) -> None:
         self._cards_floor = cards_floor
+        self._pending = pending
+        self.pending_calls = 0
         self._ping = ping
         self._fail_ping = fail_ping
         self._cards_count = cards_count
@@ -73,6 +76,11 @@ class _FakeConn:
             if isinstance(outcome, Exception):
                 raise outcome
             return _FakeResult(outcome)
+        if "embedding IS NULL" in sql:
+            self.pending_calls += 1
+            if isinstance(self._pending, Exception):
+                raise self._pending
+            return _FakeResult(self._pending)
         if "LIMIT" in sql and "count(*)" in sql:
             return _FakeResult(self._cards_floor)
         if "FROM cards" in sql:
@@ -134,7 +142,7 @@ async def test_health_ok(app: FastAPI) -> None:
     """DB up: 200, body matches §6.6 shape, refresh placeholder all null/false.
 
     D16.4: cards_count now sourced from pg_class.reltuples; embeddings_count
-    is null on the reltuples path (dropped to avoid a full scan).
+    is that estimate minus the rows still waiting for an embedding (#73).
     """
     conn = _FakeConn(
         estimates={"cards": 42, "oracle_tags": 128, "combos": 7},
@@ -151,7 +159,7 @@ async def test_health_ok(app: FastAPI) -> None:
         "version": __version__,
         "cards_count": 42,
         "oracle_tags_count": 128,
-        "embeddings_count": None,
+        "embeddings_count": 42,
         "combos_count": 7,
         "refresh": {
             "running": False,
@@ -254,27 +262,33 @@ async def test_health_cards_count_uses_reltuples_estimate(app: FastAPI) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["cards_count"] == 30000
-    # embeddings_count dropped from the reltuples path — agents rarely
-    # poll it and the FILTER would force a full scan.
-    assert body["embeddings_count"] is None
     assert "cards" in conn.estimate_calls
 
 
-async def test_health_embeddings_count_from_embed_stage(app: FastAPI) -> None:
-    """D16.8: /health `embeddings_count` sourced from the last embed stage's rows.
+async def test_health_embeddings_count_is_cards_minus_pending(app: FastAPI) -> None:
+    """#73: a real total, right after a restart, with no refresh run yet.
 
-    D16.4 dropped the `count(*) FILTER (WHERE embedding IS NOT NULL)`
-    scan and left `embeddings_count` permanently null. The refresh
-    telemetry already records `stages[embed].rows` from the embed body
-    — piggy-back on it so ops still get a live count without paying
-    for a full scan on every readiness probe.
+    The pending rows are counted through the partial index
+    `cards_embedding_pending_idx`, so the probe never scans `cards`.
     """
+    conn = _FakeConn(estimates={"cards": 30000, "oracle_tags": 128, "combos": 7}, pending=5)
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+
+    async for client in _client(app):
+        resp = await client.get("/health")
+
+    assert resp.status_code == 200
+    assert resp.json()["embeddings_count"] == 29995
+
+
+async def test_health_embeddings_count_ignores_the_embed_stage_delta(app: FastAPI) -> None:
+    """#73: the embed stage reports rows it wrote this run, not the total."""
     import biblioplex.ingest.refresh as refresh_mod
 
     status: refresh_mod.RefreshStatus = app.state.refresh_status
     status.mark_started("job-abc")
     with status.stage("embed") as st:
-        st.rows = 12345
+        st.rows = 12
     status.mark_finished()
 
     conn = _FakeConn(estimates={"cards": 30000, "oracle_tags": 128, "combos": 7})
@@ -283,27 +297,39 @@ async def test_health_embeddings_count_from_embed_stage(app: FastAPI) -> None:
     async for client in _client(app):
         resp = await client.get("/health")
 
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["embeddings_count"] == 12345
+    assert resp.json()["embeddings_count"] == 30000
 
 
-async def test_health_embeddings_count_null_before_first_embed_stage(
-    app: FastAPI,
-) -> None:
-    """No completed embed stage yet → `embeddings_count` stays null.
-
-    Fresh boot, or a refresh that ran a subset of stages excluding
-    `embed`, must not surface stale or synthetic embedding counts.
-    """
-    conn = _FakeConn(estimates={"cards": 30000, "oracle_tags": 128, "combos": 7})
+async def test_health_embeddings_count_never_negative(app: FastAPI) -> None:
+    """A stale reltuples estimate below the exact pending count reads 0."""
+    conn = _FakeConn(estimates={"cards": 100}, pending=150)
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
 
     async for client in _client(app):
         resp = await client.get("/health")
 
-    assert resp.status_code == 200
+    assert resp.json()["embeddings_count"] == 0
+
+
+async def test_health_embeddings_count_null_without_cards_or_on_error(app: FastAPI) -> None:
+    """Unknown cards count, or a failed pending probe, reads null; later probes still run."""
+    conn = _FakeConn(estimates={"oracle_tags": 1, "combos": 2})
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async for client in _client(app):
+        resp = await client.get("/health")
     assert resp.json()["embeddings_count"] is None
+
+    conn = _FakeConn(
+        estimates={"cards": 30000, "oracle_tags": 1, "combos": 2}, pending=RuntimeError("boom")
+    )
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async for client in _client(app):
+        resp = await client.get("/health")
+    body = resp.json()
+    assert resp.status_code == 200
+    assert body["embeddings_count"] is None
+    assert body["combos_count"] == 2
+    assert conn.rollbacks == 1
 
 
 async def test_health_estimate_failure_does_not_cascade(app: FastAPI) -> None:
