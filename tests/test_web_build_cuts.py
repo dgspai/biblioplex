@@ -30,7 +30,10 @@ CUTS = {
         {"name": "Junk Diver", "reason": "over_max_copies", "detail": "5 copies, max 1", "cut": 4},
         {"name": "Command Tower", "reason": "no_usable_mana", "detail": "x", "cut": 1},
     ],
-    "surplus": [{"slot": "ramp", "count": 16, "target": 12, "cards": ["Sol Ring", "Mind Stone"]}],
+    "slots": [
+        {"slot": "ramp", "count": 16, "target": 12, "cards": ["Sol Ring", "Mind Stone"]},
+        {"slot": "plan", "count": 29, "target": 30, "cards": ["Wincon"]},
+    ],
     "ranked": [
         {"name": f"Card {i}", "score": 10 - i,
          "reasons": [{"code": "not_owned", "text": "not owned", "weight": 2},
@@ -82,6 +85,13 @@ def test_surplus_is_a_filter_chip_not_a_card_list(tmp_path: Path) -> None:
     assert "Mind Stone" not in html  # surplus cards only show when filtered
 
 
+def test_every_role_gets_a_chip_under_target_ones_muted(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert 'class="chip" data-build-cut-slot="ramp"' in html
+    assert 'class="chip cut-slot-under" data-build-cut-slot="plan"' in html
+    assert "29 / 30" in html
+
+
 def test_slot_filter_lists_only_that_slots_cards_uncapped(tmp_path: Path) -> None:
     cuts = {**CUTS, "ranked": [*CUTS["ranked"], {"name": "Mind Stone", "score": -1, "reasons": []}]}
     html = _render(tmp_path, cuts, "ramp")
@@ -99,7 +109,7 @@ def test_ranked_shows_visible_reason_chips_and_caps_length(tmp_path: Path) -> No
 
 
 def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
-    assert _render(tmp_path, {"over": 0, "flags": [], "surplus": [], "ranked": []}) == ""
+    assert _render(tmp_path, {"over": 0, "flags": [], "slots": [], "ranked": []}) == ""
 
 
 def test_cut_step_sits_right_before_review() -> None:

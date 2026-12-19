@@ -54,8 +54,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     summary="Cut suggestions for a deck over 100",
     description=(
         "Free cuts (extra copies, colour-identity breaks, illegal cards, "
-        "lands that make no mana the commander allows), slots over their "
-        "target with the cards filling them, and nonland cards ranked "
+        "lands that make no mana the commander allows), every role slot "
+        "with its count, target and cards, and nonland cards ranked "
         "most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commander, ownership)."
     ),

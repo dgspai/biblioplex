@@ -82,16 +82,21 @@ def test_land_check_skipped_without_commander() -> None:
     assert _run([tower], commander_ci=None)["flags"] == []
 
 
-def test_surplus_lists_slots_over_target_with_their_cards() -> None:
+def test_slots_list_every_target_role_with_their_cards() -> None:
     cards = [
         _card("Sol Ring", ["ramp"]),
         _card("Mind Stone", ["ramp"]),
         _card("Top", ["card_advantage"]),
+        _card("Wincon", ["plan"]),
     ]
-    out = _run(cards, counts={"ramp": 14, "card_advantage": 5})
-    assert out["surplus"] == [
-        {"slot": "ramp", "count": 14, "target": 12, "cards": ["Sol Ring", "Mind Stone"]}
-    ]
+    out = _run(cards, counts={"ramp": 14, "card_advantage": 5, "plan": 29})
+    by_slot = {s["slot"]: s for s in out["slots"]}
+    assert list(by_slot) == list(TARGETS)
+    assert by_slot["ramp"] == {
+        "slot": "ramp", "count": 14, "target": 12, "cards": ["Sol Ring", "Mind Stone"]
+    }
+    assert by_slot["plan"] == {"slot": "plan", "count": 29, "target": 30, "cards": ["Wincon"]}
+    assert by_slot["mass_disrupt"]["count"] == 0
 
 
 def test_lands_are_not_ranked() -> None:
