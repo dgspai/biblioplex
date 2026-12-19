@@ -43,10 +43,20 @@ CUTS = {
 }
 
 
-META = {"card 0": {"id": "id-0", "imgs": ["https://img/0.jpg"]}}
+META = {
+    "card 0": {"id": "id-0", "imgs": ["https://img/0.jpg"], "cmc": 5, "usd": "0.10"},
+    "card 1": {"cmc": 1, "usd": "9.00"},
+}
 
 
-def _render(tmp_path: Path, cuts: object, slot: str | None = None, view: str = "list") -> str:
+def _sort_src() -> str:
+    start = BUILD.index("const _byName ")
+    return BUILD[start : BUILD.index("\n}\n", BUILD.index("function _dlSortSelect(")) + 3]
+
+
+def _render(
+    tmp_path: Path, cuts: object, slot: str | None = None, view: str = "list", sort: str = "score"
+) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
@@ -56,7 +66,8 @@ def _render(tmp_path: Path, cuts: object, slot: str | None = None, view: str = "
         + _const(CORE, "PRED_LABELS")
         + _const(CORE, "_ROLE_CODE")
         + _fn(CORE, "roleTags")
-        + f"const _buildPrefs = {{dlView: {json.dumps(view)}}};\n"
+        + f"const _buildPrefs = {{dlView: {json.dumps(view)}, cutSort: {json.dumps(sort)}}};\n"
+        + _sort_src()
         + f"const _cardMetaCache = {json.dumps(META)};\n"
         + _fn(BUILD, "_viewToggle")
         + _fn(BUILD, "_stackCard")
@@ -132,3 +143,17 @@ def test_stack_view_shows_cut_suggestions_as_card_images(tmp_path: Path) -> None
     assert 'src="https://img/0.jpg"' in html
     assert 'data-build-cut="Card 0" data-n="1"' in html  # the cut control survives
     assert "combo piece" in html  # and so do the reasons
+
+
+def test_cut_list_defaults_to_cut_score_order(tmp_path: Path) -> None:
+    html = _render(tmp_path, CUTS)
+    assert html.index("Card 0") < html.index("Card 1")
+    assert 'data-build-cut-sort' in html and '<option value="score" selected>' in html
+
+
+def test_cut_list_sort_reorders_the_suggestions(tmp_path: Path) -> None:
+    by_mv = _render(tmp_path, CUTS, sort="cmc")
+    assert by_mv.index('data-build-cut="Card 1"') < by_mv.index('data-build-cut="Card 0"')
+    assert "Card 13" not in by_mv  # still the top over + 10, just reordered
+    by_price = _render(tmp_path, CUTS, sort="usd")
+    assert by_price.index('data-build-cut="Card 1"') < by_price.index('data-build-cut="Card 0"')
