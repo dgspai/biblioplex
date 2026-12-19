@@ -57,8 +57,9 @@ def named_card_sql(name: str, cols: str) -> str:
         f"SELECT {cols} FROM cards c WHERE {full} "  # noqa: S608
         f"OR (LOWER(c.name) ~>=~ (LOWER({name}) || ' // ') "
         f"AND LOWER(c.name) ~<~ (LOWER({name}) || ' /0')) "
-        f"OR c.oracle_id IN (SELECT p.oracle_id FROM printings p "
-        f"WHERE LOWER(p.flavor_name) = LOWER({name})) "
+        # ANY(ARRAY(...)) not IN: a hashed subplan forces a seq scan on cards.
+        f"OR c.oracle_id = ANY(ARRAY(SELECT p.oracle_id FROM printings p "
+        f"WHERE LOWER(p.flavor_name) = LOWER({name}))) "
         f"ORDER BY {full} DESC, LOWER(c.name) USING ~<~ LIMIT 1"
     )
 
