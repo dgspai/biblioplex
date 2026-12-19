@@ -610,8 +610,8 @@ function _dlRow(e, mark) {
   }
   return `<div class="build-dl-row${cls}${dcls}" data-id="${escapeHtml(e.meta.id || "")}" data-name="${escapeHtml(e.name.toLowerCase())}" data-preview=""${drag}>
     <span class="build-dl-qty">${e.qty}</span>
-    <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>${tags}
-    <span class="build-dl-cost">${cost}</span>${rm}${health}</div>`;
+    <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>
+    <span class="build-dl-end">${tags}<span class="build-dl-cost">${cost}</span>${rm}</span>${health}</div>`;
 }
 
 const _byName = (a, b) => a.name.localeCompare(b.name);
