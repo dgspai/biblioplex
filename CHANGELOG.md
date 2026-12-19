@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.43.0 (2026-12-19)
+
+### Features
+
+- **decks**: Cut suggestions name their closest kept alternatives
+  ([#71](https://github.com/dgspai/biblioplex/pull/71),
+  [`c04aa39`](https://github.com/dgspai/biblioplex/commit/c04aa39229ec2c5bf881218c1f1230bace84a3d0))
+
+
 ## v0.42.0 (2026-12-19)
 
 ### Features
