@@ -40,7 +40,8 @@ _NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
 _FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
 _THEME_SHIELDS = {"focus", "synergy", "staple", "combo"}
 _VS_PER_CARD = 2
-# Why an alternative stays, when its edge is a cut reason the candidate has and it lacks.
+# A cut reason the candidate has and the alternative lacks, worded for the alternative.
+# Others (surplus, no role) describe only the candidate, so they give no edge.
 _VS_CUT_EDGE = {
     "niche": "more played",
     "not_owned": "owned",
@@ -176,8 +177,8 @@ def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str
     if edges:
         return str(edges[0]["text"])
     for r in sorted(cut["reasons"], key=lambda r: -r["weight"]):
-        if r["weight"] > 0 and r["code"] not in keep_codes:
-            return _VS_CUT_EDGE.get(r["code"], str(r["text"]))
+        if r["code"] in _VS_CUT_EDGE and r["code"] not in keep_codes:
+            return _VS_CUT_EDGE[r["code"]]
     return ""
 
 

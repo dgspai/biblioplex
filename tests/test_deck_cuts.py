@@ -306,3 +306,14 @@ def test_vs_reads_fits_theme_when_the_cut_is_off_theme() -> None:
     out = _run(cards, theme_dist=dist, similar=similar)
     tutor = next(r for r in out["ranked"] if r["name"] == "Tutor")
     assert tutor["vs"] == [{"name": "Plan 0", "why": "fits theme"}]
+
+
+def test_vs_never_names_the_cuts_own_surplus_as_the_keeps_edge() -> None:
+    # Narset (extra ramp, needed plan, 2 roles) ties Strionic (needed plan); the
+    # only difference is Narset's surplus, which says nothing about Strionic.
+    cards = [_card("Narset", ["ramp", "plan"]), _card("Strionic", ["plan"])]
+    counts = {"ramp": 20, "plan": 10}
+    out = _run(cards, counts=counts, similar={_pair("Narset", "Strionic"): (0.2, False)})
+    narset, strionic = out["ranked"]
+    assert narset["name"] == "Narset" and narset["score"] == strionic["score"]
+    assert narset["vs"] == [{"name": "Strionic", "why": ""}]
