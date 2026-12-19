@@ -1137,6 +1137,8 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-dl-cost { white-space: nowrap; flex: 0 0 auto; }
 .build-dl-rm { flex: 0 0 auto; border: none; background: none; color: var(--fg-muted); cursor: pointer; padding: 0 2px; opacity: 0; line-height: 1; }
 .build-dl-row:hover .build-dl-rm { opacity: 1; }
+.build-dl-rm.build-dl-step { opacity: 1; min-width: 24px; font-size: 1rem; }
+.build-dl-step[data-build-basic-plus]:hover { color: var(--accent); }
 .build-dl-rm:hover { color: var(--error-fg); }
 .build-combos { list-style: none; margin: 0.2rem 0 0.6rem; padding: 0; font-size: 0.9em; }
 .build-combos li { display: flex; align-items: center; gap: var(--sp-2); border-bottom: 1px solid var(--border); }
