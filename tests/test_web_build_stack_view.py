@@ -82,4 +82,4 @@ def test_stack_controls_sit_below_the_title_bar() -> None:
 
 def test_cut_step_deck_section_offers_the_toggle() -> None:
     cut = _fn("_renderBuildCutStep")
-    assert 'Deck${_viewToggle("dlView")}' in cut
+    assert '${_viewToggle("dlView")}</h3>' in cut
