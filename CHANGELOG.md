@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.42.0 (2026-12-19)
+
+### Features
+
+- **decks**: Cut step ranks by popularity and focus, plus live-run fixes
+  ([#70](https://github.com/dgspai/biblioplex/pull/70),
+  [`8c77d5a`](https://github.com/dgspai/biblioplex/commit/8c77d5a5fae6a1765e306c6d3af9d4e84c03ac99))
+
+
 ## v0.41.0 (2026-12-19)
 
 ### Features
