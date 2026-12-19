@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.40.0 (2026-12-19)
+
+### Features
+
+- **web**: Sort dropdown on the build Deck list
+  ([#68](https://github.com/dgspai/biblioplex/pull/68),
+  [`674aa97`](https://github.com/dgspai/biblioplex/commit/674aa9722a8bbfb8f01e345742b15c62866401dc))
+
+
 ## v0.39.0 (2026-12-19)
 
 ### Features
