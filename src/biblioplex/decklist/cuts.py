@@ -33,6 +33,7 @@ _W_SYNERGY_CAP = 3
 _W_STAPLE = -3
 _W_NICHE = 1
 _W_FOCUS = -3
+_W_NEEDED = -2
 # EDHREC rank (1 = most played). Unranked counts as niche.
 _STAPLE_RANK = 150
 _NICHE_RANK = 10000
@@ -82,6 +83,7 @@ def _free_cuts(
 def _reasons(
     card: dict[str, Any],
     over_slots: dict[str, int],
+    needed_slots: set[str],
     curve_deltas: dict[str, int],
     combo_names: set[str],
     missing: set[str],
@@ -98,6 +100,14 @@ def _reasons(
                     "code": "surplus",
                     "text": f"extra {_SLOT_NAMES.get(lab, lab)}",
                     "weight": _W_SURPLUS,
+                }
+            )
+        elif lab in needed_slots:
+            out.append(
+                {
+                    "code": "needed",
+                    "text": f"needed {_SLOT_NAMES.get(lab, lab)}",
+                    "weight": _W_NEEDED,
                 }
             )
     bucket = _curve_key(card.get("cmc"))
@@ -146,6 +156,7 @@ def suggest_cuts(
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name.
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
+    needed_slots = set(targets) - set(over_slots)
     slots = [
         {
             "slot": s,
@@ -160,7 +171,14 @@ def suggest_cuts(
         if c["is_land"]:
             continue
         reasons = _reasons(
-            c, over_slots, curve_deltas, combo_names, missing, commander_tags, focus_tags or {}
+            c,
+            over_slots,
+            needed_slots,
+            curve_deltas,
+            combo_names,
+            missing,
+            commander_tags,
+            focus_tags or {},
         )
         ranked.append(
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}

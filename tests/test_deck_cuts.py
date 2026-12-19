@@ -171,3 +171,21 @@ def test_focus_theme_protects() -> None:
     assert _score(out, "On Theme") < _score(out, "Off Theme")
     on = next(r for r in out["ranked"] if r["name"] == "On Theme")
     assert any(r["code"] == "focus" and r["text"] == "on theme" for r in on["reasons"])
+
+
+def _reason(result: dict[str, Any], name: str, code: str) -> dict[str, Any] | None:
+    row = next(r for r in result["ranked"] if r["name"] == name)
+    return next((x for x in row["reasons"] if x["code"] == code), None)
+
+
+def test_role_at_or_under_target_resists_the_cut() -> None:
+    counts = {"plan": 29, "ramp": 23, "mass_disrupt": 6}
+    out = _run(
+        [_card("Payoff", ["plan"]), _card("Rock", ["ramp"]), _card("Wipe", ["mass_disrupt"])],
+        counts=counts,
+    )
+    needed = _reason(out, "Payoff", "needed")
+    assert needed is not None and needed["text"] == "needed plan" and needed["weight"] < 0
+    assert _reason(out, "Wipe", "needed") is not None  # at target: a cut leaves it short
+    assert _reason(out, "Rock", "needed") is None
+
