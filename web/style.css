@@ -787,7 +787,7 @@ ul.cards .meta .foil { color: var(--accent); }
   :is(.cards-split, .decks-split) > * { grid-area: 2 / 1; min-height: 0; overflow-y: auto; border: 0; }
   .splitter { display: none; }
   /* visibility, not display, so the list keeps its scroll position. */
-  :not(.detail-open) > :is(.detail-pane, .decks-detail-col),
+  :is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),
   .detail-open > :is(.split-pane:not(.detail-pane), .decks-list-col) { visibility: hidden; }
   .detail-open > .split-back {
     display: block; grid-area: 1 / 1; text-align: left; color: var(--accent);

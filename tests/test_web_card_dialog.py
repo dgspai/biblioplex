@@ -38,3 +38,10 @@ def test_random_card_targets_the_cards_pane_explicitly() -> None:
     # renderDetail() without a target reuses the LAST pane, which may be the dialog.
     assert "renderDetail(card);" not in COMBOS
 
+
+
+def test_phone_split_rule_does_not_hide_the_dialogs_detail() -> None:
+    css = (ROOT / "web" / "style.css").read_text()
+    # A bare `:not(.detail-open) > .detail-pane` also matched #cardDialogBody.
+    hide = [ln.strip() for ln in css.splitlines() if ":not(.detail-open) > :is(.detail-pane" in ln]
+    assert hide == [":is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),"]
