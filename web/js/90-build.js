@@ -1362,11 +1362,19 @@ function _healthMap(cuts) {
 }
 let _buildHealth = {};
 
-function _cutRow(name, n, chips) {
+// The kept cards this one competes with: "vs Harrow · staple, Nature's Lore · staple".
+function _cutVs(vs) {
+  if (!vs || !vs.length) return "";
+  return `<span class="cut-vs">vs ${vs.map((v) => {
+    const id = (_cardMetaCache[v.name.toLowerCase()] || {}).id || "";
+    return `<span class="cut-vs-alt"><span class="cut-vs-name" data-id="${escapeHtml(id)}">${escapeHtml(v.name)}</span>${v.why ? ` · ${escapeHtml(v.why)}` : ""}</span>`;
+  }).join(", ")}</span>`;
+}
+function _cutRow(name, n, chips, vs) {
   const meta = _cardMetaCache[name.toLowerCase()] || {};
   const btn = `<button type="button" class="cut-btn" data-build-cut="${escapeHtml(name)}" data-n="${n}" aria-label="Cut ${escapeHtml(name)}">−${n}</button>`;
   if (_buildPrefs.dlView === "stack") return _stackCard({ id: meta.id, name, imgs: meta.imgs, tags: chips, ctl: btn });
-  return `<div class="cut-row" data-id="${escapeHtml(meta.id || "")}" data-preview=""><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}</span>
+  return `<div class="cut-row" data-id="${escapeHtml(meta.id || "")}" data-preview=""><span class="cut-what"><span class="cut-name">${escapeHtml(name)}</span>${chips}${_cutVs(vs)}</span>
     ${btn}</div>`;
 }
 // Cut rows follow the deck's List/Stack view; a stack is one pile in rank order.
@@ -1393,7 +1401,7 @@ function _cutPanelHtml(cuts, slot) {
     list.sort((a, b) => sort.cmp(meta(a), meta(b)));
   }
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
-    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))));
+    `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""), c.vs)));
 }
 
 let _buildCutSlot = null;
@@ -1799,7 +1807,7 @@ buildPaneEl.addEventListener("input", async (e) => {
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
-  const named = e.target.closest(".build-dl-name, .cut-name");
+  const named = e.target.closest(".build-dl-name, .cut-name, .cut-vs-name");
   const namedId = named && named.closest("[data-id]")?.dataset.id;
   if (namedId) { openCardDialog(namedId); return; }
   const roleBtn = e.target.closest("[data-role-edit]");

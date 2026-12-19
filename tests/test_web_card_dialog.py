@@ -30,7 +30,7 @@ def test_open_card_dialog_reuses_select_card() -> None:
 def test_build_names_open_the_dialog() -> None:
     i = BUILD.index('buildPaneEl.addEventListener("click"')
     handler = BUILD[i : i + 4000]
-    assert ".build-dl-name" in handler and ".cut-name" in handler
+    assert ".build-dl-name" in handler and ".cut-name" in handler and ".cut-vs-name" in handler
     assert "openCardDialog(" in handler
 
 
