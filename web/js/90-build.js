@@ -591,8 +591,11 @@ function _typeBucket(typeLine) {
 // itself already says which is which.
 function _dlRow(e, mark) {
   const cost = e.meta.mana_cost ? renderSymbols(e.meta.mana_cost) : "";
+  const nm = escapeHtml(e.name);
   const rm = _buildCmdNames().includes(e.name) ? ""
-    : `<button type="button" class="build-dl-rm" data-build-basic-minus="${escapeHtml(e.name)}" title="Remove one">×</button>`;
+    : _BASIC_NAMES.has(e.name)
+      ? `<button type="button" class="build-dl-rm build-dl-step" data-build-basic-minus="${nm}" aria-label="Remove one ${nm}">−</button><button type="button" class="build-dl-rm build-dl-step" data-build-basic-plus="${nm}" aria-label="Add one ${nm}">+</button>`
+      : `<button type="button" class="build-dl-rm" data-build-basic-minus="${nm}" title="Remove one">×</button>`;
   const h = _buildHealth[e.name.toLowerCase()];
   const health = h ? `<span class="dl-health ${h.kind}">${escapeHtml(h.text)}</span>` : "";
   if (h && h.kind === "bad" && mark === "dim") mark = null;  // a rule break is never faded
@@ -1841,6 +1844,15 @@ buildPaneEl.addEventListener("click", async (e) => {
   }
   const bm = e.target.closest("[data-build-basic-minus]");
   if (bm) { _buildRemoveOne(bm.dataset.buildBasicMinus); await _renderBuildStep(); return; }
+  const bp = e.target.closest("[data-build-basic-plus]");
+  if (bp) {
+    const n = bp.dataset.buildBasicPlus;
+    _build.deck[n] = (_build.deck[n] || 0) + 1;
+    _saveBuild();
+    _scheduleBuildAnalyze();
+    await _renderBuildStep();
+    return;
+  }
   const sw = e.target.closest("[data-build-swap]");
   if (sw) {
     const nm = sw.dataset.buildSwap;
