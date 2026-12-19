@@ -106,7 +106,7 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", dlSort: "cmc", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", dlSort: "cmc", cutSort: "score", recView: "list" };
 function _loadBuildPrefs() {
   try { return { ..._BUILD_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) }; }
   catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
@@ -625,10 +625,13 @@ const _DL_SORT = {
   name: { label: "Name", cmp: _byName },
   usd: { label: "Price", cmp: (a, b) => _usd(b) - _usd(a) || _byName(a, b) },
 };
-function _dlSortSelect() {
-  const opts = Object.entries(_DL_SORT).map(([v, o]) =>
-    `<option value="${v}"${_buildPrefs.dlSort === v ? " selected" : ""}>${o.label}</option>`).join("");
-  return `<select class="build-dl-sort" data-build-dl-sort aria-label="Sort deck">${opts}</select>`;
+// `key` is the pref (dlSort / cutSort); the cut list adds its own rank order first.
+function _dlSortSelect(key = "dlSort") {
+  const sorts = key === "cutSort" ? { score: { label: "Cut score" }, ..._DL_SORT } : _DL_SORT;
+  const opts = Object.entries(sorts).map(([v, o]) =>
+    `<option value="${v}"${_buildPrefs[key] === v ? " selected" : ""}>${o.label}</option>`).join("");
+  const attr = key === "cutSort" ? "data-build-cut-sort" : "data-build-dl-sort";
+  return `<select class="build-dl-sort" ${attr} aria-label="Sort">${opts}</select>`;
 }
 
 // Type-grouped (Creatures / Lands / …) block for a set of entries. `markFn`
@@ -1365,7 +1368,7 @@ function _cutRows(rows) {
 // the role slot picked in the chip row.
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
-  let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_viewToggle("dlView")}</h3>`;
+  let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
   const picked = cuts.slots.find((s) => s.slot === slot);
@@ -1373,6 +1376,11 @@ function _cutPanelHtml(cuts, slot) {
     `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
   const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
+  const sort = _DL_SORT[_buildPrefs.cutSort];
+  if (sort) {
+    const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
+    list.sort((a, b) => sort.cmp(meta(a), meta(b)));
+  }
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
     `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""))));
 }
@@ -1730,8 +1738,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 buildPaneEl.addEventListener("change", async (e) => {
-  if (e.target.matches("[data-build-dl-sort]")) {
-    _buildPrefs.dlSort = e.target.value;
+  if (e.target.matches("[data-build-dl-sort], [data-build-cut-sort]")) {
+    _buildPrefs[e.target.matches("[data-build-cut-sort]") ? "cutSort" : "dlSort"] = e.target.value;
     _saveBuildPrefs();
     await _renderDeckPanel();
     if ($("#buildCutList")) await _renderBuildStep();
