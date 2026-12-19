@@ -935,7 +935,7 @@ async function _renderDeckStats(deck) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / 38${bracket}</p>`
+    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket}</p>`
       + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
       + _renderLandSummary(a.lands)
       + _renderComboPanel(combos && combos.combos, null);
@@ -1445,6 +1445,14 @@ if (deckQEl) {
   deckQEl.addEventListener("input", () => { if (deckQEl.value === "") refreshDecksList(); });
 }
 
+// The server names the deck from the file's stem when Name is blank.
+if (deckFileEl && deckNameEl) {
+  deckFileEl.addEventListener("change", () => {
+    const f = deckFileEl.files && deckFileEl.files[0];
+    deckNameEl.placeholder = f ? f.name.replace(/\.[^.]+$/, "") : "Name";
+  });
+}
+
 if (deckImportFormEl) {
   deckImportFormEl.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1476,7 +1484,7 @@ if (deckImportFormEl) {
       await _showImportDiff(created.id, created);
       if (deckFileEl) deckFileEl.value = "";
       if (deckPasteTextEl) deckPasteTextEl.value = "";
-      if (deckNameEl) deckNameEl.value = "";
+      if (deckNameEl) { deckNameEl.value = ""; deckNameEl.placeholder = "Name"; }
       // Without this the next import silently inherits the previous deck's
       // links, description, branch and message. `reset` (D19.35) restores
       // a <select> to its default option rather than to a blank value
@@ -1526,8 +1534,7 @@ if (deckDetailEl) {
     }
     // Seed the Decklist wizard from this saved deck and jump to it.
     if (e.target.closest("#deckToWizardBtn")) {
-      await _loadSavedDeck(_deckSelectedId);
-      _setTab("build");
+      if (await _loadSavedDeck(_deckSelectedId)) _setTab("build");
       return;
     }
     const shareBtn = e.target.closest("#deckShareBtn");

@@ -92,11 +92,13 @@ def test_land_facets_offer_fetch() -> None:
     assert "const _LAND_FACETS" not in BUILD
 
 
-def test_land_target_follows_curve_and_commander_cost() -> None:
-    body = _fn(BUILD, "_buildLandTarget")
-    assert "2.5" in body and "3.5" in body and "34" in body and "37" in body and "39" in body
-    assert ".cmc" in body and "40" in body
-    assert "/ 38" not in BUILD and "38 - lands" not in BUILD  # no hardcoded land count left
+def test_land_target_comes_from_analyze() -> None:
+    # One formula, server-side (decklist/evaluate.land_target); every view reads it.
+    assert "land_target" in _fn(BUILD, "_buildLandTarget")
+    decks = (WEB / "js" / "80-decks.js").read_text()
+    assert "a.land_target" in decks
+    for src in (BUILD, decks):
+        assert "/ 38" not in src and "38 - lands" not in src
 
 
 def test_land_mix_targets_by_colour_count() -> None:

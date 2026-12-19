@@ -787,7 +787,7 @@ ul.cards .meta .foil { color: var(--accent); }
   :is(.cards-split, .decks-split) > * { grid-area: 2 / 1; min-height: 0; overflow-y: auto; border: 0; }
   .splitter { display: none; }
   /* visibility, not display, so the list keeps its scroll position. */
-  :not(.detail-open) > :is(.detail-pane, .decks-detail-col),
+  :is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),
   .detail-open > :is(.split-pane:not(.detail-pane), .decks-list-col) { visibility: hidden; }
   .detail-open > .split-back {
     display: block; grid-area: 1 / 1; text-align: left; color: var(--accent);
@@ -876,7 +876,8 @@ ul.cards .meta .foil { color: var(--accent); }
 .deck-name { display: block; font-weight: 500; font-size: var(--fs-md); }
 .deck-cmd { display: block; font-size: var(--fs-xs); color: var(--fg-muted); }
 .deck-meta { display: block; font-size: var(--fs-xs); color: var(--fg-muted); }
-.deck-head { display: flex; align-items: center; gap: 4px; }
+.deck-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.deck-head .btn { white-space: nowrap; }
 .deck-head h2 { margin-right: 8px; }
 .deck-head .btn--danger { border-color: transparent; color: var(--fg-muted); }
 .deck-head .btn--danger:hover { background: transparent; color: var(--danger); }
@@ -1077,6 +1078,9 @@ dialog {
   background: var(--bg); color: var(--fg); box-shadow: var(--shadow-lg);
 }
 dialog.deck-plan-card { width: min(920px, calc(100vw - 32px)); }
+dialog.card-dialog { width: min(760px, calc(100vw - 16px)); padding-top: var(--sp-3); }
+dialog.card-dialog .dialog-head { justify-content: flex-end; margin-bottom: 0; }
+.build-dl-name, .cut-name { cursor: pointer; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-3); }
 .dialog-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
@@ -1133,10 +1137,12 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-dl-row { display: flex; align-items: baseline; gap: 0.4rem; padding: 1px 0; cursor: default; }
 .build-dl-row:hover { color: var(--accent); }
 .build-dl-qty { color: var(--fg-muted); min-width: 1.1em; text-align: right; font-variant-numeric: tabular-nums; }
-.build-dl-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.build-dl-name { flex: 1 1 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .build-dl-cost { white-space: nowrap; flex: 0 0 auto; }
+.build-dl-end { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 0.4rem; margin-left: auto; white-space: nowrap; }
 .build-dl-rm { flex: 0 0 auto; border: none; background: none; color: var(--fg-muted); cursor: pointer; padding: 0 2px; opacity: 0; line-height: 1; }
 .build-dl-row:hover .build-dl-rm { opacity: 1; }
+@media (hover: none) { .build-dl-rm { opacity: 1; } }
 .build-dl-rm.build-dl-step { opacity: 1; min-width: 24px; font-size: 1rem; }
 .build-dl-step[data-build-basic-plus]:hover { color: var(--accent); }
 .build-dl-rm:hover { color: var(--error-fg); }
@@ -1151,7 +1157,7 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
   .build-layout { flex-wrap: wrap; }
   .build-decklist { width: 100%; position: static; max-height: none; border-left: none; border-top: 1px solid var(--border); padding: 0.8rem 0 0; }
 }
-.build-decklist-head { display: flex; align-items: center; gap: 0.5rem; }
+.build-decklist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* List/Stack switch. */
 .build-view { display: inline-flex; margin-left: auto; }
 .build-dl-sort { margin-left: auto; font-size: 0.85rem; }

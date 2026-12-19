@@ -17,10 +17,9 @@ from __future__ import annotations
 
 from typing import Any
 
-# The land mandate and the human labels for the four functional slots
-# whose under-target is a hard warning. ``plan`` is the "meat" — light on
-# plan is worth noting but never a warning, so it sits out of this map.
-_LAND_TARGET = 38
+# Human labels for the four functional slots whose under-target is a hard
+# warning. ``plan`` is the "meat" — light on plan is worth noting but never
+# a warning, so it sits out of this map.
 _COMMANDER_DECK_SIZE = 100
 _SLOT_LABELS: dict[str, str] = {
     "ramp": "ramp",
@@ -28,6 +27,14 @@ _SLOT_LABELS: dict[str, str] = {
     "targeted_disrupt": "targeted disruption",
     "mass_disrupt": "mass disruption",
 }
+
+
+def land_target(curve: dict[str, int], commander_cmc: float = 0) -> int:
+    """Avg nonland MV <2.5 → 34 lands, ≤3.5 → 37, else 39; a 5+ MV commander → 40."""
+    n = sum(curve.values())
+    avg = sum(q * int(mv.rstrip("+")) for mv, q in curve.items()) / n if n else 3
+    t = 34 if avg < 2.5 else 37 if avg <= 3.5 else 39
+    return max(t, 40) if commander_cmc >= 5 else t
 
 
 def _curve_peak(curve: dict[str, int]) -> str | None:
@@ -115,28 +122,22 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    # Lands — the 38 mandate (§4). Under is a consistency warning; a
-    # small flood over is an info nudge.
-    if lands < _LAND_TARGET:
+    target = analysis.get("land_target") or land_target(curve)
+    have = lands + (analysis.get("lands") or {}).get("mdfc", 0)
+    if have < target:
         tips.append(
             {
                 "code": "low_lands",
                 "severity": "warn",
-                "message": (
-                    f"Only {lands} lands — the guide mandates "
-                    f"{_LAND_TARGET} for early-game consistency."
-                ),
+                "message": f"Only {lands} lands — this curve wants {target}.",
             }
         )
-    elif lands > _LAND_TARGET + 3:
+    elif have > target + 3:
         tips.append(
             {
                 "code": "high_lands",
                 "severity": "info",
-                "message": (
-                    f"{lands} lands is above the {_LAND_TARGET} baseline — "
-                    "trim toward 38 unless the curve runs high."
-                ),
+                "message": f"{lands} lands — this curve wants {target}.",
             }
         )
 

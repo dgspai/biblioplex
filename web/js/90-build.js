@@ -312,7 +312,7 @@ async function _buildSwapIn(name, produces) {
 // beside the pip chart (what it needs). Basics are known locally; every
 // other card's produced_mana is fetched once via /cards/collection — so
 // rocks/dorks/duals all count, and a rainbow land counts for every colour
-// it makes. Fetches (no produced_mana) contribute nothing, since they only
+// in the deck's identity. Fetches (no produced_mana) contribute nothing, since they only
 // find a basic indirectly.
 async function _buildManaSources() {
   const counts = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
@@ -341,6 +341,9 @@ async function _buildManaSources() {
       for (const c of prod) if (counts[c] !== undefined) counts[c] += q;
     }
   }
+  // Rainbow lands list WUBRG; only the commanders' colours are castable.
+  const ci = _buildCI();
+  if (ci) for (const c of "WUBRG") if (!ci.includes(c)) counts[c] = 0;
   return counts;
 }
 
@@ -417,7 +420,7 @@ function _scheduleBuildAnalyze() {
   _buildAnalyzeTimer = setTimeout(_buildAnalyze, 250);
 }
 async function _buildAnalyze() {
-  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist() }).catch(() => null);
+  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }).catch(() => null);
   try {
     _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
   } catch (_e) { _buildAnalysis = null; }
@@ -493,15 +496,8 @@ const _LAND_GAP_FACETS = {
   fetch: ["fetch"], dual: ["dual"], tri: ["tri"], rainbow: ["five"],
   utility: ["mono", "utility"], colorless: ["colorless"],
 };
-// Land count from the nonland curve's average MV; a 5+ MV commander wants more.
 function _buildLandTarget() {
-  const curve = (_buildAnalysis && _buildAnalysis.curve) || {};
-  let n = 0, sum = 0;
-  for (const [mv, q] of Object.entries(curve)) { n += q; sum += q * parseInt(mv, 10); }
-  const avg = n ? sum / n : 3;
-  const t = avg < 2.5 ? 34 : avg <= 3.5 ? 37 : 39;
-  const cmc = (_buildCmdCard && _buildCmdCard.cmc) || 0;
-  return cmc >= 5 ? Math.max(t, 40) : t;
+  return (_buildAnalysis && _buildAnalysis.land_target) || 37;
 }
 // Lands so far, with spell // land MDFCs as part of a land.
 function _buildLandsHave() {
@@ -614,8 +610,8 @@ function _dlRow(e, mark) {
   }
   return `<div class="build-dl-row${cls}${dcls}" data-id="${escapeHtml(e.meta.id || "")}" data-name="${escapeHtml(e.name.toLowerCase())}" data-preview=""${drag}>
     <span class="build-dl-qty">${e.qty}</span>
-    <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>${tags}
-    <span class="build-dl-cost">${cost}</span>${rm}${health}</div>`;
+    <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>
+    <span class="build-dl-end">${tags}<span class="build-dl-cost">${cost}</span>${rm}</span>${health}</div>`;
 }
 
 const _byName = (a, b) => a.name.localeCompare(b.name);
@@ -906,6 +902,19 @@ async function _runBuildSearch() {
 
 // Parse a plaintext decklist body into a {name: qty} map, skipping the
 // section headings. Shared by the paste box and the saved-deck loader.
+// Names under a "Commander" heading, in order; headings are count-less lines.
+function _listCommanders(text) {
+  const out = [];
+  let inCmd = false;
+  for (const raw of (text || "").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
+    if (!m) { inCmd = /^commanders?$/i.test(line); continue; }
+    if (inCmd) out.push(m[2].trim());
+  }
+  return out;
+}
 function _parseListToDeck(text) {
   const deck = {};
   for (const line of (text || "").split("\n")) {
@@ -937,13 +946,15 @@ async function _fillSavedDecks() {
 // the commander; main becomes the deck; sideboard is dropped. Rows also
 // seed the metadata cache so the decklist sidebar groups immediately.
 async function _loadSavedDeck(id) {
-  if (!id) return;
+  if (!id) return false;
+  const n = _buildCount();
+  if (n && !window.confirm(`Replace this build (${n} cards)?`)) return false;
   const path = `/decks/${encodeURIComponent(id)}`;
   const [res, meta] = await Promise.all([
     api(path + "/cards").catch(() => null),
     api(path).catch(() => ({})),
   ]);
-  if (!res) return;
+  if (!res) return false;
   _build.commander = ""; _build.partner = "";
   _build.deck = {};
   _build.sideboard = {};
@@ -984,6 +995,7 @@ async function _loadSavedDeck(id) {
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
+  return true;
 }
 
 function _renderBuild() {
@@ -1364,8 +1376,7 @@ function _cutRows(rows) {
     : rows.join("");
 }
 
-// Free cuts, then ranked suggestions: the top `over + 10`, or every card of
-// the role slot picked in the chip row.
+// Free cuts, then every nonland card ranked, or only the picked role slot's.
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
@@ -1375,7 +1386,7 @@ function _cutPanelHtml(cuts, slot) {
   html += `<div class="cut-slots">` + cuts.slots.map((s) =>
     `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
-  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
+  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice();
   const sort = _DL_SORT[_buildPrefs.cutSort];
   if (sort) {
     const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
@@ -1418,7 +1429,7 @@ async function _renderBuildTopStep(body) {
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
-    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist() }) : null,
+    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }) : null,
     _deckEntries(Object.keys(_build.deck)),
   ]);
   body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
@@ -1788,6 +1799,9 @@ buildPaneEl.addEventListener("input", async (e) => {
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
+  const named = e.target.closest(".build-dl-name, .cut-name");
+  const namedId = named && named.closest("[data-id]")?.dataset.id;
+  if (namedId) { openCardDialog(namedId); return; }
   const roleBtn = e.target.closest("[data-role-edit]");
   if (roleBtn) { _openRolePop(roleBtn); return; }
   if (e.target.closest("#bsGo")) { await _runBuildSearch(); return; }
@@ -1974,6 +1988,12 @@ buildPaneEl.addEventListener("click", async (e) => {
     const txt = ($("#buildPaste").value || "").trim();
     if (!txt) return;
     _build.deck = _parseListToDeck(txt);
+    const cmds = _listCommanders(txt);
+    if (cmds.length) {
+      _build.commander = cmds[0]; _build.partner = cmds[1] || "";
+      _buildCmdCard = null; _buildPartnerCard = null;
+      _resetFocus();
+    }
     _pullCommanderFromDeck();
     _saveBuild(); _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }

@@ -480,8 +480,11 @@ def test_named_card_sql_matches_printing_flavor_name() -> None:
 
     sql = named_card_sql("m.n", "c.id")
     assert (
-        "c.oracle_id IN (SELECT p.oracle_id FROM printings p "
-        "WHERE LOWER(p.flavor_name) = LOWER(m.n))"
+        "c.oracle_id = ANY(ARRAY(SELECT p.oracle_id FROM printings p "
+        "WHERE LOWER(p.flavor_name) = LOWER(m.n)))"
     ) in sql
+    # `IN (subquery)` plans as a hashed SubPlan: a seq scan on cards per
+    # name, which timed out a 110-card import.
+    assert "oracle_id IN (SELECT" not in sql
     # The real name still wins over a flavor-name hit.
     assert "ORDER BY LOWER(c.name) = LOWER(m.n) DESC" in sql

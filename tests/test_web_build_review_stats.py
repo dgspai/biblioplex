@@ -83,3 +83,20 @@ def test_review_draws_charts_instead_of_sentences() -> None:
     assert 'data-build-hand="new"' in _fn(BUILD, "_renderSampleHand")
     assert 'data-build-hand="draw"' in _fn(BUILD, "_renderSampleHand")
     assert '"/decks/price"' in _fn(BUILD, "_renderFinishCost")
+
+
+def test_mana_sources_ignore_colours_outside_identity(tmp_path: Path) -> None:
+    # Exotic Orchard lists WUBRG in produced_mana; a GUR deck can't use W or B.
+    stubs = """
+const _BASIC_NAMES = new Set(["Island"]);
+const _COLOR_OF_BASIC = { Island: "U" };
+const _build = { deck: { "Island": 2, "Exotic Orchard": 1 } };
+const _buildCmdNames = () => [];
+const _buildCI = () => ["U", "R", "G"];
+const _buildPost = async () => ({ data: [
+  { name: "Exotic Orchard", produced_mana: ["W", "U", "B", "R", "G"] },
+] });
+"""
+    got = _node(tmp_path, stubs + "async " + _fn(BUILD, "_buildManaSources")
+                + "_buildManaSources().then((c) => console.log(JSON.stringify(c)));")
+    assert got == {"W": 0, "U": 3, "B": 0, "R": 1, "G": 1, "C": 0}

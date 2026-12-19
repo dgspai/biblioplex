@@ -31,19 +31,44 @@ from ._common import (
 )
 from .combos import _COMBOS_SUBSET_SQL
 
+# Trivia tags ("card-names", "cycle", "triggered-ability") sit on thousands of
+# cards and would make nearly every card "fit"; only distinctive ones count.
+_DISTINCTIVE_TAG_CARDS = 2000
 _COMMANDER_TAGS_SQL = (
-    "SELECT t.oracle_id, count(*)::int AS n FROM oracle_tags t "
-    "JOIN oracle_tags c ON c.tag = t.tag AND c.oracle_id = CAST(:cmd AS uuid) "
+    "SELECT t.oracle_id, count(DISTINCT t.tag)::int AS n FROM oracle_tags t "
+    "JOIN oracle_tags c ON c.tag = t.tag AND c.oracle_id = ANY(CAST(:cmds AS uuid[])) "
     "WHERE t.oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
-    "AND t.oracle_id <> CAST(:cmd AS uuid) "
+    "AND (SELECT count(*) FROM oracle_tags x WHERE x.tag = c.tag) <= :max_tag_cards "
+    "AND NOT t.oracle_id = ANY(CAST(:cmds AS uuid[])) "
     "GROUP BY t.oracle_id"
 )
+_FOCUS_TAGS_SQL = (
+    "SELECT oracle_id, count(*)::int AS n FROM oracle_tags "
+    "WHERE tag = ANY(CAST(:focus AS text[])) "
+    "AND oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
+    "GROUP BY oracle_id"
+)
+
+
+async def _tag_hits(
+    conn: Any, sql: str, params: dict[str, Any], name_by_oid: dict[str, str]
+) -> dict[str, int]:
+    """{lowered deck card name: tag hits} for an oracle_tags count query."""
+    rows = (await conn.execute(text(sql), params)).all()
+    return {
+        name_by_oid[str(r.oracle_id)]: r.n for r in rows if str(r.oracle_id) in name_by_oid
+    }
 
 
 class CutsRequest(BaseModel):
     """Body for ``POST /decks/cuts``."""
 
     decklist: str = Field(..., description="Plaintext decklist, one entry per line.")
+    focus: list[str] = Field(
+        default_factory=list,
+        description="Deck-focus oracle tags; deck cards carrying one rank as on theme.",
+        examples=[["cast from exile"]],
+    )
 
 
 router = APIRouter(prefix="/decks", tags=["decks"])
@@ -57,7 +82,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "lands that make no mana the commander allows), every role slot "
         "with its count, target and cards, and nonland cards ranked "
         "most-cuttable first with weighted reasons (slot surplus, curve, "
-        "role count, combo piece, shared tags with the commander, ownership)."
+        "role count, combo piece, shared tags with the commanders, `focus` "
+        "tags, EDHREC popularity, ownership)."
     ),
     responses={422: _ERROR_RESPONSE},
 )
@@ -95,25 +121,28 @@ async def decklist_cuts(
         deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
         combo_names: set[str] = set()
         commander_tags: dict[str, int] = {}
+        focus_tags: dict[str, int] = {}
         if deck_oids:
             combo_rows = (
                 await conn.execute(text(_COMBOS_SUBSET_SQL), {"deck_oids": deck_oids})
             ).all()
             combo_names = {n.lower() for row in combo_rows for n in row.card_names or []}
-            cmd_row = rows_by_lower.get(commander.lower()) if commander else None
-            if cmd_row is not None:
-                tag_rows = (
-                    await conn.execute(
-                        text(_COMMANDER_TAGS_SQL),
-                        {"cmd": str(cmd_row.oracle_id), "deck_oids": deck_oids},
-                    )
-                ).all()
-                name_by_oid = {str(r.row.oracle_id): r.row.name.lower() for r in resolved}
-                commander_tags = {
-                    name_by_oid[str(r.oracle_id)]: r.n
-                    for r in tag_rows
-                    if str(r.oracle_id) in name_by_oid
+            name_by_oid = {str(r.row.oracle_id): r.row.name.lower() for r in resolved}
+            cmds = [
+                str(rows_by_lower[e.name.lower()].oracle_id)
+                for e in sections.commander
+                if e.name.lower() in rows_by_lower
+            ]
+            if cmds:
+                params = {
+                    "cmds": cmds,
+                    "deck_oids": deck_oids,
+                    "max_tag_cards": _DISTINCTIVE_TAG_CARDS,
                 }
+                commander_tags = await _tag_hits(conn, _COMMANDER_TAGS_SQL, params, name_by_oid)
+            if body.focus:
+                params = {"focus": body.focus, "deck_oids": deck_oids}
+                focus_tags = await _tag_hits(conn, _FOCUS_TAGS_SQL, params, name_by_oid)
 
     qty_by_lower: dict[str, int] = {}
     for e in body_entries:
@@ -140,6 +169,7 @@ async def decklist_cuts(
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
                 "produced_mana": getattr(row, "produced_mana", None),
+                "edhrec_rank": getattr(row, "edhrec_rank", None),
             }
         )
 
@@ -154,6 +184,7 @@ async def decklist_cuts(
         missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
         commander_tags=commander_tags,
         total=sum(e.qty for e in entries),
+        focus_tags=focus_tags,
     )
     result["unresolved"] = unresolved
     return result

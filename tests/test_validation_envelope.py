@@ -30,3 +30,34 @@ async def test_missing_body_field_names_the_field() -> None:
     body = resp.json()
     assert (body["object"], body["status"], body["code"]) == ("error", 422, "bad_request")
     assert any(w.startswith("body.") for w in body["warnings"])
+
+
+async def _raise_from_route(exc: Exception) -> dict:
+    from httpx import ASGITransport, AsyncClient
+
+    app = create_app(settings=settings())
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise exc
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        resp = await c.get("/boom")
+    return {"status": resp.status_code, **resp.json()}
+
+
+async def test_statement_timeout_is_a_503_envelope() -> None:
+    import psycopg
+    from sqlalchemy.exc import OperationalError
+
+    exc = OperationalError("SELECT 1", {}, psycopg.errors.QueryCanceled("canceling statement"))
+    body = await _raise_from_route(exc)
+    assert (body["status"], body["object"], body["code"]) == (503, "error", "timeout")
+    assert "too long" in body["details"]
+
+
+async def test_unhandled_error_is_a_500_envelope() -> None:
+    body = await _raise_from_route(RuntimeError("secret internals"))
+    assert (body["status"], body["object"], body["code"]) == (500, "error", "internal_error")
+    assert "secret" not in body["details"]
