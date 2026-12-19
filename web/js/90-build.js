@@ -420,7 +420,7 @@ function _scheduleBuildAnalyze() {
   _buildAnalyzeTimer = setTimeout(_buildAnalyze, 250);
 }
 async function _buildAnalyze() {
-  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist() }).catch(() => null);
+  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }).catch(() => null);
   try {
     _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
   } catch (_e) { _buildAnalysis = null; }
@@ -1363,8 +1363,7 @@ function _cutRows(rows) {
     : rows.join("");
 }
 
-// Free cuts, then ranked suggestions: the top `over + 10`, or every card of
-// the role slot picked in the chip row.
+// Free cuts, then every nonland card ranked, or only the picked role slot's.
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
@@ -1374,7 +1373,7 @@ function _cutPanelHtml(cuts, slot) {
   html += `<div class="cut-slots">` + cuts.slots.map((s) =>
     `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
-  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
+  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice();
   const sort = _DL_SORT[_buildPrefs.cutSort];
   if (sort) {
     const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
@@ -1417,7 +1416,7 @@ async function _renderBuildTopStep(body) {
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
-    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist() }) : null,
+    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }) : null,
     _deckEntries(Object.keys(_build.deck)),
   ]);
   body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}

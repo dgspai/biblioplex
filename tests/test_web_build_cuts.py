@@ -111,12 +111,13 @@ def test_slot_filter_lists_only_that_slots_cards_uncapped(tmp_path: Path) -> Non
     assert "Card 0" not in html
 
 
-def test_ranked_shows_visible_reason_chips_and_caps_length(tmp_path: Path) -> None:
+def test_ranked_lists_every_card_with_visible_reason_chips(tmp_path: Path) -> None:
     html = _render(tmp_path, CUTS)
     assert "3 to cut" in html
     assert "Card 0" in html and "not owned" in html and "combo piece" in html
     assert 'class="cut-why keep"' in html  # protective reasons read differently
-    assert "Card 12" in html and "Card 13" not in html  # over + 10
+    # Any card can be cut from here, not just the top few (no hover-only ×).
+    assert 'data-build-cut="Card 29"' in html
 
 
 def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
@@ -154,6 +155,19 @@ def test_cut_list_defaults_to_cut_score_order(tmp_path: Path) -> None:
 def test_cut_list_sort_reorders_the_suggestions(tmp_path: Path) -> None:
     by_mv = _render(tmp_path, CUTS, sort="cmc")
     assert by_mv.index('data-build-cut="Card 1"') < by_mv.index('data-build-cut="Card 0"')
-    assert "Card 13" not in by_mv  # still the top over + 10, just reordered
+    assert 'data-build-cut="Card 29"' in by_mv  # every card, just reordered
     by_price = _render(tmp_path, CUTS, sort="usd")
     assert by_price.index('data-build-cut="Card 1"') < by_price.index('data-build-cut="Card 0"')
+
+
+def test_cuts_request_carries_the_focus_themes() -> None:
+    calls = [i for i in range(len(BUILD)) if BUILD.startswith('"/decks/cuts"', i)]
+    assert calls
+    for i in calls:
+        assert "focus: [..._buildOtagSel]" in BUILD[i : i + 120]
+
+
+def test_deck_row_remove_is_visible_without_hover() -> None:
+    css = (ROOT / "web" / "style.css").read_text()
+    i = css.index("@media (hover: none)")
+    assert ".build-dl-rm" in css[i : css.index("}", css.index("{", i) + 1) + 2]
