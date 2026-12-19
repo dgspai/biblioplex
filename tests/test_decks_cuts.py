@@ -29,10 +29,19 @@ class _FakeResult:
 class _FakeConn:
     """Routes execute() by SQL substring."""
 
-    def __init__(self, rows: list[Any], *, owned: dict[str, int], combos: list[list[str]]) -> None:
+    def __init__(
+        self,
+        rows: list[Any],
+        *,
+        owned: dict[str, int],
+        combos: list[list[str]],
+        focus: dict[str, int] | None = None,
+    ) -> None:
         self._rows = rows
         self._owned = owned
         self._combos = combos
+        self._focus = focus or {}
+        self.tag_params: list[Any] = []
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
         sql = str(stmt)
@@ -47,6 +56,11 @@ class _FakeConn:
         if "FROM combos co" in sql:
             return _FakeResult([SimpleNamespace(card_names=c) for c in self._combos])
         if "oracle_tags" in sql:
+            self.tag_params.append(params)
+            if "focus" in (params or {}):
+                return _FakeResult(
+                    [SimpleNamespace(oracle_id=UUID(o), n=n) for o, n in self._focus.items()]
+                )
             return _FakeResult([])
         return _FakeResult([])
 
@@ -116,6 +130,7 @@ def _row(
         price_usd=None,
         land_profile=None,
         produced_mana=produced,
+        edhrec_rank=None,
     )
 
 
@@ -130,10 +145,10 @@ Deck
 """
 
 
-async def _post(app: FastAPI, conn: _FakeConn, decklist: str) -> Any:
+async def _post(app: FastAPI, conn: _FakeConn, decklist: str, **extra: Any) -> Any:
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        return await ac.post("/decks/cuts", json={"decklist": decklist})
+        return await ac.post("/decks/cuts", json={"decklist": decklist, **extra})
 
 
 @pytest.mark.asyncio
@@ -168,3 +183,38 @@ async def test_cuts_flags_ranks_and_skips_commander(app: FastAPI) -> None:
     assert "not_owned" in {x["code"] for x in bare["reasons"]}
     diver = next(c for c in body["ranked"] if c["name"] == "Junk Diver")
     assert "not_owned" not in {x["code"] for x in diver["reasons"]}
+
+
+@pytest.mark.asyncio
+async def test_cuts_focus_tags_mark_cards_on_theme(app: FastAPI) -> None:
+    rows = [
+        _row(1, "Karn, Legacy Reforged", type_line="Legendary Artifact Creature"),
+        _row(4, "Walking Ballista", labels=["plan"]),
+        _row(5, "Bare Bones", labels=["plan"]),
+    ]
+    conn = _FakeConn(rows, owned={}, combos=[], focus={str(UUID(int=1005)): 1})
+    deck = "Commander\n1 Karn, Legacy Reforged\n\nDeck\n1 Walking Ballista\n1 Bare Bones\n"
+    r = await _post(app, conn, deck, focus=["artifact synergy"])
+    assert r.status_code == 200
+    bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
+    assert "focus" in {x["code"] for x in bare["reasons"]}
+    assert any(p.get("focus") == ["artifact synergy"] for p in conn.tag_params)
+
+
+@pytest.mark.asyncio
+async def test_cuts_synergy_counts_both_partner_commanders(app: FastAPI) -> None:
+    rows = [
+        _row(1, "Haldan, Avid Arcanist", type_line="Legendary Creature"),
+        _row(2, "Pako, Arcane Retriever", type_line="Legendary Creature"),
+        _row(3, "Walking Ballista", labels=["plan"]),
+    ]
+    conn = _FakeConn(rows, owned={}, combos=[])
+    deck = (
+        "Commander\n1 Haldan, Avid Arcanist\n1 Pako, Arcane Retriever\n\n"
+        "Deck\n1 Walking Ballista\n"
+    )
+    r = await _post(app, conn, deck)
+    assert r.status_code == 200
+    cmd_params = [p for p in conn.tag_params if "cmds" in (p or {})]
+    assert cmd_params and sorted(cmd_params[0]["cmds"]) == [str(UUID(int=1001)), str(UUID(int=1002))]
+    assert cmd_params[0]["max_tag_cards"] > 0  # trivia tags don't count as synergy

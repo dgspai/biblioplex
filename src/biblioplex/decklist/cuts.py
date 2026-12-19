@@ -30,6 +30,12 @@ _W_NOT_OWNED = 2
 _W_MULTI_ROLE = -2
 _W_COMBO = -5
 _W_SYNERGY_CAP = 3
+_W_STAPLE = -3
+_W_NICHE = 1
+_W_FOCUS = -3
+# EDHREC rank (1 = most played). Unranked counts as niche.
+_STAPLE_RANK = 150
+_NICHE_RANK = 10000
 
 
 def _curve_key(cmc: float | None) -> str | None:
@@ -80,6 +86,7 @@ def _reasons(
     combo_names: set[str],
     missing: set[str],
     commander_tags: dict[str, int],
+    focus_tags: dict[str, int],
 ) -> list[dict[str, Any]]:
     key = card["name"].lower()
     labels = card["labels"]
@@ -107,6 +114,13 @@ def _reasons(
         out.append(
             {"code": "synergy", "text": "fits commander", "weight": -min(shared, _W_SYNERGY_CAP)}
         )
+    if key in focus_tags:
+        out.append({"code": "focus", "text": "on theme", "weight": _W_FOCUS})
+    rank = card.get("edhrec_rank")
+    if rank is not None and rank <= _STAPLE_RANK:
+        out.append({"code": "staple", "text": "staple", "weight": _W_STAPLE})
+    elif rank is None or rank > _NICHE_RANK:
+        out.append({"code": "niche", "text": "niche", "weight": _W_NICHE})
     if key in missing:
         out.append({"code": "not_owned", "text": "not owned", "weight": _W_NOT_OWNED})
     return out
@@ -124,11 +138,12 @@ def suggest_cuts(
     missing: set[str],
     commander_tags: dict[str, int],
     total: int,
+    focus_tags: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
-    ``commander_tags`` are keyed by lowered name.
+    ``commander_tags`` / ``focus_tags`` are keyed by lowered name.
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
     slots = [
@@ -144,7 +159,9 @@ def suggest_cuts(
     for c in cards:
         if c["is_land"]:
             continue
-        reasons = _reasons(c, over_slots, curve_deltas, combo_names, missing, commander_tags)
+        reasons = _reasons(
+            c, over_slots, curve_deltas, combo_names, missing, commander_tags, focus_tags or {}
+        )
         ranked.append(
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
         )

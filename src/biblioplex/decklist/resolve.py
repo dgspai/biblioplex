@@ -95,6 +95,8 @@ _DECK_ROW_COLUMNS = (
     "land_profile",
     # Dead-land check in decklist/cuts.py: mana made vs commander identity.
     "produced_mana",
+    # Cut ranking: popular staples resist the cut (decklist/cuts.py).
+    "edhrec_rank",
 )
 
 

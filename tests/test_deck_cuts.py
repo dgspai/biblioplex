@@ -147,3 +147,27 @@ def test_ranked_sorts_highest_score_first_with_reasons() -> None:
     codes = {r["code"] for r in first["reasons"]}
     assert {"no_role", "curve", "not_owned"} <= codes
     assert all(r["text"] for r in first["reasons"])
+
+
+def test_staple_resists_the_cut_and_niche_leans_in() -> None:
+    cards = [
+        _card("Sol Ring", ["ramp"], edhrec_rank=1),
+        _card("Middling", ["ramp"], edhrec_rank=5000),
+        _card("Obscure", ["ramp"], edhrec_rank=20000),
+        _card("Unranked", ["ramp"], edhrec_rank=None),
+    ]
+    out = _run(cards, counts={"ramp": 14})
+    order = [r["name"] for r in out["ranked"]]
+    assert order[-1] == "Sol Ring"
+    assert order.index("Obscure") < order.index("Middling")
+    assert _score(out, "Unranked") == _score(out, "Obscure")
+    sol = next(r for r in out["ranked"] if r["name"] == "Sol Ring")
+    assert any(r["code"] == "staple" and r["weight"] < 0 for r in sol["reasons"])
+
+
+def test_focus_theme_protects() -> None:
+    cards = [_card("On Theme", ["plan"]), _card("Off Theme", ["plan"])]
+    out = _run(cards, focus_tags={"on theme": 1})
+    assert _score(out, "On Theme") < _score(out, "Off Theme")
+    on = next(r for r in out["ranked"] if r["name"] == "On Theme")
+    assert any(r["code"] == "focus" and r["text"] == "on theme" for r in on["reasons"])
