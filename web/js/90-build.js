@@ -902,6 +902,19 @@ async function _runBuildSearch() {
 
 // Parse a plaintext decklist body into a {name: qty} map, skipping the
 // section headings. Shared by the paste box and the saved-deck loader.
+// Names under a "Commander" heading, in order; headings are count-less lines.
+function _listCommanders(text) {
+  const out = [];
+  let inCmd = false;
+  for (const raw of (text || "").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
+    if (!m) { inCmd = /^commanders?$/i.test(line); continue; }
+    if (inCmd) out.push(m[2].trim());
+  }
+  return out;
+}
 function _parseListToDeck(text) {
   const deck = {};
   for (const line of (text || "").split("\n")) {
@@ -1975,6 +1988,12 @@ buildPaneEl.addEventListener("click", async (e) => {
     const txt = ($("#buildPaste").value || "").trim();
     if (!txt) return;
     _build.deck = _parseListToDeck(txt);
+    const cmds = _listCommanders(txt);
+    if (cmds.length) {
+      _build.commander = cmds[0]; _build.partner = cmds[1] || "";
+      _buildCmdCard = null; _buildPartnerCard = null;
+      _resetFocus();
+    }
     _pullCommanderFromDeck();
     _saveBuild(); _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
