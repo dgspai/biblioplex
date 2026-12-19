@@ -312,7 +312,7 @@ async function _buildSwapIn(name, produces) {
 // beside the pip chart (what it needs). Basics are known locally; every
 // other card's produced_mana is fetched once via /cards/collection — so
 // rocks/dorks/duals all count, and a rainbow land counts for every colour
-// it makes. Fetches (no produced_mana) contribute nothing, since they only
+// in the deck's identity. Fetches (no produced_mana) contribute nothing, since they only
 // find a basic indirectly.
 async function _buildManaSources() {
   const counts = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
@@ -341,6 +341,9 @@ async function _buildManaSources() {
       for (const c of prod) if (counts[c] !== undefined) counts[c] += q;
     }
   }
+  // Rainbow lands list WUBRG; only the commanders' colours are castable.
+  const ci = _buildCI();
+  if (ci) for (const c of "WUBRG") if (!ci.includes(c)) counts[c] = 0;
   return counts;
 }
 
