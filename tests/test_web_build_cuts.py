@@ -45,7 +45,7 @@ CUTS = {
 
 META = {
     "card 0": {"id": "id-0", "imgs": ["https://img/0.jpg"], "cmc": 5, "usd": "0.10"},
-    "card 1": {"cmc": 1, "usd": "9.00"},
+    "card 1": {"id": "id-1", "cmc": 1, "usd": "9.00"},
 }
 
 
@@ -72,6 +72,7 @@ def _render(
         + _fn(BUILD, "_viewToggle")
         + _fn(BUILD, "_stackCard")
         + _const(BUILD, "_CUT_FLAG_LABEL")
+        + _fn(BUILD, "_cutVs")
         + _fn(BUILD, "_cutRow")
         + _fn(BUILD, "_cutRows")
         + _fn(BUILD, "_cutPanelHtml")
@@ -171,3 +172,20 @@ def test_deck_row_remove_is_visible_without_hover() -> None:
     css = (ROOT / "web" / "style.css").read_text()
     i = css.index("@media (hover: none)")
     assert ".build-dl-rm" in css[i : css.index("}", css.index("{", i) + 1) + 2]
+
+
+def test_ranked_row_names_its_kept_alternatives(tmp_path: Path) -> None:
+    ranked = [
+        {"name": "Card 0", "score": 3, "reasons": [],
+         "vs": [{"name": "Card 1", "why": "staple"}, {"name": "Card 2", "why": ""}]},
+    ]
+    html = _render(tmp_path, {**CUTS, "ranked": ranked})
+    vs = html[html.index('class="cut-vs"') :]
+    assert vs.index("Card 1") < vs.index("staple") < vs.index("Card 2")
+    assert 'class="cut-vs-name" data-id="id-1"' in vs  # tap opens it, hover previews it
+    assert "Card 2 ·" not in vs  # no edge, no separator
+    assert vs.count('class="cut-vs-alt"') == 2  # each alternative wraps as one piece
+
+
+def test_rows_without_alternatives_have_no_vs_line(tmp_path: Path) -> None:
+    assert "cut-vs" not in _render(tmp_path, CUTS)

@@ -49,6 +49,15 @@ _FOCUS_TAGS_SQL = (
     "GROUP BY oracle_id"
 )
 
+# Every nonland pair in the deck: embedding distance, and whether the rules
+# text matches with each card's own name blanked (a functional reprint).
+_SIMILAR_SQL = (
+    "WITH d AS (SELECT lower(name) AS n, embedding, replace(oracle_search, name, '~') AS t "
+    "FROM cards WHERE id = ANY(CAST(:ids AS uuid[])) AND embedding IS NOT NULL) "
+    "SELECT a.n AS a, b.n AS b, (a.embedding <=> b.embedding)::float AS dist, "
+    "coalesce(a.t = b.t, false) AS same FROM d a JOIN d b ON a.n < b.n"
+)
+
 
 async def _tag_hits(
     conn: Any, sql: str, params: dict[str, Any], name_by_oid: dict[str, str]
@@ -83,7 +92,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "with its count, target and cards, and nonland cards ranked "
         "most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
-        "tags, EDHREC popularity, ownership)."
+        "tags, EDHREC popularity, ownership). Each ranked card's `vs` names "
+        "its nearest stronger keeps in the same role and the deciding edge."
     ),
     responses={422: _ERROR_RESPONSE},
 )
@@ -122,6 +132,7 @@ async def decklist_cuts(
         combo_names: set[str] = set()
         commander_tags: dict[str, int] = {}
         focus_tags: dict[str, int] = {}
+        similar: dict[tuple[str, str], tuple[float, bool]] = {}
         if deck_oids:
             combo_rows = (
                 await conn.execute(text(_COMBOS_SUBSET_SQL), {"deck_oids": deck_oids})
@@ -143,6 +154,15 @@ async def decklist_cuts(
             if body.focus:
                 params = {"focus": body.focus, "deck_oids": deck_oids}
                 focus_tags = await _tag_hits(conn, _FOCUS_TAGS_SQL, params, name_by_oid)
+            ids = sorted(
+                {
+                    str(r.row.id)
+                    for r in resolved
+                    if not _is_land(r.row) and str(r.row.oracle_id) not in cmds
+                }
+            )
+            pairs = (await conn.execute(text(_SIMILAR_SQL), {"ids": ids})).all()
+            similar = {(p.a, p.b): (p.dist, p.same) for p in pairs}
 
     qty_by_lower: dict[str, int] = {}
     for e in body_entries:
@@ -185,6 +205,7 @@ async def decklist_cuts(
         commander_tags=commander_tags,
         total=sum(e.qty for e in entries),
         focus_tags=focus_tags,
+        similar=similar,
     )
     result["unresolved"] = unresolved
     return result

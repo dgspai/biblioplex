@@ -33,6 +33,10 @@ _W_SYNERGY_CAP = 3
 _W_STAPLE = -3
 _W_NICHE = 1
 _W_FOCUS = -3
+_W_NEEDED = -2
+_VS_PER_CARD = 2
+# Why an alternative stays, when its edge is a cut reason the candidate has and it lacks.
+_VS_CUT_EDGE = {"niche": "more played", "not_owned": "owned", "curve": "fits curve"}
 # EDHREC rank (1 = most played). Unranked counts as niche.
 _STAPLE_RANK = 150
 _NICHE_RANK = 10000
@@ -82,6 +86,7 @@ def _free_cuts(
 def _reasons(
     card: dict[str, Any],
     over_slots: dict[str, int],
+    needed_slots: set[str],
     curve_deltas: dict[str, int],
     combo_names: set[str],
     missing: set[str],
@@ -98,6 +103,14 @@ def _reasons(
                     "code": "surplus",
                     "text": f"extra {_SLOT_NAMES.get(lab, lab)}",
                     "weight": _W_SURPLUS,
+                }
+            )
+        elif lab in needed_slots:
+            out.append(
+                {
+                    "code": "needed",
+                    "text": f"needed {_SLOT_NAMES.get(lab, lab)}",
+                    "weight": _W_NEEDED,
                 }
             )
     bucket = _curve_key(card.get("cmc"))
@@ -126,6 +139,45 @@ def _reasons(
     return out
 
 
+def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str:
+    """The deciding edge of ``keep`` over ``cut``, or "" when they tie on every reason."""
+    if same_text:
+        return "same text"
+    cut_codes = {r["code"] for r in cut["reasons"]}
+    keep_codes = {r["code"] for r in keep["reasons"]}
+    edges = sorted(
+        (r for r in keep["reasons"] if r["weight"] < 0 and r["code"] not in cut_codes),
+        key=lambda r: r["weight"],
+    )
+    if edges:
+        return str(edges[0]["text"])
+    for r in sorted(cut["reasons"], key=lambda r: -r["weight"]):
+        if r["weight"] > 0 and r["code"] not in keep_codes:
+            return _VS_CUT_EDGE.get(r["code"], str(r["text"]))
+    return ""
+
+
+def _attach_vs(
+    ranked: list[dict[str, Any]],
+    labels: dict[str, set[str]],
+    similar: dict[tuple[str, str], tuple[float, bool]],
+) -> None:
+    """Each card's nearest stronger keeps (ranked after it) that share a role with it."""
+    for i, cut in enumerate(ranked):
+        a = cut["name"].lower()
+        near = []
+        for keep in ranked[i + 1 :]:
+            b = keep["name"].lower()
+            pair = similar.get((a, b) if a < b else (b, a))
+            if pair and labels[a] & labels[b]:
+                near.append((pair[0], keep, pair[1]))
+        near.sort(key=lambda t: t[0])
+        cut["vs"] = [
+            {"name": k["name"], "why": _why_kept(cut, k, same)}
+            for _, k, same in near[:_VS_PER_CARD]
+        ]
+
+
 def suggest_cuts(
     *,
     cards: list[dict[str, Any]],
@@ -139,13 +191,16 @@ def suggest_cuts(
     commander_tags: dict[str, int],
     total: int,
     focus_tags: dict[str, int] | None = None,
+    similar: dict[tuple[str, str], tuple[float, bool]] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
-    ``commander_tags`` / ``focus_tags`` are keyed by lowered name.
+    ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
+    by a sorted pair of lowered names, giving (embedding distance, same text).
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
+    needed_slots = set(targets) - set(over_slots)
     slots = [
         {
             "slot": s,
@@ -160,12 +215,21 @@ def suggest_cuts(
         if c["is_land"]:
             continue
         reasons = _reasons(
-            c, over_slots, curve_deltas, combo_names, missing, commander_tags, focus_tags or {}
+            c,
+            over_slots,
+            needed_slots,
+            curve_deltas,
+            combo_names,
+            missing,
+            commander_tags,
+            focus_tags or {},
         )
         ranked.append(
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
         )
     ranked.sort(key=lambda r: (-r["score"], r["name"]))
+    labels = {c["name"].lower(): set(c["labels"]) for c in cards}
+    _attach_vs(ranked, labels, similar or {})
     return {
         "object": "deck_cuts",
         "total": total,
