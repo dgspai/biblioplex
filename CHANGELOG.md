@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.44.0 (2026-12-19)
+
+### Features
+
+- **decks**: Cut suggestions flag plan cards off the commanders' theme
+  ([#72](https://github.com/dgspai/biblioplex/pull/72),
+  [`31102ab`](https://github.com/dgspai/biblioplex/commit/31102abfcd6e0fdf34e0440a63976dc0942e8e1b))
+
+
 ## v0.43.0 (2026-12-19)
 
 ### Features
