@@ -1140,6 +1140,12 @@ async function selectCard(id, target, printingId) {
   }
 }
 
+// The shared card detail, over whatever screen asked for it.
+function openCardDialog(id) {
+  selectCard(id, $("#cardDialogBody"));
+  $("#cardDialog").showModal();
+}
+
 async function loadSimilarInto(id, container) {
   const params = new URLSearchParams({
     limit: String(SIMILAR_LIMIT),

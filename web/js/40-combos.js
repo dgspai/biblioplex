@@ -394,7 +394,7 @@ if (randomBtn) {
       _detailCard = null;
       _detailFaceIdx = 0;
       _syncUrl();
-      renderDetail(card);
+      renderDetail(card, 0, detailEl);
     } catch (err) {
       const msg = err.status === 404
         ? `<p class="empty">No cards matched the current filter.</p>`

@@ -1786,6 +1786,9 @@ buildPaneEl.addEventListener("input", async (e) => {
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
+  const named = e.target.closest(".build-dl-name, .cut-name");
+  const namedId = named && named.closest("[data-id]")?.dataset.id;
+  if (namedId) { openCardDialog(namedId); return; }
   const roleBtn = e.target.closest("[data-role-edit]");
   if (roleBtn) { _openRolePop(roleBtn); return; }
   if (e.target.closest("#bsGo")) { await _runBuildSearch(); return; }
