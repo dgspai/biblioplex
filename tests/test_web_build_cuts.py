@@ -195,3 +195,10 @@ def test_vs_word_stays_with_the_first_alternative(tmp_path: Path) -> None:
     ranked = [{"name": "Card 0", "score": 3, "reasons": [], "vs": [{"name": "Card 1", "why": "x"}]}]
     html = _render(tmp_path, {**CUTS, "ranked": ranked})
     assert '<span class="cut-vs"><span class="cut-vs-alt">vs <span class="cut-vs-name"' in html
+
+
+def test_separator_stays_with_the_next_alternative(tmp_path: Path) -> None:
+    ranked = [{"name": "Card 0", "score": 3, "reasons": [],
+               "vs": [{"name": "Card 1", "why": "x"}, {"name": "Card 2", "why": "y"}]}]
+    html = _render(tmp_path, {**CUTS, "ranked": ranked})
+    assert '<span class="cut-vs-alt">, <span class="cut-vs-name"' in html
