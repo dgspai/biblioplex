@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.39.0 (2026-12-19)
+
+### Features
+
+- **web**: Chip for every role on the Cut step ([#67](https://github.com/dgspai/biblioplex/pull/67),
+  [`cc1225c`](https://github.com/dgspai/biblioplex/commit/cc1225cf57bb55e86aa5440017b8448189babe75))
+
+
 ## v0.38.0 (2026-12-19)
 
 ### Features
