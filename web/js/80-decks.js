@@ -1526,8 +1526,7 @@ if (deckDetailEl) {
     }
     // Seed the Decklist wizard from this saved deck and jump to it.
     if (e.target.closest("#deckToWizardBtn")) {
-      await _loadSavedDeck(_deckSelectedId);
-      _setTab("build");
+      if (await _loadSavedDeck(_deckSelectedId)) _setTab("build");
       return;
     }
     const shareBtn = e.target.closest("#deckShareBtn");

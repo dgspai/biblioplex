@@ -933,13 +933,15 @@ async function _fillSavedDecks() {
 // the commander; main becomes the deck; sideboard is dropped. Rows also
 // seed the metadata cache so the decklist sidebar groups immediately.
 async function _loadSavedDeck(id) {
-  if (!id) return;
+  if (!id) return false;
+  const n = _buildCount();
+  if (n && !window.confirm(`Replace this build (${n} cards)?`)) return false;
   const path = `/decks/${encodeURIComponent(id)}`;
   const [res, meta] = await Promise.all([
     api(path + "/cards").catch(() => null),
     api(path).catch(() => ({})),
   ]);
-  if (!res) return;
+  if (!res) return false;
   _build.commander = ""; _build.partner = "";
   _build.deck = {};
   _build.sideboard = {};
@@ -980,6 +982,7 @@ async function _loadSavedDeck(id) {
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
+  return true;
 }
 
 function _renderBuild() {
