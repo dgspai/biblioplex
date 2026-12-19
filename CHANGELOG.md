@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.41.0 (2026-12-19)
+
+### Features
+
+- **web**: Sort dropdown on the Cut step's suggestions
+  ([#69](https://github.com/dgspai/biblioplex/pull/69),
+  [`5c7f568`](https://github.com/dgspai/biblioplex/commit/5c7f568e3f29b34f148b629a60567965aeddf29c))
+
+
 ## v0.40.0 (2026-12-19)
 
 ### Features
