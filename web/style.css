@@ -876,7 +876,8 @@ ul.cards .meta .foil { color: var(--accent); }
 .deck-name { display: block; font-weight: 500; font-size: var(--fs-md); }
 .deck-cmd { display: block; font-size: var(--fs-xs); color: var(--fg-muted); }
 .deck-meta { display: block; font-size: var(--fs-xs); color: var(--fg-muted); }
-.deck-head { display: flex; align-items: center; gap: 4px; }
+.deck-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.deck-head .btn { white-space: nowrap; }
 .deck-head h2 { margin-right: 8px; }
 .deck-head .btn--danger { border-color: transparent; color: var(--fg-muted); }
 .deck-head .btn--danger:hover { background: transparent; color: var(--danger); }
