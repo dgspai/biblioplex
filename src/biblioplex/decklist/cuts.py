@@ -125,20 +125,20 @@ def suggest_cuts(
     commander_tags: dict[str, int],
     total: int,
 ) -> dict[str, Any]:
-    """Free cuts, slots over target, and nonland cards ranked most-cuttable first.
+    """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
     ``commander_tags`` are keyed by lowered name.
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
-    surplus = [
+    slots = [
         {
             "slot": s,
-            "count": counts[s],
-            "target": targets[s],
+            "count": counts.get(s, 0),
+            "target": t,
             "cards": [c["name"] for c in cards if not c["is_land"] and s in c["labels"]],
         }
-        for s in over_slots
+        for s, t in targets.items()
     ]
     ranked = []
     for c in cards:
@@ -154,6 +154,6 @@ def suggest_cuts(
         "total": total,
         "over": max(0, total - _COMMANDER_DECK_SIZE),
         "flags": _free_cuts(cards, violations, commander_ci),
-        "surplus": surplus,
+        "slots": slots,
         "ranked": ranked,
     }

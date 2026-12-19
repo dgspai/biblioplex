@@ -1348,15 +1348,15 @@ function _cutRows(rows) {
 }
 
 // Free cuts, then ranked suggestions: the top `over + 10`, or every card of
-// the over-target slot picked in the chip row.
+// the role slot picked in the chip row.
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  const picked = cuts.surplus.find((s) => s.slot === slot);
-  html += `<div class="cut-slots">` + cuts.surplus.map((s) =>
-    `<button type="button" class="chip" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+  const picked = cuts.slots.find((s) => s.slot === slot);
+  html += `<div class="cut-slots">` + cuts.slots.map((s) =>
+    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
   const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice(0, cuts.over + 10);
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
