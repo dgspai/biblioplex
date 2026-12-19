@@ -1365,9 +1365,9 @@ let _buildHealth = {};
 // The kept cards this one competes with: "vs Harrow · staple, Nature's Lore · staple".
 function _cutVs(vs) {
   if (!vs || !vs.length) return "";
-  return `<span class="cut-vs">vs ${vs.map((v) => {
+  return `<span class="cut-vs">${vs.map((v, i) => {
     const id = (_cardMetaCache[v.name.toLowerCase()] || {}).id || "";
-    return `<span class="cut-vs-alt"><span class="cut-vs-name" data-id="${escapeHtml(id)}">${escapeHtml(v.name)}</span>${v.why ? ` · ${escapeHtml(v.why)}` : ""}</span>`;
+    return `<span class="cut-vs-alt">${i ? "" : "vs "}<span class="cut-vs-name" data-id="${escapeHtml(id)}">${escapeHtml(v.name)}</span>${v.why ? ` · ${escapeHtml(v.why)}` : ""}</span>`;
   }).join(", ")}</span>`;
 }
 function _cutRow(name, n, chips, vs) {

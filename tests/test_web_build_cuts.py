@@ -189,3 +189,9 @@ def test_ranked_row_names_its_kept_alternatives(tmp_path: Path) -> None:
 
 def test_rows_without_alternatives_have_no_vs_line(tmp_path: Path) -> None:
     assert "cut-vs" not in _render(tmp_path, CUTS)
+
+
+def test_vs_word_stays_with_the_first_alternative(tmp_path: Path) -> None:
+    ranked = [{"name": "Card 0", "score": 3, "reasons": [], "vs": [{"name": "Card 1", "why": "x"}]}]
+    html = _render(tmp_path, {**CUTS, "ranked": ranked})
+    assert '<span class="cut-vs"><span class="cut-vs-alt">vs <span class="cut-vs-name"' in html
