@@ -37,3 +37,4 @@ def test_build_names_open_the_dialog() -> None:
 def test_random_card_targets_the_cards_pane_explicitly() -> None:
     # renderDetail() without a target reuses the LAST pane, which may be the dialog.
     assert "renderDetail(card);" not in COMBOS
+
