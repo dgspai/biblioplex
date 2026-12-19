@@ -58,6 +58,14 @@ _SIMILAR_SQL = (
     "coalesce(a.t = b.t, false) AS same FROM d a JOIN d b ON a.n < b.n"
 )
 
+# Each deck card's distance to the nearest commander, by oracle-text embedding.
+_THEME_SQL = (
+    "SELECT lower(d.name) AS n, min(d.embedding <=> c.embedding)::float AS dist "
+    "FROM cards d, cards c WHERE d.id = ANY(CAST(:ids AS uuid[])) "
+    "AND c.id = ANY(CAST(:cmds AS uuid[])) "
+    "AND d.embedding IS NOT NULL AND c.embedding IS NOT NULL GROUP BY lower(d.name)"
+)
+
 
 async def _tag_hits(
     conn: Any, sql: str, params: dict[str, Any], name_by_oid: dict[str, str]
@@ -93,7 +101,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
         "tags, EDHREC popularity, ownership). Each ranked card's `vs` names "
-        "its nearest stronger keeps in the same role and the deciding edge."
+        "its nearest stronger keeps in the same role and the deciding edge. "
+        "Cards whose text is nearest the commanders' read as on theme; plan "
+        "cards farthest from it, as off theme."
     ),
     responses={422: _ERROR_RESPONSE},
 )
@@ -133,6 +143,7 @@ async def decklist_cuts(
         commander_tags: dict[str, int] = {}
         focus_tags: dict[str, int] = {}
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
+        theme_dist: dict[str, float] = {}
         if deck_oids:
             combo_rows = (
                 await conn.execute(text(_COMBOS_SUBSET_SQL), {"deck_oids": deck_oids})
@@ -163,6 +174,15 @@ async def decklist_cuts(
             )
             pairs = (await conn.execute(text(_SIMILAR_SQL), {"ids": ids})).all()
             similar = {(p.a, p.b): (p.dist, p.same) for p in pairs}
+            cmd_ids = [
+                str(rows_by_lower[e.name.lower()].id)
+                for e in sections.commander
+                if e.name.lower() in rows_by_lower
+            ]
+            if cmd_ids:
+                params = {"ids": ids, "cmds": cmd_ids}
+                theme = (await conn.execute(text(_THEME_SQL), params)).all()
+                theme_dist = {t.n: t.dist for t in theme}
 
     qty_by_lower: dict[str, int] = {}
     for e in body_entries:
@@ -206,6 +226,7 @@ async def decklist_cuts(
         total=sum(e.qty for e in entries),
         focus_tags=focus_tags,
         similar=similar,
+        theme_dist=theme_dist,
     )
     result["unresolved"] = unresolved
     return result
