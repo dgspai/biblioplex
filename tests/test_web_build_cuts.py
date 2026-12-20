@@ -112,6 +112,15 @@ def test_slot_filter_lists_only_that_slots_cards_uncapped(tmp_path: Path) -> Non
     assert "Card 0" not in html
 
 
+def test_excluded_slot_lists_every_other_card(tmp_path: Path) -> None:
+    """Second tap on a slot chip: the ranked cards that are NOT in that slot."""
+    cuts = {**CUTS, "ranked": [*CUTS["ranked"], {"name": "Mind Stone", "score": -1, "reasons": []}]}
+    html = _render(tmp_path, cuts, "-ramp")
+    assert 'chip not" data-build-cut-slot="ramp" aria-pressed="true"' in html
+    assert 'data-build-cut="Card 0"' in html
+    assert 'data-build-cut="Mind Stone"' not in html
+
+
 def test_ranked_lists_every_card_with_visible_reason_chips(tmp_path: Path) -> None:
     html = _render(tmp_path, CUTS)
     assert "3 to cut" in html

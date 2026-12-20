@@ -41,7 +41,9 @@ function _landRamps(c) {
 let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
-// Second tap on a theme or type chip excludes it: those cards are hidden.
+// Second tap on a chip excludes it (its cards are hidden); picks clear on step change.
+let _buildOtagNot = new Set();
+let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 let _buildFocusPool = new Set();
 let _buildFocusNew = new Set();
@@ -158,16 +160,20 @@ async function _buildAdd(name) {
   return true;
 }
 function _resetFocus() {
-  _buildOtagSel = new Set(); _buildTypeSel = new Set();
+  _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildOtagNot = new Set(); _buildTypeNot = new Set();
   _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
 }
 function _clearFocusSel() {
-  _buildOtagSel.clear(); _buildTypeSel.clear();
+  for (const s of [_buildOtagSel, _buildTypeSel, _buildOtagNot, _buildTypeNot]) s.clear();
 }
-function _toggleSel(set, k) {
-  if (set.has(k)) set.delete(k); else set.add(k);
-  return set.has(k) ? " selected" : "";
+// Off → include → exclude → off; returns the chip class for the new state.
+function _cycleSel(inc, exc, k) {
+  if (inc.has(k)) { inc.delete(k); exc.add(k); } else if (!exc.delete(k)) inc.add(k);
+  return _selClass(inc, exc, k);
 }
+const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not" : "";
+// In _fChips' form: excluded values carry a leading "-".
+const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
 
 function _resetBuild() {
   _build = { v: 2, step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
@@ -835,15 +841,16 @@ function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
 
 // Land-step facet chips: OR within a group, AND across groups.
 const _buildLandSel = new Set();
+const _buildLandNot = new Set();
+const _landFacetChip = (f) => `<button type="button" class="chip${_selClass(_buildLandSel, _buildLandNot, f)}" data-land-facet="${f}"`
+  + ` aria-pressed="${_buildLandSel.has(f) || _buildLandNot.has(f)}">${_LAND_LABEL[f] || f}</button>`;
 function _landFacetChipsHtml() {
-  return `<div class="build-land-facets" role="group" aria-label="Land filters">${_LAND_FACETS.map((g) => g.map((f) =>
-    `<button type="button" class="chip" data-land-facet="${f}" aria-pressed="${_buildLandSel.has(f)}">${_LAND_LABEL[f] || f}</button>`
-  ).join("")).join('<span class="build-land-sep"></span>')}</div>`;
+  return `<div class="build-land-facets" role="group" aria-label="Land filters">${_LAND_FACETS.map((g) => g.map(_landFacetChip).join(""))
+    .join('<span class="build-land-sep"></span>')}</div>`;
 }
 function _landFacetQuery() {
-  return _LAND_FACETS.map((g) => g.filter((f) => _buildLandSel.has(f)).map((f) => `land:${f}`))
-    .filter((terms) => terms.length)
-    .map((terms) => (terms.length > 1 ? `(${terms.join(" or ")})` : terms[0]));
+  const sel = _buildSel(_buildLandSel, _buildLandNot);
+  return _LAND_FACETS.map((g) => _fChips(sel.filter((f) => g.includes(f.replace(_fNeg, ""))), (f) => `land:${f}`)).filter(Boolean);
 }
 
 const _BUILD_PAGE = 20;
@@ -872,9 +879,9 @@ async function _runBuildSearch() {
   const slotChk = $("#bsSlot");
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
-  // Selected themes/types are OR-ed together.
-  const themes = slotPred !== "t:land" && _fChips([..._buildOtagSel], (t) => `otag:"${t}"`);
-  const types = !slotPred.startsWith("t:") && _fChips([..._buildTypeSel], (t) => `t:${t}`);
+  // Included themes/types are OR-ed; each excluded one is AND-ed out.
+  const themes = slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
+  const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
@@ -1170,7 +1177,7 @@ async function _renderThemeChips() {
     _buildCmdTagsFor = cmdKey;
     // Reseed the candidate pool for the new commander (keeps any already
     // prioritised tags visible even if they came from a card).
-    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
+    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel, ..._buildOtagNot]);
     _buildFocusNew = new Set();
   }
   // A step re-render during the awaits above replaced this panel.
@@ -1195,10 +1202,10 @@ async function _renderThemeChips() {
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
   typeRow.innerHTML = _BUILD_TYPES.map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
-    return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
+    return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
   el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
-    const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
+    const cls = _selClass(_buildOtagSel, _buildOtagNot, t) + (_buildFocusNew.has(t) ? " new" : "");
     const own = _buildOwnedTagCounts[t] || 0;
     return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}">${escapeHtml(t)} <span class="chip-count">${own}</span></button>`;
   }).join("");
@@ -1215,7 +1222,7 @@ function _focusPool() {
     return total >= 20 ? `${_buildOwnedTagCounts[t] || 0}/${total}` : t;
   };
   const best = new Map();
-  for (const t of _buildOtagSel) best.set(keyOf(t), t);
+  for (const t of [..._buildOtagSel, ..._buildOtagNot]) best.set(keyOf(t), t);
   const locked = new Set(best.keys());
   for (const t of _buildFocusPool) {
     const k = keyOf(t);
@@ -1230,7 +1237,7 @@ function _focusPool() {
 function _filterFocusChips() {
   const q = (($("#buildFocusQ") || {}).value || "").trim().toLowerCase();
   for (const chip of document.querySelectorAll("#buildFocusChips [data-build-otag]")) {
-    chip.hidden = !!q && !chip.matches(".selected") && !chip.dataset.buildOtag.toLowerCase().includes(q);
+    chip.hidden = !!q && !chip.matches(".selected, .not") && !chip.dataset.buildOtag.toLowerCase().includes(q);
   }
 }
 
@@ -1264,7 +1271,7 @@ async function _renderBuildStep6(body, entering) {
   await Promise.all([_buildAnalyze(), _ensureCmdCard()]);
   const a = _buildAnalysis;
   if (entering) {
-    _buildLandSel.clear();
+    _buildLandSel.clear(); _buildLandNot.clear();
     for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
   }
   const cd = (a && a.curve_deltas) || {};
@@ -1401,17 +1408,18 @@ function _cutRows(rows) {
     : rows.join("");
 }
 
-// Free cuts, then every nonland card ranked, or only the picked role slot's.
+// Free cuts, then every nonland card ranked, or only the picked slot's ("-slot": all but its).
 function _cutPanelHtml(cuts, slot) {
   if (!cuts || cuts.over <= 0) return "";
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  const picked = cuts.slots.find((s) => s.slot === slot);
+  const not = !!slot && slot.startsWith("-");
+  const picked = slot && cuts.slots.find((s) => s.slot === slot.replace(/^-/, ""));
   html += `<div class="cut-slots">` + cuts.slots.map((s) =>
-    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${s === picked && not ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   const inSlot = picked && new Set(picked.cards);
-  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name)) : cuts.ranked.slice();
+  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name) !== not) : cuts.ranked.slice();
   const sort = _DL_SORT[_buildPrefs.cutSort];
   if (sort) {
     const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
@@ -1802,6 +1810,7 @@ buildPaneEl.addEventListener("input", async (e) => {
     e.target.value = "";
     $("#buildFocusList").innerHTML = "";
     _buildFocusPool.add(v);
+    _buildOtagNot.delete(v);
     _buildOtagSel.add(v);
     _buildFocusNew.delete(v);
     await _renderThemeChips();
@@ -1832,8 +1841,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const facet = e.target.closest("[data-land-facet]");
   if (facet) {
     const f = facet.dataset.landFacet;
-    if (!_buildLandSel.delete(f)) _buildLandSel.add(f);
-    facet.setAttribute("aria-pressed", String(_buildLandSel.has(f)));
+    facet.outerHTML = (_cycleSel(_buildLandSel, _buildLandNot, f), _landFacetChip(f));
     await _runBuildSearch();
     return;
   }
@@ -1899,7 +1907,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const cutSlot = e.target.closest("[data-build-cut-slot]");
   if (cutSlot) {
     const v = cutSlot.dataset.buildCutSlot;
-    _buildCutSlot = _buildCutSlot === v ? null : v;
+    _buildCutSlot = _buildCutSlot === v ? `-${v}` : _buildCutSlot === `-${v}` ? null : v;
     await _renderBuildStep();
     return;
   }
@@ -2029,7 +2037,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const typeChip = e.target.closest("[data-build-type]");
   if (typeChip) {
     const t = typeChip.dataset.buildType;
-    typeChip.className = `chip build-otag${_toggleSel(_buildTypeSel, t)}`;
+    typeChip.className = `chip build-otag${_cycleSel(_buildTypeSel, _buildTypeNot, t)}`;
     await _runBuildSearch();
     return;
   }
@@ -2038,7 +2046,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (otag) {
     const tag = otag.dataset.buildOtag;
     _buildFocusNew.delete(tag);
-    otag.className = `chip build-otag${_toggleSel(_buildOtagSel, tag)}`;
+    otag.className = `chip build-otag${_cycleSel(_buildOtagSel, _buildOtagNot, tag)}`;
     _filterFocusChips();
     await _runBuildSearch();
     return;

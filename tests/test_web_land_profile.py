@@ -51,7 +51,7 @@ def test_land_recommendations_offer_swap_next_to_add() -> None:
 def test_land_facets_filter_the_search() -> None:
     assert "_landFacetQuery()" in _fn(BUILD, "_runBuildSearch")
     assert "land:${" in _fn(BUILD, "_landFacetQuery")
-    assert "data-land-facet=" in _fn(BUILD, "_landFacetChipsHtml")
+    assert "_landFacetChip" in _fn(BUILD, "_landFacetChipsHtml") and "data-land-facet=" in BUILD
 
 
 def test_land_step_goal_line_uses_the_manabase_summary() -> None:
@@ -133,7 +133,7 @@ def test_scoreboard_land_tile_uses_the_land_target() -> None:
 
 def test_land_step_ignores_commander_themes() -> None:
     search = _fn(BUILD, "_runBuildSearch")
-    assert 'slotPred !== "t:land" && _fChips([..._buildOtagSel]' in search
+    assert 'slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel' in search
     assert "_LAND_STEP" in _fn(BUILD, "_renderThemeChips")
 
 
