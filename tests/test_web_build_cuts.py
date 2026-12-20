@@ -55,11 +55,14 @@ def _sort_src() -> str:
 
 
 def _render(
-    tmp_path: Path, cuts: object, slot: str | None = None, view: str = "list", sort: str = "score"
+    tmp_path: Path, cuts: object, slot: str | list[str] | None = None, view: str = "list", sort: str = "score"
 ) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
+    sel = [slot] if isinstance(slot, str) else slot or []
+    inc = [x for x in sel if not x.startswith("-")]
+    exc = [x[1:] for x in sel if x.startswith("-")]
     script = tmp_path / "cuts.js"
     script.write_text(
         _fn(CORE, "escapeHtml")
@@ -76,7 +79,7 @@ def _render(
         + _fn(BUILD, "_cutRow")
         + _fn(BUILD, "_cutRows")
         + _fn(BUILD, "_cutPanelHtml")
-        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, {json.dumps(slot)}));\n"
+        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, new Set({json.dumps(inc)}), new Set({json.dumps(exc)})));\n"
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
@@ -119,6 +122,24 @@ def test_excluded_slot_lists_every_other_card(tmp_path: Path) -> None:
     assert 'chip not" data-build-cut-slot="ramp" aria-pressed="true"' in html
     assert 'data-build-cut="Card 0"' in html
     assert 'data-build-cut="Mind Stone"' not in html
+
+
+def _multi_cuts() -> dict:
+    return {**CUTS, "slots": [*CUTS["slots"], {"slot": "card_advantage", "count": 12, "target": 12, "cards": ["Card 1"]}],
+            "ranked": [*CUTS["ranked"], {"name": "Mind Stone", "score": -1, "reasons": []}]}
+
+
+def test_several_slots_can_be_excluded_at_once(tmp_path: Path) -> None:
+    html = _render(tmp_path, _multi_cuts(), ["-ramp", "-card_advantage"])
+    assert html.count(' not" data-build-cut-slot=') == 2
+    assert 'data-build-cut="Mind Stone"' not in html and 'data-build-cut="Card 1"' not in html
+    assert 'data-build-cut="Card 0"' in html
+
+
+def test_included_slots_are_or_ed(tmp_path: Path) -> None:
+    html = _render(tmp_path, _multi_cuts(), ["ramp", "card_advantage"])
+    assert 'data-build-cut="Mind Stone"' in html and 'data-build-cut="Card 1"' in html
+    assert 'data-build-cut="Card 0"' not in html
 
 
 def test_ranked_lists_every_card_with_visible_reason_chips(tmp_path: Path) -> None:
