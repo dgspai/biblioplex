@@ -1408,18 +1408,18 @@ function _cutRows(rows) {
     : rows.join("");
 }
 
-// Free cuts, then every nonland card ranked, or only the picked slot's ("-slot": all but its).
-function _cutPanelHtml(cuts, slot) {
+// Free cuts, then every nonland card ranked: in any included slot, in no excluded one.
+function _cutPanelHtml(cuts, inc, exc) {
   if (!cuts || cuts.over <= 0) return "";
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  const not = !!slot && slot.startsWith("-");
-  const picked = slot && cuts.slots.find((s) => s.slot === slot.replace(/^-/, ""));
   html += `<div class="cut-slots">` + cuts.slots.map((s) =>
-    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${s === picked && not ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${s === picked}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
-  const inSlot = picked && new Set(picked.cards);
-  const list = inSlot ? cuts.ranked.filter((c) => inSlot.has(c.name) !== not) : cuts.ranked.slice();
+    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${exc.has(s.slot) ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${inc.has(s.slot) || exc.has(s.slot)}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+  const cardsOf = (keep) => new Set(cuts.slots.filter((s) => keep.has(s.slot)).flatMap((s) => s.cards));
+  const want = inc.size && cardsOf(inc);
+  const drop = cardsOf(exc);
+  const list = cuts.ranked.filter((c) => (!want || want.has(c.name)) && !drop.has(c.name));
   const sort = _DL_SORT[_buildPrefs.cutSort];
   if (sort) {
     const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
@@ -1429,7 +1429,8 @@ function _cutPanelHtml(cuts, slot) {
     `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""), c.vs)));
 }
 
-let _buildCutSlot = null;
+const _buildCutInc = new Set();
+const _buildCutNot = new Set();
 const _TOP_SECTIONS = { favorites: "Favorites", commander: "For your commander", similar: "Like your deck", staples: "Staples" };
 
 let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
@@ -1466,7 +1467,7 @@ async function _renderBuildCutStep(body) {
     over ? _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }) : null,
     _deckEntries(Object.keys(_build.deck)),
   ]);
-  body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutSlot) : ""}
+  body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutInc, _buildCutNot) : ""}
     <h3 class="build-decklist-head">Deck${_dlSortSelect()}${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
 
@@ -1907,7 +1908,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const cutSlot = e.target.closest("[data-build-cut-slot]");
   if (cutSlot) {
     const v = cutSlot.dataset.buildCutSlot;
-    _buildCutSlot = _buildCutSlot === v ? `-${v}` : _buildCutSlot === `-${v}` ? null : v;
+    _cycleSel(_buildCutInc, _buildCutNot, v);
     await _renderBuildStep();
     return;
   }

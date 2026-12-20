@@ -60,7 +60,7 @@ def test_land_facets_negate_per_group() -> None:
 def test_cut_slot_second_tap_shows_the_rest() -> None:
     handler = BUILD[BUILD.index('closest("[data-build-cut-slot]")') :]
     handler = handler[: handler.index("return;")]
-    assert "`-${v}`" in handler
+    assert "_cycleSel(_buildCutInc, _buildCutNot" in handler
 
 
 def test_focus_resets_when_the_step_changes() -> None:
