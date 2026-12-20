@@ -435,7 +435,6 @@ async function _buildAnalyze() {
   } catch (_e) { _buildBracket = null; }
   _buildHealth = _healthMap(await cuts);
   _renderBuildScoreboard();
-  _refreshSlotGoals();
   _refreshLandGoals();
   // Refresh only the review step's analysis-driven summary (colour balance,
   // unresolved, ownership) when a later analyze lands — cheap and it avoids
@@ -1249,31 +1248,14 @@ async function _addFocusFromCard(id) {
 }
 
 async function _renderBuildStepSlots(body, slots) {
-  // Recommendations ARE a slot-filtered search now — one results area, with
-  // the filter that produced it shown and tweakable. The goal line comes
-  // from analyze deltas (not /decks/suggest).
+  // Recommendations ARE a slot-filtered search: one results area, its filter shown and
+  // tweakable. The scoreboard's slot boxes carry the goal.
   await _buildAnalyze();
   const slotPred = slots.length === 1
     ? `pred:${slots[0]}`
     : `(${slots.map((s) => `pred:${s}`).join(" or ")})`;
-  body.innerHTML = `<p class="build-slot-goals">${_buildSlotGoalsHtml(slots)}</p>` + _buildSearchPanelHtml(slotPred, true);
+  body.innerHTML = _buildSearchPanelHtml(slotPred, true);
   await _runBuildSearch();
-}
-
-// "Ramp (-12 to target)" line for the slot steps; rebuilt from the latest
-// analysis, so _buildAnalyze refreshes it after every add/remove.
-function _buildSlotGoalsHtml(slots) {
-  const deltas = (_buildAnalysis && _buildAnalysis.deltas) || {};
-  return slots.map((s) => {
-    const d = deltas[s];
-    const human = s.replace(/_/g, " ");
-    return `${escapeHtml(human)}${d != null ? ` <span class="help">(${d} to target)</span>` : ""}`;
-  }).join(" · ");
-}
-function _refreshSlotGoals() {
-  const el = $(".build-slot-goals");
-  const slots = BUILD_STEP_SLOTS[_build.step];
-  if (el && slots) el.innerHTML = _buildSlotGoalsHtml(slots);
 }
 
 async function _renderBuildStep6(body, entering) {
@@ -1485,7 +1467,6 @@ async function _renderBuildCutStep(body) {
 // repaints cheaply whenever a later analyze lands, via _renderReviewSummary.
 async function _renderBuildStep7(body) {
   body.innerHTML = `
-    <p>Happy with it? Save the build or copy the list.</p>
     <div class="build-cmd" id="buildSaveRow">${_buildSaveRowHtml()}</div>
     <div id="buildSaveStatus" class="help"></div>
     <div id="buildReviewSummary"></div>
