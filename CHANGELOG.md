@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.45.2 (2026-12-20)
+
+### Bug Fixes
+
+- **build**: Several Cut role chips can be picked at once
+  ([#77](https://github.com/dgspai/biblioplex/pull/77),
+  [`cb3d88a`](https://github.com/dgspai/biblioplex/commit/cb3d88a0879badc05d9301aee3f99c3ddd7d8777))
+
+
 ## v0.45.1 (2026-12-20)
 
 ### Bug Fixes
