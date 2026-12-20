@@ -612,3 +612,23 @@ def test_r41_lands_keep_their_other_roles() -> None:
     assert _land("When this land enters, exile target player's graveyard.\n{T}: Add {B}.") == {
         "targeted_disrupt"
     }
+
+
+def test_damage_to_each_opponent_is_not_a_wipe() -> None:
+    """Burn and drain to players (Y'shtola, Tezzeret's +2) leave the board alone."""
+    for text in (
+        "Whenever you cast a noncreature spell with mana value 3 or greater, "
+        "Y'shtola deals 2 damage to each opponent and you gain 2 life.",
+        "+2: Tezzeret deals X damage to each opponent, where X is the number of artifacts you control.",
+        "At the beginning of your upkeep, this deals 1 damage to each player.",
+    ):
+        assert classify_by_rules({"oracle_text": text, "type_line": "Creature"})["mass_disrupt"] == 0
+
+
+def test_damage_to_each_creature_is_still_a_wipe() -> None:
+    for text in (
+        "Pyroclasm deals 2 damage to each creature.",
+        "Earthquake deals X damage to each creature without flying and each player.",
+        "It deals 3 damage to each other creature.",
+    ):
+        assert classify_by_rules({"oracle_text": text, "type_line": "Sorcery"})["mass_disrupt"] > 0

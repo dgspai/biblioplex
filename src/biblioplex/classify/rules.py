@@ -354,7 +354,7 @@ MASS_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     (
         "mass:damage-each",
         re.compile(
-            r"deals? (\d+|x|that much) damage to each (other )?(creature|opponent|player)",
+            r"deals? (\d+|x|that much) damage to each (other )?creature",
             re.I,
         ),
         0.8,
@@ -425,7 +425,7 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "mass:destroy-all": "Destroys all/each permanents of a type",
     "mass:exile-all": "Exiles all/each permanents of a type",
     "mass:sac-all": "Forces each player to sacrifice",
-    "mass:damage-each": "Deals damage to each creature/opponent",
+    "mass:damage-each": "Deals damage to each creature",
     "mass:bounce-all": "Returns all permanents of a type to hand",
     "mass:minus-each": "Minus-counters on each creature",
     "mass:overload": "Overload — spell becomes mass when paid",
