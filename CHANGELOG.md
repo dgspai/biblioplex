@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.45.1 (2026-12-20)
+
+### Bug Fixes
+
+- Import commander block without Deck heading; build chips exclude on second tap
+  ([#76](https://github.com/dgspai/biblioplex/pull/76),
+  [`df000f1`](https://github.com/dgspai/biblioplex/commit/df000f14fb808b51be695105fecddf548027ccdf))
+
+
 ## v0.45.0 (2026-12-20)
 
 ### Features
