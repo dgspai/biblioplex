@@ -870,7 +870,7 @@ async function _runBuildSearch() {
   const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
   const echo = $("#bsQueryEcho");
   if (echo) {
-    echo.textContent = `filter: ${parts.join(" ")}${rampMode ? " (ramp lands only)" : ""}  ·  sort: ${sort}`;
+    echo.textContent = `filter: ${parts.join(" ")}  ·  sort: ${sort}`;
   }
   out.innerHTML = `<p class="empty">Searching…</p>`;
   _buildLastTop = null;
@@ -1583,7 +1583,7 @@ async function _renderReviewSummary() {
   const el = $("#buildReviewSummary");
   if (!el) return;
   const a = _buildAnalysis;
-  if (!a) { el.innerHTML = `<p class="empty">Add cards first — nothing to review yet.</p>`; return; }
+  if (!a) { el.innerHTML = _buildCount() ? "" : `<p class="empty">Add cards first — nothing to review yet.</p>`; return; }
   const unresolved = (a.unresolved || []).length
     ? `<div class="build-review-block"><h3>Unresolved (${a.unresolved.length})</h3>
         <p class="help">These names didn't resolve to a card — fix the spelling in an earlier step.</p>
