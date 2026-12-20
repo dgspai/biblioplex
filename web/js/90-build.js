@@ -42,8 +42,6 @@ let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
 // Second tap on a theme or type chip excludes it: those cards are hidden.
-let _buildOtagNot = new Set();
-let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 let _buildFocusPool = new Set();
 let _buildFocusNew = new Set();
@@ -160,17 +158,16 @@ async function _buildAdd(name) {
   return true;
 }
 function _resetFocus() {
-  _buildOtagSel = new Set(); _buildOtagNot = new Set(); _buildTypeSel = new Set(); _buildTypeNot = new Set();
+  _buildOtagSel = new Set(); _buildTypeSel = new Set();
   _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
 }
-// Off → include → exclude → off; returns the chip class for the new state.
-function _cycleSel(inc, exc, k) {
-  if (inc.has(k)) { inc.delete(k); exc.add(k); } else if (exc.has(k)) exc.delete(k); else inc.add(k);
-  return _selClass(inc, exc, k);
+function _clearFocusSel() {
+  _buildOtagSel.clear(); _buildTypeSel.clear();
 }
-const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not" : "";
-// The chip selection in _fChips' form: excluded values carry a leading "-".
-const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
+function _toggleSel(set, k) {
+  if (set.has(k)) set.delete(k); else set.add(k);
+  return set.has(k) ? " selected" : "";
+}
 
 function _resetBuild() {
   _build = { v: 2, step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
@@ -860,9 +857,9 @@ async function _runBuildSearch() {
   const slotChk = $("#bsSlot");
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
-  // Included themes/types are OR-ed together; excluded ones hide their cards.
-  const themes = slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
-  const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
+  // Selected themes/types are OR-ed together.
+  const themes = slotPred !== "t:land" && _fChips([..._buildOtagSel], (t) => `otag:"${t}"`);
+  const types = !slotPred.startsWith("t:") && _fChips([..._buildTypeSel], (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
@@ -1041,6 +1038,7 @@ async function _renderBuildStep() {
   const step = _build.step;
   const entering = step !== _buildPrevStep;
   _buildPrevStep = step;
+  if (entering) _clearFocusSel();
   try {
     if (step === 1) _renderBuildStep1(body);
     else if (BUILD_STEP_SLOTS[step]) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
@@ -1134,7 +1132,7 @@ async function _renderPartnerField() {
 
 // The commander's theme chips, shown in the search panel on every step so
 // any slot search can be pushed toward the commander's themes. Tags are
-// cached per commander; selection (_buildOtagSel) persists across steps.
+// cached per commander; selection resets when the step changes.
 async function _renderThemeChips() {
   const el = $("#buildThemes");
   if (!el) return;
@@ -1155,13 +1153,13 @@ async function _renderThemeChips() {
     _buildCmdTagsFor = cmdKey;
     // Reseed the candidate pool for the new commander (keeps any already
     // prioritised tags visible even if they came from a card).
-    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel, ..._buildOtagNot]);
+    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
     _buildFocusNew = new Set();
   }
   // A step re-render during the awaits above replaced this panel.
   if (!el.isConnected) return;
   // Most-represented themes first — surfaces what the deck is built around.
-  const pool = Array.from(_buildFocusPool).sort((a, b) =>
+  const pool = _focusPool().sort((a, b) =>
     (_buildTagCounts[b] || 0) - (_buildTagCounts[a] || 0) || a.localeCompare(b));
   // The search box is written once per panel; later re-renders (e.g. a
   // card added in step 1 surfaces new tags) only replace the chips, so
@@ -1180,16 +1178,34 @@ async function _renderThemeChips() {
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
   typeRow.innerHTML = _BUILD_TYPES.map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
-    return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
+    return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
   el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
-    const cls = _selClass(_buildOtagSel, _buildOtagNot, t) + (_buildFocusNew.has(t) ? " new" : "");
-    const n = _buildTagCounts[t] || 0;
+    const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
     const own = _buildOwnedTagCounts[t] || 0;
-    const total = _buildTotalTagCounts[t] || 0;
-    return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}" title="${n} in deck · ${own} owned in colours · ${total} in colours total">${escapeHtml(t)} <span class="chip-count">${n}/${own}/${total}</span></button>`;
+    return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}">${escapeHtml(t)} <span class="chip-count">${own}</span></button>`;
   }).join("");
   _filterFocusChips();
+}
+
+// Tags on the same cards (drain-life, life drain) show once, as the most readable
+// name; structural tags aren't themes. Selected chips always stay.
+const _FOCUS_META_TAGS = /^(triggered-ability|unique-type-line|intervening-if-clause|group-slug|face-commander|cycle(-.*)?)$/;
+const _tagReadability = (t) => t.length - 10 * (t.split("-").length - 1);
+function _focusPool() {
+  const keyOf = (t) => {
+    const total = _buildTotalTagCounts[t] || 0;
+    return total >= 20 ? `${_buildOwnedTagCounts[t] || 0}/${total}` : t;
+  };
+  const best = new Map();
+  for (const t of _buildOtagSel) best.set(keyOf(t), t);
+  const locked = new Set(best.keys());
+  for (const t of _buildFocusPool) {
+    const k = keyOf(t);
+    if (locked.has(k) || _FOCUS_META_TAGS.test(t)) continue;
+    if (!best.has(k) || _tagReadability(t) > _tagReadability(best.get(k))) best.set(k, t);
+  }
+  return [...best.values()];
 }
 
 // Narrow the shown Focus chips to the typed text. Selected chips always
@@ -1197,7 +1213,7 @@ async function _renderThemeChips() {
 function _filterFocusChips() {
   const q = (($("#buildFocusQ") || {}).value || "").trim().toLowerCase();
   for (const chip of document.querySelectorAll("#buildFocusChips [data-build-otag]")) {
-    chip.hidden = !!q && !chip.matches(".selected, .not") && !chip.dataset.buildOtag.toLowerCase().includes(q);
+    chip.hidden = !!q && !chip.matches(".selected") && !chip.dataset.buildOtag.toLowerCase().includes(q);
   }
 }
 
@@ -1787,7 +1803,6 @@ buildPaneEl.addEventListener("input", async (e) => {
     $("#buildFocusList").innerHTML = "";
     _buildFocusPool.add(v);
     _buildOtagSel.add(v);
-    _buildOtagNot.delete(v);
     _buildFocusNew.delete(v);
     await _renderThemeChips();
     await _runBuildSearch();
@@ -2014,7 +2029,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const typeChip = e.target.closest("[data-build-type]");
   if (typeChip) {
     const t = typeChip.dataset.buildType;
-    typeChip.className = `chip build-otag${_cycleSel(_buildTypeSel, _buildTypeNot, t)}`;
+    typeChip.className = `chip build-otag${_toggleSel(_buildTypeSel, t)}`;
     await _runBuildSearch();
     return;
   }
@@ -2023,7 +2038,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (otag) {
     const tag = otag.dataset.buildOtag;
     _buildFocusNew.delete(tag);
-    otag.className = `chip build-otag${_cycleSel(_buildOtagSel, _buildOtagNot, tag)}`;
+    otag.className = `chip build-otag${_toggleSel(_buildOtagSel, tag)}`;
     _filterFocusChips();
     await _runBuildSearch();
     return;

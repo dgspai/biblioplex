@@ -20,13 +20,16 @@ def test_owned_counts_fetched_once_per_commander_identity() -> None:
     assert "_buildCI()" in cached
 
 
-def test_focus_chip_shows_deck_over_owned() -> None:
+def test_focus_chip_shows_one_number_owned_in_colours() -> None:
+    """Three slash-separated counts needed a hover legend; owned is the actionable one."""
     body = _fn("_renderThemeChips")
-    assert "${n}/${own}/${total}" in body
+    assert '<span class="chip-count">${own}</span>' in body
     assert "_buildOwnedTagCounts[t]" in body
+    assert "title=" not in body
 
 
-def test_focus_chip_tooltip_names_all_three_counts() -> None:
-    body = _fn("_renderThemeChips")
-    assert "in deck · ${own} owned in colours · ${total} in colours total" in body
-    assert "_buildTotalTagCounts[t]" in body
+def test_synonym_and_structural_tags_are_hidden() -> None:
+    """drain-life / life drain etc. tag the same cards; unique-type-line is no theme."""
+    body = _fn("_focusPool")
+    assert "_FOCUS_META_TAGS" in body and "_buildTotalTagCounts" in body
+    assert "for (const t of _buildOtagSel)" in body  # a selected chip never disappears
