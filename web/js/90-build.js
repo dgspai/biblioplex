@@ -434,6 +434,7 @@ async function _buildAnalyze() {
   _buildHealth = _healthMap(await cuts);
   _renderBuildScoreboard();
   _refreshSlotGoals();
+  _refreshLandGoals();
   // Refresh only the review step's analysis-driven summary (colour balance,
   // unresolved, ownership) when a later analyze lands — cheap and it avoids
   // re-firing the step's heavy goldfish/combos fetch.
@@ -518,10 +519,11 @@ function _buildLandGoalsHtml() {
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
     .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k} ${have[k] || 0}/${mix[k]}</span>`)
     .join(" · ");
-  const tapped = l.taplands || 0;
+  // Tri/rainbow taplands earn their slot: shown in the count, not held against the cap.
+  const tapped = (l.etb || {}).tapped || 0;
   const mdfc = l.mdfc ? ` <span class="help">(MDFCs ${fmt(l.mdfc)})</span>` : "";
   return `<p class="build-slot-goals">lands ${fmt(_buildLandsHave())} / ${_buildLandTarget()}${mdfc} · `
-    + `<span class="${tapped > _TAPLAND_CAP ? "land-short" : ""}">taplands ${tapped} / ≤${_TAPLAND_CAP}</span></p>`
+    + `<span class="${(l.taplands || 0) > _TAPLAND_CAP ? "land-short" : ""}">tapped ${tapped}</span></p>`
     + `<p class="build-land-mix">${cats}</p>`;
 }
 // Facets for the category furthest under target; untapped only when over the tapland cap.
@@ -1258,7 +1260,6 @@ async function _renderBuildStep6(body, entering) {
     _buildLandSel.clear();
     for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
   }
-  const target = _buildLandTarget();
   const cd = (a && a.curve_deltas) || {};
   const curveNotes = Object.keys(cd).filter((k) => cd[k] > 0)
     .map((k) => `MV${k} +${cd[k]}`).join(", ");
@@ -1270,21 +1271,29 @@ async function _renderBuildStep6(body, entering) {
   const sources = await _buildManaSources();
   const chartsHtml = _renderManaRadar(pips, sources);
 
-  const need = Math.max(0, Math.round(target - _buildLandsHave()));
-  const alloc = _pipBasicAllocation(need);
-  const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
-  const fillLabel = need > 0
-    ? `Fill to ${target} lands with basics${allocTxt ? " — " + escapeHtml(allocTxt) : ""}`
-    : `Already at ${target} lands`;
-
   body.innerHTML = `
-    ${_buildLandGoalsHtml()}${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
+    <div id="buildLandGoals">${_buildLandGoalsHtml()}</div>${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
     ${chartsHtml}
-    <button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${fillLabel}</button>
+    <span id="buildFill">${_fillBasicsHtml()}</span>
     <div id="buildSwapNote" class="help"></div>
     ${_landFacetChipsHtml()}
     ${_buildSearchPanelHtml("t:land", true)}`;
   await _runBuildSearch();
+}
+
+function _fillBasicsHtml() {
+  const target = _buildLandTarget();
+  const need = Math.max(0, Math.round(target - _buildLandsHave()));
+  const alloc = _pipBasicAllocation(need);
+  const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
+  const label = need > 0 ? `Add ${escapeHtml(allocTxt)}` : `${target} lands`;
+  return `<button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${label}</button>`;
+}
+function _refreshLandGoals() {
+  const goals = $("#buildLandGoals");
+  if (goals) goals.innerHTML = _buildLandGoalsHtml();
+  const fill = $("#buildFill");
+  if (fill) fill.innerHTML = _fillBasicsHtml();
 }
 
 // Combos in the deck, then one card away: missing card owned (+ add) or to buy.
