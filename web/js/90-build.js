@@ -851,7 +851,7 @@ async function _runBuildSearch() {
   const slotPred = body.dataset.slot || "";
   const parts = [];
   const q = ($("#bsQ").value || "").trim();
-  if (q) parts.push(q);
+  if (q) parts.push(`(${q})`);
   if ($("#bsLegal") && $("#bsLegal").checked) {
     parts.push("f:commander");
     await _ensureCmdCard();
