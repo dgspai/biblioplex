@@ -115,6 +115,9 @@ def parse_sections(text: str) -> DeckSections:
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
         if not stripped:
+            # Exports often skip the `Deck` heading after the commander block.
+            if current in ("commander", "companion") and buckets[current]:
+                current = "main"
             continue
 
         target = _SECTIONS.get(stripped.rstrip(":").strip().lower())

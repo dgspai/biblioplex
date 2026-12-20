@@ -32,4 +32,4 @@ def test_synonym_and_structural_tags_are_hidden() -> None:
     """drain-life / life drain etc. tag the same cards; unique-type-line is no theme."""
     body = _fn("_focusPool")
     assert "_FOCUS_META_TAGS" in body and "_buildTotalTagCounts" in body
-    assert "for (const t of _buildOtagSel)" in body  # a selected chip never disappears
+    assert "for (const t of [..._buildOtagSel, ..._buildOtagNot])" in body  # a selected chip never disappears

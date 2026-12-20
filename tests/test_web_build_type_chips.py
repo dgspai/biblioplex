@@ -22,7 +22,7 @@ def test_selected_types_are_or_ed_into_the_search() -> None:
     body = _fn("_runBuildSearch")
     assert "_buildTypeSel" in body and "t:" in body
     # Hidden on type-slot steps (land), so it must not filter there either.
-    assert '!slotPred.startsWith("t:") && _fChips([..._buildTypeSel]' in body
+    assert '!slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel' in body
 
 
 def test_type_chip_click_toggles_and_searches() -> None:
@@ -38,18 +38,29 @@ def test_reset_clears_type_selection() -> None:
         assert f"{s} = new Set()" in reset
 
 
-def test_chips_are_or_ed_includes_only() -> None:
-    """Excluding is for the search box (`-otag:x`); a chip is on or off."""
+def test_chips_include_then_exclude() -> None:
+    """Off -> include -> exclude -> off; excluded chips reach the query as `-term`."""
     body = _fn("_runBuildSearch")
-    assert "_fChips([..._buildOtagSel]" in body and "_fChips([..._buildTypeSel]" in body
-    assert "_buildOtagNot" not in BUILD and "_buildTypeNot" not in BUILD and "_cycleSel" not in BUILD
+    assert "_fChips(_buildSel(_buildOtagSel, _buildOtagNot)" in body
+    assert "_fChips(_buildSel(_buildTypeSel, _buildTypeNot)" in body
 
 
-def test_chip_taps_toggle() -> None:
-    for attr in ("[data-build-type]", "[data-build-otag]"):
+def test_chip_taps_cycle() -> None:
+    for attr in ("[data-build-type]", "[data-build-otag]", "[data-land-facet]"):
         handler = BUILD[BUILD.index(f'closest("{attr}")') :]
         handler = handler[: handler.index("return;")]
-        assert "_toggleSel(" in handler
+        assert "_cycleSel(" in handler
+
+
+def test_land_facets_negate_per_group() -> None:
+    body = _fn("_landFacetQuery")
+    assert "_buildSel(_buildLandSel, _buildLandNot)" in body and "_fChips(" in body
+
+
+def test_cut_slot_second_tap_shows_the_rest() -> None:
+    handler = BUILD[BUILD.index('closest("[data-build-cut-slot]")') :]
+    handler = handler[: handler.index("return;")]
+    assert "`-${v}`" in handler
 
 
 def test_focus_resets_when_the_step_changes() -> None:
@@ -57,4 +68,5 @@ def test_focus_resets_when_the_step_changes() -> None:
     body = _fn("_renderBuildStep")
     assert "if (entering) _clearFocusSel();" in body
     clear = _fn("_clearFocusSel")
-    assert "_buildOtagSel.clear()" in clear and "_buildTypeSel.clear()" in clear
+    for name in ("_buildOtagSel", "_buildTypeSel", "_buildOtagNot", "_buildTypeNot"):
+        assert name in clear
