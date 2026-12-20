@@ -1433,13 +1433,14 @@ function _topSectionsHtml(top) {
   return html;
 }
 
-// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other.
+// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other;
+// "Owned only" drops the to-buy half.
 async function _nearCombos(decklist) {
   const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ decklist }),
   }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
-  const [owned, buy] = await Promise.all([_nearCombo(true), _nearCombo(false)]);
+  const [owned, buy] = await Promise.all([_nearCombo(true), _buildPrefs.bsOwned ? [] : _nearCombo(false)]);
   return owned.concat(buy);
 }
 
