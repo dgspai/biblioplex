@@ -6,13 +6,14 @@ Pure; ``POST /decks/recommendations`` gathers candidates and hands them here.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .cuts import _curve_key
 
 # ponytail: hand-set weights (sum 100); tune against real builds if they mislead.
 WEIGHTS = {"synergy": 35, "likeness": 30, "fit": 20, "popularity": 15}
+TRIGGER_BOOST = 0.3  # synergy added for a card that sets off the commander's cast trigger
 LIKENESS_FULL = 4.0  # summed similarity to deck spells that counts as a full match
 FIT_SPAN = 2  # stat_fit clamps to [-2, 2]
 
@@ -30,6 +31,7 @@ class Candidate:
     seeds: Sequence[str] = field(default_factory=list)  # deck spells it is near, nearest first
     staple: bool = False  # among the best EDHREC ranks that match the filter
     favorite: bool = False  # marked by the user; filed first whatever its signals
+    triggers: bool | None = None  # sets off the commander's cast trigger; None: it has none
 
 
 def similar_reason(seed_names: Sequence[str]) -> str:
@@ -40,6 +42,16 @@ def similar_reason(seed_names: Sequence[str]) -> str:
 
 def tags_reason(tags_rarest_first: Sequence[str]) -> str:
     return tags_rarest_first[0].replace("-", " ") if tags_rarest_first else ""
+
+
+def _with_trigger(c: Candidate) -> Candidate:
+    """Boost a card that triggers the commander; a cast-trigger tag alone earns a miss nothing."""
+    if c.triggers:
+        return replace(c, synergy=c.synergy + TRIGGER_BOOST)
+    if c.triggers is None:
+        return c
+    tags = [t for t in c.tags if "cast trigger" not in t]
+    return replace(c, tags=tags, synergy=c.synergy if tags else 0.0)
 
 
 def stat_fit(
@@ -84,11 +96,12 @@ def rank_sections(
     buckets: dict[str, list[tuple[int, str, dict[str, Any]]]] = {
         "favorites": [], "commander": [], "similar": [], "staples": []
     }
-    for c in candidates:
+    for c in map(_with_trigger, candidates):
         parts = score_parts(c, deltas, curve_deltas, max_rank)
         score = round(sum(WEIGHTS[k] * v for k, v in parts.items()))
         if c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
-            key, reason = "commander", tags_reason(c.tags)
+            fallback = "triggers commander" if c.triggers else ""
+            key, reason = "commander", tags_reason(c.tags) or fallback
         elif c.likeness:
             key, reason = "similar", similar_reason(c.seeds)
         elif c.staple or c.favorite:
