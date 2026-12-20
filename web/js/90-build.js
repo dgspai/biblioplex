@@ -1322,7 +1322,7 @@ function _refreshLandGoals() {
 }
 
 // Combos in the deck, then one card away: missing card owned (+ add) or to buy.
-// Each row opens the combo in the Combos tab; the build is kept in localStorage.
+// A row opens the combo in a dialog (openComboDialog); its href still opens the Combos tab.
 function _comboLink(c, title, extra) {
   const res = (c.results || []).join(", ");
   return `<li><a class="build-combo" href="?tab=combos&combo=${encodeURIComponent(c.id)}">
