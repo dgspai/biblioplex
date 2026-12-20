@@ -317,3 +317,23 @@ def test_vs_never_names_the_cuts_own_surplus_as_the_keeps_edge() -> None:
     narset, strionic = out["ranked"]
     assert narset["name"] == "Narset" and narset["score"] == strionic["score"]
     assert narset["vs"] == [{"name": "Strionic", "why": ""}]
+
+
+def test_cards_that_trigger_the_commander_outrank_ones_that_do_not() -> None:
+    from biblioplex.decklist.cast_trigger import cast_trigger
+
+    text = "Whenever you cast a noncreature spell with mana value 3 or greater, deals 2."
+    cards = [
+        _card("Deep Analysis", ["card_advantage"], cmc=4, type_line="Sorcery"),
+        _card("Night's Whisper", ["card_advantage"], cmc=2, type_line="Sorcery"),
+    ]
+    plain = _run(cards, curve_deltas={**CURVE_OK, "4": 1})
+    assert plain["ranked"][0]["name"] == "Deep Analysis"
+    res = _run(
+        cards,
+        curve_deltas={**CURVE_OK, "4": 1},
+        trigger=cast_trigger([text]),
+        similar={("deep analysis", "night's whisper"): (0.1, False)},
+    )
+    assert [r["name"] for r in res["ranked"]] == ["Night's Whisper", "Deep Analysis"]
+    assert res["ranked"][0]["vs"][0]["why"] == "triggers commander"

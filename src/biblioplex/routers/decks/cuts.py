@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from biblioplex.classify.rules import TARGETS
+from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.cuts import suggest_cuts
 from biblioplex.decklist.legality import check_legality
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
@@ -208,6 +209,7 @@ async def decklist_cuts(
                 "labels": list(row.predicted_labels or []),
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
+                "type_line": row.type_line,
                 "produced_mana": getattr(row, "produced_mana", None),
                 "edhrec_rank": getattr(row, "edhrec_rank", None),
             }
@@ -227,6 +229,7 @@ async def decklist_cuts(
         focus_tags=focus_tags,
         similar=similar,
         theme_dist=theme_dist,
+        trigger=cast_trigger(getattr(c, "oracle_search", None) for c in commanders),
     )
     result["unresolved"] = unresolved
     return result
