@@ -12,7 +12,12 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from biblioplex.decklist.bracket import SIGNAL_TAG_SLUGS, estimate_bracket, to_payload
+from biblioplex.decklist.bracket import (
+    LAND_TUTOR_TAG,
+    SIGNAL_TAG_SLUGS,
+    estimate_bracket,
+    to_payload,
+)
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
@@ -47,12 +52,15 @@ _COMBOS_COUNT_SQL = (
 # name-based via ``estimate_bracket`` since it has no Tagger equivalent.
 # Bug.27 rule: `CAST(:X AS TYPE)` not `:X::TYPE` (text() drops the bindparam).
 _BRACKET_TAG_COUNTS_SQL = (
-    "SELECT DISTINCT oracle_id, tag "
-    "FROM oracle_tags "
-    "WHERE oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
-    "  AND tag IN ("
+    "SELECT DISTINCT t.oracle_id, t.tag "
+    "FROM oracle_tags t "
+    "WHERE t.oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
+    "  AND t.tag IN ("
     "    :slug_fast_mana, :slug_mld, :slug_tutors, :slug_extra_turns"
     "  )"
+    "  AND NOT (t.tag = :slug_tutors AND EXISTS ("
+    "    SELECT 1 FROM oracle_tags l WHERE l.oracle_id = t.oracle_id AND l.tag = :slug_land_tutor"
+    "  ))"
 )
 
 
@@ -118,6 +126,7 @@ async def decklist_bracket(
                 "slug_mld": SIGNAL_TAG_SLUGS["mld"],
                 "slug_tutors": SIGNAL_TAG_SLUGS["tutors"],
                 "slug_extra_turns": SIGNAL_TAG_SLUGS["extra_turns"],
+                "slug_land_tutor": LAND_TUTOR_TAG,
             }
             name_by_oid = {str(r.row.oracle_id): r.row.name for r in resolved_rows}
             slug_to_signal = {v: k for k, v in SIGNAL_TAG_SLUGS.items()}

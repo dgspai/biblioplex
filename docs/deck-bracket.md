@@ -24,7 +24,7 @@ formula.
 | `game_changers` | Hand-curated list of ~40 cards from WOTC's Sept-2024 announcement | Kept as a `frozenset` at module import — WOTC's list is authoritative, no Tagger equivalent exists. Additive with the other lists — a card can be both a game-changer and fast mana. |
 | `fast_mana` | Scryfall Tagger `fast-mana` slug, replacing an earlier curated list | Sol Ring, Mana Crypt, Ancient Tomb, Chrome Mox, Jeweled Lotus, Lion's Eye Diamond, ... New printings are picked up automatically via the next oracle-tag ingest. |
 | `mld` | Scryfall Tagger `mass-land-destruction` slug | Armageddon, Ravages of War, Jokulhaups, Obliterate, ... |
-| `tutors` | Scryfall Tagger `tutor` slug | Broader than the earlier curated list — includes narrow tutors that Tagger community classifies as tutors. |
+| `tutors` | Scryfall Tagger `tutor` slug, minus cards also tagged `tutor-land` | Broader than the earlier curated list — includes narrow tutors that Tagger community classifies as tutors. Land search (fetchlands, Cultivate, Path to Exile) carries `tutor` too and is left out. |
 | `extra_turns` | Scryfall Tagger `extra-turn` slug | Time Warp, Temporal Manipulation, Alrund's Epiphany, ... |
 | `combos` | Count from the combos table, filtered to combos whose full card set is a subset of the deck (`combos.oracle_ids <@ deck_oracle_ids`) and whose generic requirements (e.g. "1x Persist Creature") other deck cards meet; requirements we can't check count as met | Only surfaces when `COMBOS_SOURCE_URL` is set + a refresh has completed. Combo count is the strongest single signal in the ladder below. |
 

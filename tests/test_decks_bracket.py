@@ -322,6 +322,9 @@ async def test_d15_25_router_fires_tag_counts_sql_with_slugs(app: FastAPI) -> No
     assert params["slug_fast_mana"] == "fast-mana"
     assert params["slug_mld"] == "mass-land-destruction"
     assert params["slug_extra_turns"] == "extra-turn"
+    # Fetchlands, Path to Exile and Cultivate carry `tutor` too; land search isn't a tutor here.
+    assert params["slug_land_tutor"] == "tutor-land"
+    assert "AND NOT (t.tag = :slug_tutors AND EXISTS" in sql and ":slug_land_tutor" in sql
 
 
 @pytest.mark.asyncio

@@ -114,6 +114,8 @@ SIGNAL_TAG_SLUGS: dict[str, str] = {
     "tutors": "tutor",
     "extra_turns": "extra-turn",
 }
+# Land search (fetchlands, Cultivate, Path) is tagged `tutor` too; not a bracket tutor.
+LAND_TUTOR_TAG = "tutor-land"
 
 
 @dataclass(frozen=True)
