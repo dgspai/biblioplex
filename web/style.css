@@ -612,7 +612,7 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 /* Tab switcher between Search (main grid) and Decklist (single-column form). */
 
 .compare-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.compare-inputs label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--fg-muted); }
+.compare-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .compare-inputs textarea { width: 100%; resize: vertical; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elev); color: var(--fg); font: var(--fs-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #compareResult { margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
 .compare-section h3 { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--fg-muted); font-weight: 500; }
@@ -1351,3 +1351,4 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .deck-bracket-why li span.help { display: block; }
 @media (max-width: 600px) { .deck-bracket-why dl { grid-template-columns: 1fr; } .deck-bracket-why dd { margin-bottom: 6px; } }
 .build-more { display: block; margin: 8px auto; }
+@media (max-width: 600px) { .compare-inputs { grid-template-columns: 1fr; } }

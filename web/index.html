@@ -87,12 +87,14 @@
   <section id="comparePane" class="page" aria-label="Deck compare" hidden>
     <form id="compareForm">
       <div class="compare-inputs">
-        <label>Deck A
-          <textarea id="compareA" name="a" rows="14" placeholder="1 Sol Ring&#10;1 Cultivate"></textarea>
-        </label>
-        <label>Deck B
-          <textarea id="compareB" name="b" rows="14" placeholder="1 Sol Ring&#10;1 Rampant Growth"></textarea>
-        </label>
+        <div class="compare-side">
+          <select id="compareAPick" data-compare-pick="compareA" aria-label="Deck A"><option value="">Deck A</option></select>
+          <textarea id="compareA" name="a" rows="14" aria-label="Deck A list" placeholder="1 Sol Ring&#10;1 Cultivate"></textarea>
+        </div>
+        <div class="compare-side">
+          <select id="compareBPick" data-compare-pick="compareB" aria-label="Deck B"><option value="">Deck B</option></select>
+          <textarea id="compareB" name="b" rows="14" aria-label="Deck B list" placeholder="1 Sol Ring&#10;1 Rampant Growth"></textarea>
+        </div>
       </div>
       <div class="deck-actions">
         <button type="submit">Compare</button>

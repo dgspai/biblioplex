@@ -260,6 +260,7 @@ const _TAB_NAMES = (() => {
 // Arrow bodies defer the lookup, so hoisting order does not matter.
 const _TAB_LOADERS = {
   combos: () => { if (!_combosLoaded) runCombosSearch(); },
+  compare: () => _fillCompareDecks(),
   inventory: () => { if (!_invLoaded) { _invLoaded = true; refreshInventoryView(); } },
   wishlist: () => { if (!_wlLoaded) { _wlLoaded = true; refreshWishlistView(); } },
   decks: () => { refreshDecksList(); _refreshDeckEvalIfShown(); },
