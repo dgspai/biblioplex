@@ -2049,15 +2049,22 @@ buildPaneEl.addEventListener("click", async (e) => {
     catch (_e) { $("#buildSaveStatus").textContent = "Copy failed — select the text manually."; }
     return;
   }
+  const openDeck = e.target.closest("[data-open-deck]");
+  if (openDeck) {
+    e.preventDefault();
+    _setTab("decks");
+    await _loadDeck(openDeck.dataset.openDeck);
+    return;
+  }
   if (e.target.closest("#buildSaveDeck")) {
     const name = ($("#buildSaveName").value || "New EDH deck").trim();
     const st = $("#buildSaveStatus");
     try {
-      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null });
+      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null, message: "build" });
       _build.sourceId = deck.id; _build.sourceName = deck.name;
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
-      st.innerHTML = `Saved as <strong>${escapeHtml(deck.name)}</strong>. Open the Decks tab to evaluate it.`;
+      st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>.`;
     } catch (err) { st.textContent = "Save failed: " + (err.message || "error"); }
     return;
   }
@@ -2066,7 +2073,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const st = $("#buildSaveStatus");
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
-        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null });
+        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null, message: "build" });
       _build.sourceName = deck.name;
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>.`;

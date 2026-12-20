@@ -45,3 +45,17 @@ def test_save_row_sits_above_the_review_summary() -> None:
     step = _fn(BUILD, "_renderBuildStep7")
     assert step.index('id="buildSaveRow"') < step.index('id="buildReviewSummary"')
     assert step.index('id="buildSaveStatus"') < step.index('id="buildReviewSummary"')
+
+
+def test_wizard_saves_are_labelled_build_in_version_history() -> None:
+    """Version history showed "paste" for a deck the wizard built."""
+    handlers = BUILD[BUILD.index('closest("#buildSaveDeck")') :]
+    assert handlers.count('message: "build"') == 2
+
+
+def test_saved_message_opens_the_deck() -> None:
+    save = BUILD[BUILD.index('closest("#buildSaveDeck")') :]
+    save = save[: save.index("return;")]
+    assert 'data-open-deck="${escapeHtml(deck.id)}"' in save and "Open the Decks tab" not in save
+    handler = BUILD[BUILD.index('closest("[data-open-deck]")') :][:300]
+    assert '_setTab("decks")' in handler and "_loadDeck(" in handler
