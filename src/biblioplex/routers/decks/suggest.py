@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from biblioplex.classify.rules import TARGETS
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _decorate, _Engine, get_read_engine
@@ -145,7 +144,7 @@ async def suggest_decklist(
     return {
         "object": "deck_suggestions",
         "deltas": t.deltas,
-        "targets": dict(TARGETS),
+        "targets": t.targets,
         "suggestions": suggestions,
         "commander_color_identity": commander_ci,
         "unresolved": t.unresolved,

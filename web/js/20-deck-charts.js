@@ -12,15 +12,23 @@ function _deltaClass(delta) {
   return "zero";
 }
 
-// Hover explanations for each deck class (edh-guide.md §4/§5).
-const _SLOT_HELP = {
-  ramp: "Mana acceleration — extra mana to deploy multiple spells per turn cycle. Target 10-12, prioritise the 2-mana slot.",
-  card_advantage: "Net-positive card draw (draw 2+). Cantrips that only replace themselves don't count. Target 12.",
-  targeted_disrupt: "Targeted, one-for-one interaction — spot removal, counterspells, phase-outs. Target 12.",
-  mass_disrupt: "Mass resets — board wipes, artifact/enchantment sweepers, graveyard hate. Target 6.",
-  plan: "The deck's core: synergy pieces, payoffs and win conditions. Target 30.",
-  land: "Your mana base — the land count this curve wants.",
-};
+const _BRACKET_SIGNALS = [["game_changers", "Game changers"], ["fast_mana", "Fast mana"], ["tutors", "Tutors"], ["extra_turns", "Extra turns"], ["mld", "Land destruction"]];
+
+// The bracket estimate as a disclosure: the cards behind each signal and the combos it counted.
+function bracketHtml(b, total) {
+  const label = b ? bracketLabel(b.bracket, total) : "";
+  if (!label) return "";
+  const cards = b.cards || {};
+  const rows = _BRACKET_SIGNALS.filter(([k]) => (cards[k] || []).length)
+    .map(([k, name]) => `<dt>${name}</dt><dd>${cards[k].map(escapeHtml).join(", ")}</dd>`);
+  const combos = (b.combos || []).map((c) => `<li>${escapeHtml(c.cards.join(" + "))}`
+    + `${c.unchecked ? ' <em class="help">not checked</em>' : ""}`
+    + `${c.prereqs ? `<span class="help">${escapeHtml(c.prereqs)}</span>` : ""}</li>`).join("");
+  const notes = (b.notes || []).map((n) => `<p>${escapeHtml(n)}</p>`).join("");
+  return `<details class="deck-bracket"><summary>${label}</summary><div class="deck-bracket-why">${notes}`
+    + `${rows.length ? `<dl>${rows.join("")}</dl>` : ""}`
+    + `${combos ? `<h4>Combos</h4><ul>${combos}</ul>` : ""}</div></details>`;
+}
 
 // `interactive` (step-8 review): render each slot as a button carrying
 // data-build-slot, so clicking it highlights that slot's cards in the
@@ -45,8 +53,8 @@ function _renderDeckSlots(body, interactive) {
       <span class="deck-slot-count">${count} ${escapeHtml(targetTxt)}</span>
       ${deltaTxt}`;
     return interactive
-      ? `<button type="button" class="deck-slot build-slot-btn ${cls}${_buildActiveSlot === lab ? " active" : ""}" data-build-slot="${escapeHtml(lab)}" title="${escapeHtml(_SLOT_HELP[lab] || "")}">${inner}</button>`
-      : `<div class="deck-slot ${cls}" title="${escapeHtml(_SLOT_HELP[lab] || "")}">${inner}</div>`;
+      ? `<button type="button" class="deck-slot build-slot-btn ${cls}${_buildActiveSlot === lab ? " active" : ""}" data-build-slot="${escapeHtml(lab)}">${inner}</button>`
+      : `<div class="deck-slot ${cls}">${inner}</div>`;
   }).join("");
   return `<div class="deck-slots" aria-label="Slot counts vs targets">${cells}</div>`;
 }

@@ -44,13 +44,10 @@ def test_search_filters_colourless_commander_to_colourless_cards() -> None:
     assert "if (ci) parts.push" not in body
 
 
-def test_slot_goal_line_refreshes_after_every_analyze() -> None:
-    """The "Ramp (-12 to target)" header was rendered once per step, so it went
-    stale as cards were added; _buildAnalyze must repaint it."""
-    start = JS.index("async function _buildAnalyze")
-    body = JS[start : JS.index("\n}\n", start)]
-    assert "_refreshSlotGoals()" in body
-    assert "function _buildSlotGoalsHtml" in JS
+def test_slot_steps_lean_on_the_scoreboard() -> None:
+    """The slot boxes above already show "ramp 2 / 12 -10"; a goal line repeated it."""
+    assert "_buildSlotGoalsHtml" not in JS and "_refreshSlotGoals" not in JS
+    assert "Happy with it?" not in JS
 
 
 def _load_saved_deck() -> str:

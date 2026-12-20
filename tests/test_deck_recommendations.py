@@ -101,3 +101,14 @@ def test_reasons() -> None:
     assert similar_reason(["A", "B", "C", "D"]) == "like A, B +2"
     assert tags_reason(["synergy-token", "ramp"]) == "synergy token"
     assert tags_reason([]) == ""
+
+
+def test_cast_trigger_boosts_matches_and_demotes_trigger_tag_only_misses() -> None:
+    out = _rank([
+        _cand("hit", synergy=0.1, triggers=True),
+        _cand("miss", synergy=0.8, tags=["cast trigger"], triggers=False),
+        _cand("miss-other", synergy=0.8, tags=["cast trigger", "typal-ninja"], triggers=False),
+    ])
+    got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
+    assert got["commander"] == [("id-miss-other", "typal ninja"), ("id-hit", "triggers commander")]
+    assert not got["similar"] and not got["staples"]

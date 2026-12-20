@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from biblioplex.classify.rules import TARGETS
+
 # Human labels for the four functional slots whose under-target is a hard
 # warning. ``plan`` is the "meat" — light on plan is worth noting but never
 # a warning, so it sits out of this map.
@@ -35,6 +37,12 @@ def land_target(curve: dict[str, int], commander_cmc: float = 0) -> int:
     avg = sum(q * int(mv.rstrip("+")) for mv, q in curve.items()) / n if n else 3
     t = 34 if avg < 2.5 else 37 if avg <= 3.5 else 39
     return max(t, 40) if commander_cmc >= 5 else t
+
+
+def role_targets(lands: int, commanders: int = 1) -> dict[str, int]:
+    """TARGETS with ``plan`` as what the lands and the other four roles leave of the deck."""
+    fixed = {k: v for k, v in TARGETS.items() if k != "plan"}
+    return {**fixed, "plan": max(0, 100 - commanders - lands - sum(fixed.values()))}
 
 
 def _curve_peak(curve: dict[str, int]) -> str | None:

@@ -20,8 +20,8 @@ from uuid import UUID
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from biblioplex.classify.rules import LABELS, TARGETS
-from biblioplex.decklist.evaluate import land_target
+from biblioplex.classify.rules import LABELS
+from biblioplex.decklist.evaluate import land_target, role_targets
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import DeckSections, parse_sections, subtract_entries
@@ -182,6 +182,8 @@ class _Tally:
         "seen_ids",
         "unresolved",
         "deltas",
+        "targets",
+        "land_target",
     )
 
     def __init__(
@@ -193,6 +195,8 @@ class _Tally:
         cards_out: list[dict[str, Any]],
         seen_ids: set[UUID],
         unresolved: list[str],
+        commanders: int = 1,
+        commander_cmc: float = 0,
     ) -> None:
         self.counts = counts
         self.curve = curve
@@ -200,13 +204,17 @@ class _Tally:
         self.cards_out = cards_out
         self.seen_ids = seen_ids
         self.unresolved = unresolved
-        self.deltas = {lab: counts[lab] - target for lab, target in TARGETS.items()}
+        self.land_target = land_target(curve, commander_cmc)
+        self.targets = role_targets(self.land_target, commanders)
+        self.deltas = {lab: counts[lab] - target for lab, target in self.targets.items()}
 
 
 def _tally(
     entries: list[Any],
     resolved_rows: list[Any],
     unresolved_from_fetch: list[str],
+    commanders: int = 1,
+    commander_cmc: float = 0,
 ) -> _Tally:
     """Shared tally loop used by /analyze and /suggest.
 
@@ -278,6 +286,8 @@ def _tally(
         cards_out=cards_out,
         seen_ids=seen_ids,
         unresolved=unresolved,
+        commanders=commanders,
+        commander_cmc=commander_cmc,
     )
 
 
@@ -539,21 +549,27 @@ async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
     resolved_rows, unresolved_from_fetch = await resolve_and_fetch_deck_rows(
         conn, names
     )
-    t = _tally(entries, resolved_rows, unresolved_from_fetch)
     rows = {r.input_name.lower(): r.row for r in resolved_rows}
     cmd = rows.get(sections.commander[0].name.lower()) if sections.commander else None
+    t = _tally(
+        entries,
+        resolved_rows,
+        unresolved_from_fetch,
+        commanders=max(1, len(sections.commander)),
+        commander_cmc=float(getattr(cmd, "cmc", 0) or 0),
+    )
     inventory_summary, missing_cards = await _compute_deck_inventory_coverage(
         conn, entries, resolved_rows
     )
     return {
         "object": "deck_analysis",
         "counts": t.counts,
-        "targets": dict(TARGETS),
+        "targets": t.targets,
         "deltas": t.deltas,
         "curve": t.curve,
         "curve_targets": dict(_CURVE_TARGETS),
         "curve_deltas": _curve_deltas(t.curve),
-        "land_target": land_target(t.curve, float(getattr(cmd, "cmc", 0) or 0)),
+        "land_target": t.land_target,
         "pips": t.pips,
         "lands": _land_summary(t.cards_out),
         "cards": t.cards_out,

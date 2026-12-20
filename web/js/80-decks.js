@@ -542,12 +542,6 @@ function _renderDeckDetail(deck) {
     <div id="deckBranchNav" class="deck-branch-nav"></div>
     <div id="deckCards"></div>
 
-    <h3>Evaluation</h3>
-    <div class="deck-eval-head">
-      <button type="button" id="deckEvalBtn" class="btn btn--ghost btn--sm">Evaluate</button>
-    </div>
-    <div id="deckEval"></div>
-
     <h3>Versions</h3>
     <div id="deckVersionsSection">
       ${_renderTimelineFilterChips()}
@@ -558,55 +552,11 @@ function _renderDeckDetail(deck) {
   _renderBranchNav();
 }
 
-// ---- Deck evaluation (GET /decks/:id/evaluate) --------------------------
-//
-// Summary + guide-driven tips for HEAD. The server does all the grading
-// (decklist/evaluate.py); this only renders. `warn` tips are the guide's
-// non-negotiables (lands, functional slots), `info` are shaping notes.
-
-function _renderDeckEval(res) {
-  const el = $("#deckEval");
-  if (!el) return;
-  const s = res.summary || {};
-  const slots = s.slots || {};
-  const slotRows = Object.keys(slots).map((lab) => {
-    const v = slots[lab];
-    const cls = v.delta < 0 ? "deck-eval-under" : "";
-    const sign = v.delta > 0 ? "+" : "";
-    return `<tr><td>${escapeHtml(lab.replace(/_/g, " "))}</td>
-      <td class="qty">${v.count}</td><td class="qty">${v.target}</td>
-      <td class="qty ${cls}">${sign}${v.delta}</td></tr>`;
-  }).join("");
-  const tips = (res.tips || []).map((t) =>
-    `<li class="deck-eval-tip deck-eval-${escapeHtml(t.severity)}">${escapeHtml(t.message)}</li>`
-  ).join("");
-  const cov = s.coverage_pct != null ? ` · ${formatPct(s.coverage_pct)} owned` : "";
-  const peak = s.curve_peak != null ? `MV${escapeHtml(String(s.curve_peak))}` : "—";
-  el.innerHTML = `
-    <p class="help">${plural(s.total_cards, "card")} · ${s.lands} lands · ${s.nonland} nonland · curve peak ${peak}${cov}</p>
-    <table class="deck-eval-slots"><thead><tr>
-      <th>Slot</th><th>Have</th><th>Target</th><th>&Delta;</th>
-    </tr></thead><tbody>${slotRows}</tbody></table>
-    ${tips ? `<ul class="deck-eval-tips">${tips}</ul>` : `<p class="empty">On template — no tips.</p>`}`;
-}
-
-// F15: the Evaluation panel is cached in the DOM; ownership changes made
-// elsewhere (an inventory import) leave it stale ("0% owned" beside a list
-// that says 32%). Re-run it when the Decks tab is re-entered with it showing.
-function _refreshDeckEvalIfShown() {
-  const el = $("#deckEval");
-  if (_deckSelectedId && el && el.children.length > 0) _loadDeckEval(_deckSelectedId);
-}
-
-async function _loadDeckEval(deckId) {
-  const el = $("#deckEval");
-  if (el) el.innerHTML = `<p class="empty">Evaluating…</p>`;
-  try {
-    const res = await api(`/decks/${encodeURIComponent(deckId)}/evaluate`);
-    _renderDeckEval(res);
-  } catch (err) {
-    if (el) el.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
-  }
+// The guide's tips for HEAD (decklist/evaluate.py grades): warn = non-negotiables, info = shaping notes.
+function _deckTipsHtml(ev) {
+  const tips = (ev && ev.tips) || [];
+  return tips.length ? `<ul class="deck-eval-tips">${tips.map((t) =>
+    `<li class="deck-eval-tip deck-eval-${escapeHtml(t.severity)}">${escapeHtml(t.message)}</li>`).join("")}</ul>` : "";
 }
 
 // ---- D19.22: deck card table --------------------------------------------
@@ -917,26 +867,20 @@ async function _renderDeckStats(deck) {
   const el = $("#deckScoreboard");
   if (!el || !deck || !deck.decklist) return;
   try {
-    const a = await fetch("/api/decks/analyze", {
+    const post = (path) => fetch(`/api/decks/${path}`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist }),
-    }).then((r) => (r.ok ? r.json() : null));
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [a, b, combos, ev] = await Promise.all([post("analyze"), post("bracket"), post("combos"),
+      api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null)]);
     if (!a) { el.innerHTML = ""; return; }
     const lands = (a.counts && a.counts.land) || 0;
     const nonland = Object.values(a.curve || {}).reduce((s, v) => s + v, 0);
-    const b = await fetch("/api/decks/bracket", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decklist: deck.decklist }),
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const total = deck.total_cards ?? nonland + lands;
-    const bl = b ? bracketLabel(b.bracket, total) : "";
-    const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
-    const combos = await fetch("/api/decks/combos", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decklist: deck.decklist }),
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket}</p>`
+    const bracket = bracketHtml(b, total);
+    el.innerHTML = `<div class="help deck-stats">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket ? " · " + bracket : ""}</div>`
       + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
+      + _deckTipsHtml(ev)
       + _renderLandSummary(a.lands)
       + _renderComboPanel(combos && combos.combos, null);
   } catch (_e) { el.innerHTML = ""; }
@@ -1523,13 +1467,6 @@ if (deckDetailEl) {
   deckDetailEl.addEventListener("click", async (e) => {
     if (e.target.closest("#deckMetaSave")) {
       await _saveDeckMeta();
-      return;
-    }
-    // Evaluate HEAD against the edh-guide.md template — summary + tips.
-    // Button-triggered (not part of the deck-open fetch) so opening a deck
-    // stays a cheap read.
-    if (e.target.closest("#deckEvalBtn")) {
-      await _loadDeckEval(_deckSelectedId);
       return;
     }
     // Seed the Decklist wizard from this saved deck and jump to it.

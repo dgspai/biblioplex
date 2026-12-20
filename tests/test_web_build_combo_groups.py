@@ -87,3 +87,9 @@ def test_recommendations_step_suggests_combos_and_review_keeps_only_complete_one
     review = _fn(BUILD, "_renderBuildStep7")
     assert "near-combos" not in review and "_nearCombos(" not in review
     assert "_renderComboPanel(combos && combos.combos, [])" in review
+
+
+def test_owned_only_skips_combos_missing_unowned_cards() -> None:
+    """With Owned only on, Recommendations still listed Ad Nauseam combos to buy."""
+    body = _fn(BUILD, "_nearCombos")
+    assert "_buildPrefs.bsOwned ? [] : _nearCombo(false)" in body

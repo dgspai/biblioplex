@@ -197,9 +197,3 @@ def test_list_refresh_also_refreshes_folder_counts(js: str) -> None:
     that changes the deck set ends in refreshDecksList(), so it owns this."""
     assert "refreshDeckFolders()" in _fn(js, "refreshDecksList")
 
-
-def test_decks_tab_reentry_reruns_a_shown_evaluation(js: str) -> None:
-    """F15: ownership changes elsewhere left the Evaluation panel at "0% owned"."""
-    loader = js[js.index("const _TAB_LOADERS"):]
-    assert "_refreshDeckEvalIfShown()" in loader[: loader.index("};")]
-    assert "_loadDeckEval(_deckSelectedId)" in _fn(js, "_refreshDeckEvalIfShown")

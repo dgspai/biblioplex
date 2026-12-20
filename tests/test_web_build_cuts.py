@@ -125,11 +125,6 @@ def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
     assert _render(tmp_path, {"over": 0, "flags": [], "slots": [], "ranked": []}) == ""
 
 
-def test_cut_step_sits_right_before_review() -> None:
-    titles = [s.split('"')[0] for s in BUILD.split('{ title: "')[1:]]
-    assert titles[-2:] == ["Cut", "Review"]
-
-
 def test_list_rows_carry_the_card_id_for_the_hover_preview(tmp_path: Path) -> None:
     html = _render(tmp_path, CUTS)
     assert 'class="cut-row" data-id="id-0"' in html

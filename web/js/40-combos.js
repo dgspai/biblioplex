@@ -93,6 +93,26 @@ function _renderComboDetail(combo) {
     ${steps}`;
 }
 
+// A deck's or build's combo row opens here, over the page, so the deck stays put.
+async function openComboDialog(id) {
+  const body = $("#cardDialogBody");
+  body.innerHTML = `<p class="loading">Loading…</p>`;
+  $("#cardDialog").showModal();
+  try {
+    const [combo] = await Promise.all([api(`/combos/${encodeURIComponent(id)}`), symbolsReady]);
+    body.innerHTML = _renderComboDetail(combo);
+    _fillComboThumbs(body);
+  } catch (err) {
+    body.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+  }
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a.build-combo");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  openComboDialog(new URL(a.href).searchParams.get("combo"));
+});
+
 // After _renderComboDetail writes placeholders, fill in image srcs in the
 // background. Runs in parallel per card; a stale render (user clicked a
 // different combo) is harmless because the target <img> is already gone.

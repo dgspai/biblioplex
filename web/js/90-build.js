@@ -8,19 +8,11 @@
 
 const BUILD_KEY = "bx.build.v1";
 const BUILD_STEPS = [
-  { title: "Commander", blurb: "The one known variable in a 100-card singleton library. Pick a leader (or paste a list to tune) — its text box dictates the 99." },
-  { title: "Keyword analysis", blurb: "Break the commander's text into search terms and solve the 99 for each. Click a tag to pull cards that serve it." },
-  { title: "Card advantage", blurb: "12 NET-POSITIVE draw pieces — cantrips that replace themselves don't count. Velocity finds your lands and answers." },
-  { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
-  { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
-  { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
-  { title: "Recommendations", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
-  { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
-  { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
+  "Commander", "Card advantage", "Ramp", "Interaction", "Lands", "Recommendations", "Cut", "Review",
 ];
 // The final step doubles as the turn-7 goldfish test and the read-only review.
 const _REVIEW_STEP = BUILD_STEPS.length;
-const BUILD_STEP_SLOTS = { 3: ["card_advantage"], 4: ["ramp"], 5: ["targeted_disrupt", "mass_disrupt"] };
+const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_disrupt", "mass_disrupt"] };
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
@@ -50,8 +42,6 @@ let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
 // Second tap on a theme or type chip excludes it: those cards are hidden.
-let _buildOtagNot = new Set();
-let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 let _buildFocusPool = new Set();
 let _buildFocusNew = new Set();
@@ -62,8 +52,8 @@ let _buildTagCounts = {};
 // {tag: owned / all legal cards in the commander's identity}; cached with _buildCmdTags.
 let _buildOwnedTagCounts = {};
 let _buildTotalTagCounts = {};
-let _buildBracket = null;  // WOTC 1-5 power bracket estimate
-let _buildActiveSlot = null;  // step-8 review: slot whose cards are lit in the decklist
+let _buildBracket = null;  // POST /decks/bracket payload: WOTC 1-5 estimate + its signals
+let _buildActiveSlot = null;  // review step: slot whose cards are lit in the decklist
 // nameLower -> {type_line, cmc, mana_cost, id}; feeds the decklist sidebar.
 const _cardMetaCache = {};
 
@@ -77,9 +67,14 @@ let _buildAnalyzeTimer = null;
 function _loadBuild() {
   try {
     const s = JSON.parse(localStorage.getItem(BUILD_KEY));
-    if (s && typeof s === "object" && s.deck) { _pullCommanderFromDeck(s); return s; }
+    if (s && typeof s === "object" && s.deck) {
+      // v2 folded "Keyword analysis" (old step 2) into Commander.
+      if (s.v !== 2) { s.step = Math.max(1, (s.step || 1) - 1); s.v = 2; }
+      _pullCommanderFromDeck(s);
+      return s;
+    }
   } catch (_e) { /* ignore */ }
-  return { step: 1, commander: "", partner: "", deck: {} };
+  return { v: 2, step: 1, commander: "", partner: "", deck: {} };
 }
 // The commander is its own slot, so a list that also names it in the 99
 // must lose one copy, or it counts twice and the extra can't be removed.
@@ -163,20 +158,19 @@ async function _buildAdd(name) {
   return true;
 }
 function _resetFocus() {
-  _buildOtagSel = new Set(); _buildOtagNot = new Set(); _buildTypeSel = new Set(); _buildTypeNot = new Set();
+  _buildOtagSel = new Set(); _buildTypeSel = new Set();
   _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
 }
-// Off → include → exclude → off; returns the chip class for the new state.
-function _cycleSel(inc, exc, k) {
-  if (inc.has(k)) { inc.delete(k); exc.add(k); } else if (exc.has(k)) exc.delete(k); else inc.add(k);
-  return _selClass(inc, exc, k);
+function _clearFocusSel() {
+  _buildOtagSel.clear(); _buildTypeSel.clear();
 }
-const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not" : "";
-// The chip selection in _fChips' form: excluded values carry a leading "-".
-const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
+function _toggleSel(set, k) {
+  if (set.has(k)) set.delete(k); else set.add(k);
+  return set.has(k) ? " selected" : "";
+}
 
 function _resetBuild() {
-  _build = { step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
+  _build = { v: 2, step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _resetFocus();
 }
@@ -189,7 +183,8 @@ function buildDetailActions(card) {
   const start = card.is_commander
     ? `<button type="button" data-build-start="${n}">start deck</button>`
     : "";
-  if (_buildMaxed(card.name)) return `<button type="button" disabled>✓ in build</button>${start}`;
+  if (_buildCmdNames().includes(card.name)) return `<button type="button" disabled>✓ commander</button>${start}`;
+  if (_buildMaxed(card.name)) return `<button type="button" data-build-detail-remove="${n}">− build</button>${start}`;
   const ci = _buildCI();
   const add = window.bibliohelpers.inIdentity(card.color_identity, ci)
     ? `<button type="button" data-build-detail-add="${n}">+ build</button>`
@@ -201,7 +196,6 @@ function _startBuildFrom(name) {
   if (n && !window.confirm(`Discard this build (${n} cards) and start a new deck with ${name}?`)) return;
   _resetBuild();
   _build.commander = name;  // _buildCmdCard resolves lazily, as for "use"
-  _build.step = 2;
   _saveBuild(); _scheduleBuildAnalyze();
   _setTab("build");
 }
@@ -209,7 +203,15 @@ document.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-build-detail-add]");
   if (add) {
     if (!(await _buildAdd(add.dataset.buildDetailAdd))) return;
-    if (_buildMaxed(add.dataset.buildDetailAdd)) add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
+    const nm = add.dataset.buildDetailAdd;
+    if (_buildMaxed(nm)) add.outerHTML = `<button type="button" data-build-detail-remove="${escapeHtml(nm)}">− build</button>`;
+    return;
+  }
+  const rm = e.target.closest("[data-build-detail-remove]");
+  if (rm) {
+    const nm = rm.dataset.buildDetailRemove;
+    _buildRemove(nm);
+    rm.outerHTML = `<button type="button" data-build-detail-add="${escapeHtml(nm)}">+ build</button>`;
     return;
   }
   const start = e.target.closest("[data-build-start]");
@@ -429,11 +431,11 @@ async function _buildAnalyze() {
   // the debounce lands mid-edit; steps re-render themselves on add/remove.
   try {
     const b = await _buildPost("/decks/bracket", { decklist: _buildDecklist() });
-    _buildBracket = b.bracket;
+    _buildBracket = b;
   } catch (_e) { _buildBracket = null; }
   _buildHealth = _healthMap(await cuts);
   _renderBuildScoreboard();
-  _refreshSlotGoals();
+  _refreshLandGoals();
   // Refresh only the review step's analysis-driven summary (colour balance,
   // unresolved, ownership) when a later analyze lands — cheap and it avoids
   // re-firing the step's heavy goldfish/combos fetch.
@@ -479,9 +481,9 @@ async function _ensureCardMeta(names) {
   }
 }
 
-const _LAND_STEP = 6;
-const _TOP_STEP = 7;
-const _CUT_STEP = 8;
+const _LAND_STEP = 5;
+const _TOP_STEP = 6;
+const _CUT_STEP = 7;
 // Mana-base model for 37 lands by commander colour count; basics absorb a
 // different land target. Categories match the analysis `lands.categories`.
 const _LAND_MIX = {
@@ -518,10 +520,11 @@ function _buildLandGoalsHtml() {
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
     .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k} ${have[k] || 0}/${mix[k]}</span>`)
     .join(" · ");
-  const tapped = l.taplands || 0;
+  // Tri/rainbow taplands earn their slot: shown in the count, not held against the cap.
+  const tapped = (l.etb || {}).tapped || 0;
   const mdfc = l.mdfc ? ` <span class="help">(MDFCs ${fmt(l.mdfc)})</span>` : "";
   return `<p class="build-slot-goals">lands ${fmt(_buildLandsHave())} / ${_buildLandTarget()}${mdfc} · `
-    + `<span class="${tapped > _TAPLAND_CAP ? "land-short" : ""}">taplands ${tapped} / ≤${_TAPLAND_CAP}</span></p>`
+    + `<span class="${(l.taplands || 0) > _TAPLAND_CAP ? "land-short" : ""}">tapped ${tapped}</span></p>`
     + `<p class="build-land-mix">${cats}</p>`;
 }
 // Facets for the category furthest under target; untapped only when over the tapland cap.
@@ -702,10 +705,9 @@ function _renderBuildScoreboard() {
   if (!_buildAnalysis) { el.innerHTML = ""; return; }
   const a = _buildAnalysis;
   const lands = (a.counts && a.counts.land) || 0;
-  const bl = bracketLabel(_buildBracket, _buildCount());
-  const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
+  const bracket = bracketHtml(_buildBracket, _buildCount());
   el.innerHTML = `
-    <p class="help">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket}</p>
+    <div class="help deck-stats">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket ? " · " + bracket : ""}</div>
     ${_renderDeckSlots({
       ...a,
       targets: { ...a.targets, land: _buildLandTarget() },
@@ -844,6 +846,14 @@ function _landFacetQuery() {
     .map((terms) => (terms.length > 1 ? `(${terms.join(" or ")})` : terms[0]));
 }
 
+const _BUILD_PAGE = 20;
+let _buildSearchAll = [];
+let _buildShown = _BUILD_PAGE;
+function _searchRowsHtml() {
+  const more = _buildSearchAll.length > _buildShown
+    ? `<button type="button" class="build-more" data-build-more>More</button>` : "";
+  return _buildCardRows(_buildSearchAll.slice(0, _buildShown)) + more;
+}
 async function _runBuildSearch() {
   const body = $(".build-search-body");
   const out = $("#bsResults");
@@ -851,7 +861,7 @@ async function _runBuildSearch() {
   const slotPred = body.dataset.slot || "";
   const parts = [];
   const q = ($("#bsQ").value || "").trim();
-  if (q) parts.push(q);
+  if (q) parts.push(`(${q})`);
   if ($("#bsLegal") && $("#bsLegal").checked) {
     parts.push("f:commander");
     await _ensureCmdCard();
@@ -862,9 +872,9 @@ async function _runBuildSearch() {
   const slotChk = $("#bsSlot");
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
-  // Included themes/types are OR-ed together; excluded ones hide their cards.
-  const themes = slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
-  const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
+  // Selected themes/types are OR-ed together.
+  const themes = slotPred !== "t:land" && _fChips([..._buildOtagSel], (t) => `otag:"${t}"`);
+  const types = !slotPred.startsWith("t:") && _fChips([..._buildTypeSel], (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
@@ -875,7 +885,7 @@ async function _runBuildSearch() {
   const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
   const echo = $("#bsQueryEcho");
   if (echo) {
-    echo.textContent = `filter: ${parts.join(" ")}${rampMode ? " (ramp lands only)" : ""}  ·  sort: ${sort}`;
+    echo.textContent = `filter: ${parts.join(" ")}  ·  sort: ${sort}`;
   }
   out.innerHTML = `<p class="empty">Searching…</p>`;
   _buildLastTop = null;
@@ -894,7 +904,9 @@ async function _runBuildSearch() {
     let cards = res.data || [];
     if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
     if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
-    out.innerHTML = _buildCardRows(cards.slice(0, 20));
+    _buildSearchAll = cards;
+    _buildShown = _BUILD_PAGE;
+    out.innerHTML = _searchRowsHtml();
   } catch (err) {
     out.innerHTML = `<p class="empty">${escapeHtml(err.message || "no matches")}</p>`;
   }
@@ -1005,12 +1017,11 @@ function _renderBuild() {
   if (step !== _REVIEW_STEP) _buildActiveSlot = null;  // slot-split is review-only
   const cur = BUILD_STEPS[step - 1];
   // Lateral step menu — jump straight to any step.
-  const nav = BUILD_STEPS.map((s, i) => {
+  const nav = BUILD_STEPS.map((title, i) => {
     const n = i + 1;
     const cls = n === step ? "active" : (n < step ? "done" : "");
-    // ponytail: the step's guidance lives in its hover title, not on the page.
-    return `<button type="button" class="build-navstep ${cls}" data-build-goto="${n}" title="${escapeHtml(s.blurb)}">
-      <span class="build-dot">${n}</span> ${escapeHtml(s.title)}</button>`;
+    return `<button type="button" class="build-navstep ${cls}" data-build-goto="${n}">
+      <span class="build-dot">${n}</span> ${escapeHtml(title)}</button>`;
   }).join("");
   pane.innerHTML = `
     <div class="build-layout">
@@ -1018,7 +1029,7 @@ function _renderBuild() {
       <div class="build-main">
         <div id="buildScoreboard" class="build-scoreboard"></div>
         <div class="build-step">
-          <h2>${escapeHtml(cur.title)}</h2>
+          <h2>${escapeHtml(cur)}</h2>
           <div id="buildStepBody"><p class="empty">Loading…</p></div>
         </div>
         <div class="build-nav">
@@ -1044,16 +1055,16 @@ async function _renderBuildStep() {
   const step = _build.step;
   const entering = step !== _buildPrevStep;
   _buildPrevStep = step;
+  if (entering) _clearFocusSel();
   try {
     if (step === 1) _renderBuildStep1(body);
-    else if (step === 2) await _renderBuildStep2(body);
-    else if (step >= 3 && step <= 5) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
+    else if (BUILD_STEP_SLOTS[step]) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
     else if (step === _LAND_STEP) await _renderBuildStep6(body, entering);
     else if (step === _TOP_STEP) await _renderBuildTopStep(body);
     else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
     // Fill the commander theme chips in whichever step just rendered a
-    // search panel (no-op on steps 1 and 7).
+    // search panel (no-op on the review step).
     await _renderThemeChips();
   } catch (err) {
     body.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
@@ -1089,7 +1100,7 @@ function _renderBuildStep1(body) {
       <textarea id="buildPaste" rows="8" placeholder="1 Sol Ring&#10;1 Cultivate&#10;…"></textarea>
       <button type="button" id="buildLoadPaste">Load list</button>
     </details>
-    ${_build.commander ? `<h3>Deck focus</h3>${_buildSearchPanelHtml(null, true)}` : ""}`;
+    ${_build.commander ? `<div id="buildCmdText"></div><h3>Deck focus</h3>${_buildSearchPanelHtml(null, true)}` : ""}`;
   // Top commanders for the fragment (is:commander, EDHREC-ranked), so
   // "Radagast" surfaces even when far down the colours-based suggest list.
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
@@ -1097,6 +1108,17 @@ function _renderBuildStep1(body) {
     () => {});
   _fillSavedDecks();
   _renderPartnerField();
+  _renderCmdText();
+}
+
+async function _renderCmdText() {
+  const el = $("#buildCmdText");
+  if (!el) return;
+  await _ensureCmdCard();
+  el.innerHTML = [_buildCmdCard, _buildPartnerCard].filter(Boolean).map((c) => `
+    ${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
+    <p class="help">${escapeHtml(c.type_line || "")}</p>
+    <p class="oracle">${renderSymbols(c.oracle_text || "")}</p>`).join("");
 }
 
 // Second commander slot: only for a commander that can pair, offering only
@@ -1125,23 +1147,9 @@ async function _renderPartnerField() {
   }, () => {});
 }
 
-async function _renderBuildStep2(body) {
-  if (!_build.commander) { body.innerHTML = `<p class="empty">Set a commander in step 1 first.</p>`; return; }
-  await _ensureCmdCard();
-  if (!_buildCmdCard) { body.innerHTML = `<p class="empty">Couldn't resolve "${escapeHtml(_build.commander)}".</p>`; return; }
-  // The theme chips (rendered into the panel by _renderThemeChips) are the
-  // keyword-analysis control now — click one to list cards serving it.
-  const text = (c) => `${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
-    <p class="help">${escapeHtml(c.type_line || "")}</p>
-    <p>${renderSymbols(c.oracle_text || "")}</p>`;
-  body.innerHTML = `
-    ${[_buildCmdCard, _buildPartnerCard].filter(Boolean).map(text).join("")}
-    ${_buildSearchPanelHtml(null, true)}`;
-}
-
 // The commander's theme chips, shown in the search panel on every step so
 // any slot search can be pushed toward the commander's themes. Tags are
-// cached per commander; selection (_buildOtagSel) persists across steps.
+// cached per commander; selection resets when the step changes.
 async function _renderThemeChips() {
   const el = $("#buildThemes");
   if (!el) return;
@@ -1162,13 +1170,13 @@ async function _renderThemeChips() {
     _buildCmdTagsFor = cmdKey;
     // Reseed the candidate pool for the new commander (keeps any already
     // prioritised tags visible even if they came from a card).
-    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel, ..._buildOtagNot]);
+    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel]);
     _buildFocusNew = new Set();
   }
   // A step re-render during the awaits above replaced this panel.
   if (!el.isConnected) return;
   // Most-represented themes first — surfaces what the deck is built around.
-  const pool = Array.from(_buildFocusPool).sort((a, b) =>
+  const pool = _focusPool().sort((a, b) =>
     (_buildTagCounts[b] || 0) - (_buildTagCounts[a] || 0) || a.localeCompare(b));
   // The search box is written once per panel; later re-renders (e.g. a
   // card added in step 1 surfaces new tags) only replace the chips, so
@@ -1187,16 +1195,34 @@ async function _renderThemeChips() {
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
   typeRow.innerHTML = _BUILD_TYPES.map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
-    return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}" title="${n} deck card(s) of this type">${t} <span class="chip-count">${n}</span></button>`;
+    return `<button type="button" class="chip build-otag${_buildTypeSel.has(t) ? " selected" : ""}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
   el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
-    const cls = _selClass(_buildOtagSel, _buildOtagNot, t) + (_buildFocusNew.has(t) ? " new" : "");
-    const n = _buildTagCounts[t] || 0;
+    const cls = (_buildOtagSel.has(t) ? " selected" : "") + (_buildFocusNew.has(t) ? " new" : "");
     const own = _buildOwnedTagCounts[t] || 0;
-    const total = _buildTotalTagCounts[t] || 0;
-    return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}" title="${n} in deck · ${own} owned in colours · ${total} in colours total">${escapeHtml(t)} <span class="chip-count">${n}/${own}/${total}</span></button>`;
+    return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}">${escapeHtml(t)} <span class="chip-count">${own}</span></button>`;
   }).join("");
   _filterFocusChips();
+}
+
+// Tags on the same cards (drain-life, life drain) show once, as the most readable
+// name; structural tags aren't themes. Selected chips always stay.
+const _FOCUS_META_TAGS = /^(triggered-ability|unique-type-line|intervening-if-clause|group-slug|face-commander|cycle(-.*)?)$/;
+const _tagReadability = (t) => t.length - 10 * (t.split("-").length - 1);
+function _focusPool() {
+  const keyOf = (t) => {
+    const total = _buildTotalTagCounts[t] || 0;
+    return total >= 20 ? `${_buildOwnedTagCounts[t] || 0}/${total}` : t;
+  };
+  const best = new Map();
+  for (const t of _buildOtagSel) best.set(keyOf(t), t);
+  const locked = new Set(best.keys());
+  for (const t of _buildFocusPool) {
+    const k = keyOf(t);
+    if (locked.has(k) || _FOCUS_META_TAGS.test(t)) continue;
+    if (!best.has(k) || _tagReadability(t) > _tagReadability(best.get(k))) best.set(k, t);
+  }
+  return [...best.values()];
 }
 
 // Narrow the shown Focus chips to the typed text. Selected chips always
@@ -1204,7 +1230,7 @@ async function _renderThemeChips() {
 function _filterFocusChips() {
   const q = (($("#buildFocusQ") || {}).value || "").trim().toLowerCase();
   for (const chip of document.querySelectorAll("#buildFocusChips [data-build-otag]")) {
-    chip.hidden = !!q && !chip.matches(".selected, .not") && !chip.dataset.buildOtag.toLowerCase().includes(q);
+    chip.hidden = !!q && !chip.matches(".selected") && !chip.dataset.buildOtag.toLowerCase().includes(q);
   }
 }
 
@@ -1222,31 +1248,14 @@ async function _addFocusFromCard(id) {
 }
 
 async function _renderBuildStepSlots(body, slots) {
-  // Recommendations ARE a slot-filtered search now — one results area, with
-  // the filter that produced it shown and tweakable. The goal line comes
-  // from analyze deltas (not /decks/suggest).
+  // Recommendations ARE a slot-filtered search: one results area, its filter shown and
+  // tweakable. The scoreboard's slot boxes carry the goal.
   await _buildAnalyze();
   const slotPred = slots.length === 1
     ? `pred:${slots[0]}`
     : `(${slots.map((s) => `pred:${s}`).join(" or ")})`;
-  body.innerHTML = `<p class="build-slot-goals">${_buildSlotGoalsHtml(slots)}</p>` + _buildSearchPanelHtml(slotPred, true);
+  body.innerHTML = _buildSearchPanelHtml(slotPred, true);
   await _runBuildSearch();
-}
-
-// "Ramp (-12 to target)" line for the slot steps; rebuilt from the latest
-// analysis, so _buildAnalyze refreshes it after every add/remove.
-function _buildSlotGoalsHtml(slots) {
-  const deltas = (_buildAnalysis && _buildAnalysis.deltas) || {};
-  return slots.map((s) => {
-    const d = deltas[s];
-    const human = s.replace(/_/g, " ");
-    return `${escapeHtml(human)}${d != null ? ` <span class="help">(${d} to target)</span>` : ""}`;
-  }).join(" · ");
-}
-function _refreshSlotGoals() {
-  const el = $(".build-slot-goals");
-  const slots = BUILD_STEP_SLOTS[_build.step];
-  if (el && slots) el.innerHTML = _buildSlotGoalsHtml(slots);
 }
 
 async function _renderBuildStep6(body, entering) {
@@ -1258,7 +1267,6 @@ async function _renderBuildStep6(body, entering) {
     _buildLandSel.clear();
     for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
   }
-  const target = _buildLandTarget();
   const cd = (a && a.curve_deltas) || {};
   const curveNotes = Object.keys(cd).filter((k) => cd[k] > 0)
     .map((k) => `MV${k} +${cd[k]}`).join(", ");
@@ -1270,25 +1278,33 @@ async function _renderBuildStep6(body, entering) {
   const sources = await _buildManaSources();
   const chartsHtml = _renderManaRadar(pips, sources);
 
-  const need = Math.max(0, Math.round(target - _buildLandsHave()));
-  const alloc = _pipBasicAllocation(need);
-  const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
-  const fillLabel = need > 0
-    ? `Fill to ${target} lands with basics${allocTxt ? " — " + escapeHtml(allocTxt) : ""}`
-    : `Already at ${target} lands`;
-
   body.innerHTML = `
-    ${_buildLandGoalsHtml()}${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
+    <div id="buildLandGoals">${_buildLandGoalsHtml()}</div>${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
     ${chartsHtml}
-    <button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${fillLabel}</button>
+    <span id="buildFill">${_fillBasicsHtml()}</span>
     <div id="buildSwapNote" class="help"></div>
     ${_landFacetChipsHtml()}
     ${_buildSearchPanelHtml("t:land", true)}`;
   await _runBuildSearch();
 }
 
+function _fillBasicsHtml() {
+  const target = _buildLandTarget();
+  const need = Math.max(0, Math.round(target - _buildLandsHave()));
+  const alloc = _pipBasicAllocation(need);
+  const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
+  const label = need > 0 ? `Add ${escapeHtml(allocTxt)}` : `${target} lands`;
+  return `<button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${label}</button>`;
+}
+function _refreshLandGoals() {
+  const goals = $("#buildLandGoals");
+  if (goals) goals.innerHTML = _buildLandGoalsHtml();
+  const fill = $("#buildFill");
+  if (fill) fill.innerHTML = _fillBasicsHtml();
+}
+
 // Combos in the deck, then one card away: missing card owned (+ add) or to buy.
-// Each row opens the combo in the Combos tab; the build is kept in localStorage.
+// A row opens the combo in a dialog (openComboDialog); its href still opens the Combos tab.
 function _comboLink(c, title, extra) {
   const res = (c.results || []).join(", ");
   return `<li><a class="build-combo" href="?tab=combos&combo=${encodeURIComponent(c.id)}">
@@ -1418,13 +1434,14 @@ function _topSectionsHtml(top) {
   return html;
 }
 
-// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other.
+// Combos one card away: owned and to-buy fetched apart, so neither crowds out the other;
+// "Owned only" drops the to-buy half.
 async function _nearCombos(decklist) {
   const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ decklist }),
   }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
-  const [owned, buy] = await Promise.all([_nearCombo(true), _nearCombo(false)]);
+  const [owned, buy] = await Promise.all([_nearCombo(true), _buildPrefs.bsOwned ? [] : _nearCombo(false)]);
   return owned.concat(buy);
 }
 
@@ -1450,7 +1467,6 @@ async function _renderBuildCutStep(body) {
 // repaints cheaply whenever a later analyze lands, via _renderReviewSummary.
 async function _renderBuildStep7(body) {
   body.innerHTML = `
-    <p>Happy with it? Save the build or copy the list.</p>
     <div class="build-cmd" id="buildSaveRow">${_buildSaveRowHtml()}</div>
     <div id="buildSaveStatus" class="help"></div>
     <div id="buildReviewSummary"></div>
@@ -1567,7 +1583,7 @@ async function _renderReviewSummary() {
   const el = $("#buildReviewSummary");
   if (!el) return;
   const a = _buildAnalysis;
-  if (!a) { el.innerHTML = `<p class="empty">Add cards first — nothing to review yet.</p>`; return; }
+  if (!a) { el.innerHTML = _buildCount() ? "" : `<p class="empty">Add cards first — nothing to review yet.</p>`; return; }
   const unresolved = (a.unresolved || []).length
     ? `<div class="build-review-block"><h3>Unresolved (${a.unresolved.length})</h3>
         <p class="help">These names didn't resolve to a card — fix the spelling in an earlier step.</p>
@@ -1787,7 +1803,6 @@ buildPaneEl.addEventListener("input", async (e) => {
     $("#buildFocusList").innerHTML = "";
     _buildFocusPool.add(v);
     _buildOtagSel.add(v);
-    _buildOtagNot.delete(v);
     _buildFocusNew.delete(v);
     await _renderThemeChips();
     await _runBuildSearch();
@@ -1839,7 +1854,7 @@ buildPaneEl.addEventListener("click", async (e) => {
       if ($("#buildCutList")) await _renderBuildStep();
     } else {
       if ($("#bsResults") && _buildLastTop) $("#bsResults").innerHTML = _topSectionsHtml(_buildLastTop);
-      else if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
+      else if ($("#bsResults") && _buildSearchAll.length) $("#bsResults").innerHTML = _searchRowsHtml();
     }
     return;
   }
@@ -2014,7 +2029,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const typeChip = e.target.closest("[data-build-type]");
   if (typeChip) {
     const t = typeChip.dataset.buildType;
-    typeChip.className = `chip build-otag${_cycleSel(_buildTypeSel, _buildTypeNot, t)}`;
+    typeChip.className = `chip build-otag${_toggleSel(_buildTypeSel, t)}`;
     await _runBuildSearch();
     return;
   }
@@ -2023,7 +2038,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (otag) {
     const tag = otag.dataset.buildOtag;
     _buildFocusNew.delete(tag);
-    otag.className = `chip build-otag${_cycleSel(_buildOtagSel, _buildOtagNot, tag)}`;
+    otag.className = `chip build-otag${_toggleSel(_buildOtagSel, tag)}`;
     _filterFocusChips();
     await _runBuildSearch();
     return;
@@ -2034,15 +2049,27 @@ buildPaneEl.addEventListener("click", async (e) => {
     catch (_e) { $("#buildSaveStatus").textContent = "Copy failed — select the text manually."; }
     return;
   }
+  if (e.target.closest("[data-build-more]")) {
+    _buildShown += _BUILD_PAGE;
+    if ($("#bsResults")) $("#bsResults").innerHTML = _searchRowsHtml();
+    return;
+  }
+  const openDeck = e.target.closest("[data-open-deck]");
+  if (openDeck) {
+    e.preventDefault();
+    _setTab("decks");
+    await _loadDeck(openDeck.dataset.openDeck);
+    return;
+  }
   if (e.target.closest("#buildSaveDeck")) {
     const name = ($("#buildSaveName").value || "New EDH deck").trim();
     const st = $("#buildSaveStatus");
     try {
-      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null });
+      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null, message: "build" });
       _build.sourceId = deck.id; _build.sourceName = deck.name;
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
-      st.innerHTML = `Saved as <strong>${escapeHtml(deck.name)}</strong>. Open the Decks tab to evaluate it.`;
+      st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>.`;
     } catch (err) { st.textContent = "Save failed: " + (err.message || "error"); }
     return;
   }
@@ -2051,7 +2078,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const st = $("#buildSaveStatus");
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
-        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null });
+        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null, message: "build" });
       _build.sourceName = deck.name;
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>.`;

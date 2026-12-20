@@ -1,4 +1,4 @@
-// D15.5 — deck compare tab. POSTs both textareas to /decks/compare and
+// D15.5 — deck compare tab. POSTs both sides (picked or pasted) to /decks/compare and
 // renders the diff (added / removed / qty deltas + slot deltas).
 function _renderCompareCardList(title, list) {
   if (!list || list.length === 0) return "";
@@ -46,6 +46,24 @@ function renderCompare(payload) {
     + _renderCompareDeltas("Curve delta", d.curve_delta)
     + _renderCompareDeltas("Pip delta", d.pips_delta);
 }
+
+// Each side's picker lists the library; the first option names the side, so a pasted list keeps it.
+async function _fillCompareDecks() {
+  const res = await api("/decks?limit=200").catch(() => ({ data: [] }));
+  const opts = (res.data || []).map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || "(untitled)")}</option>`).join("");
+  for (const sel of document.querySelectorAll("[data-compare-pick]")) {
+    const side = sel.options[0].textContent;
+    const keep = sel.value;
+    sel.innerHTML = `<option value="">${escapeHtml(side)}</option>${opts}`;
+    sel.value = keep;
+  }
+}
+document.addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-compare-pick]");
+  if (!sel || !sel.value) return;
+  const deck = await api(`/decks/${encodeURIComponent(sel.value)}`).catch(() => null);
+  if (deck) $("#" + sel.dataset.comparePick).value = deck.decklist || "";
+});
 
 if (compareForm) {
   compareForm.addEventListener("submit", async (e) => {

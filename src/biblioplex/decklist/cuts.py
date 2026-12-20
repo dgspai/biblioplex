@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from .cast_trigger import CardTest
 from .legality import Violation
 
 _COMMANDER_DECK_SIZE = 100
@@ -35,10 +36,11 @@ _W_NICHE = 1
 _W_FOCUS = -3
 _W_NEEDED = -2
 _W_OFF_THEME = 2
+_W_TRIGGER = -4
 # Rank cutoffs, relative to each deck: distances differ deck to deck.
 _NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
 _FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
-_THEME_SHIELDS = {"focus", "synergy", "staple", "combo"}
+_THEME_SHIELDS = {"focus", "synergy", "staple", "combo", "trigger"}
 _VS_PER_CARD = 2
 # A cut reason the candidate has and the alternative lacks, worded for the alternative.
 # Others (surplus, no role) describe only the candidate, so they give no edge.
@@ -105,6 +107,7 @@ def _reasons(
     focus_tags: dict[str, int],
     near: set[str],
     far: set[str],
+    trigger: CardTest | None,
 ) -> list[dict[str, Any]]:
     key = card["name"].lower()
     labels = card["labels"]
@@ -140,6 +143,8 @@ def _reasons(
         out.append(
             {"code": "synergy", "text": "fits commander", "weight": -min(shared, _W_SYNERGY_CAP)}
         )
+    if trigger and trigger(card.get("type_line") or "", card.get("cmc")):
+        out.append({"code": "trigger", "text": "triggers commander", "weight": _W_TRIGGER})
     if key in focus_tags or key in near:
         out.append({"code": "focus", "text": "on theme", "weight": _W_FOCUS})
     rank = card.get("edhrec_rank")
@@ -218,13 +223,15 @@ def suggest_cuts(
     focus_tags: dict[str, int] | None = None,
     similar: dict[tuple[str, str], tuple[float, bool]] | None = None,
     theme_dist: dict[str, float] | None = None,
+    trigger: CardTest | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
     by a sorted pair of lowered names, giving (embedding distance, same text);
-    ``theme_dist`` by lowered name, giving distance to the nearest commander.
+    ``theme_dist`` by lowered name, giving distance to the nearest commander;
+    ``trigger`` tests (type_line, mana value) against the commanders' cast triggers.
     """
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
     needed_slots = set(targets) - set(over_slots)
@@ -253,6 +260,7 @@ def suggest_cuts(
             focus_tags or {},
             near,
             far,
+            trigger,
         )
         ranked.append(
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}

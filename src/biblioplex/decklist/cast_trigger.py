@@ -1,0 +1,63 @@
+"""Which cards set off a commander's "Whenever you cast a ... spell" trigger.
+
+Pure; rows are plain oracle text and ``(type_line, mana value)`` pairs.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable
+
+CardTest = Callable[[str, float | None], bool]
+
+_TRIGGER_RE = re.compile(
+    r"whenever you cast an? ([a-z ]*?)\s*spell"
+    r"(?: with (?:mana value|converted mana cost) (\d+) or (greater|less))?",
+    re.I,
+)
+# Conditions that need more than the type line to check.
+_UNSUPPORTED = {"multicolored", "colorless", "white", "blue", "black", "red", "green"}
+_HISTORIC = ("legendary", "artifact", "saga")
+
+
+def _kind_test(word: str) -> CardTest | None:
+    if word in _UNSUPPORTED:
+        return None
+    if word == "historic":
+        return lambda tl, _: any(h in tl.lower() for h in _HISTORIC)
+    if word.startswith("non"):
+        return lambda tl, _: word[3:] not in tl.lower()
+    return lambda tl, _: word in tl.lower()
+
+
+def _one(text: str) -> CardTest | None:
+    m = _TRIGGER_RE.search(text)
+    if m is None:
+        return None
+    kinds = [_kind_test(w) for w in re.split(r"\s+or\s+", m[1].lower()) if w]
+    if None in kinds:
+        return None
+    bound = int(m[2]) if m[2] else None
+    greater = m[3] == "greater"
+
+    def test(type_line: str, cmc: float | None) -> bool:
+        if "land" in type_line.lower():
+            return False
+        if bound is not None and not (
+            (cmc or 0) >= bound if greater else (cmc or 0) <= bound
+        ):
+            return False
+        return not kinds or any(k(type_line, cmc) for k in kinds if k)
+
+    return test
+
+
+def cast_trigger(oracle_texts: Iterable[str | None]) -> CardTest | None:
+    """Predicate over (type_line, mana value): true if any commander's cast trigger fires.
+
+    None when no commander has a trigger this module can read.
+    """
+    tests = [t for text in oracle_texts if text and (t := _one(text))]
+    if not tests:
+        return None
+    return lambda tl, cmc: any(t(tl, cmc) for t in tests)

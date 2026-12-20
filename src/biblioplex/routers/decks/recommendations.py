@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.recommendations import Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
@@ -25,8 +26,9 @@ from ._common import (
     _commander_name,
     _curve_deltas,
     _is_land,
-    _resolve_commander_ci,
+    _resolve_commanders,
     _tally,
+    _union_ci,
 )
 
 # Oracle tags shared with the commander, rare tags weighted up (idf), against the
@@ -131,11 +133,13 @@ async def decklist_recommendations(
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         ci: list[str] | None = None
+        trigger = None
         if commander:
-            found = await _resolve_commander_ci(conn, _commander_name(sections) or commander)
+            found = await _resolve_commanders(conn, _commander_name(sections) or commander)
             if isinstance(found, JSONResponse):
                 return found
-            ci = found
+            ci = _union_ci(found)
+            trigger = cast_trigger(getattr(c, "oracle_search", None) for c in found)
 
         q = body.q if body.q and body.q.strip() else _default_q(ci)
         default_filter = getattr(request.app.state, "search_default_filter", None)
@@ -176,7 +180,8 @@ async def decklist_recommendations(
         )
         slim = sa.select(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
-            CARDS.c.cmc, CARDS.c.edhrec_rank, CARDS.c.id.in_(staples).label("staple"),
+            CARDS.c.cmc, CARDS.c.type_line, CARDS.c.edhrec_rank,
+            CARDS.c.id.in_(staples).label("staple"),
             _IS_FAVORITE.label("favorite"),
         ).where(
             where, _NOT_IN_DECK,
@@ -195,6 +200,7 @@ async def decklist_recommendations(
                 cmc=r.cmc, edhrec_rank=r.edhrec_rank,
                 synergy=syn, likeness=sim, tags=tags, seeds=seeds, staple=bool(r.staple),
                 favorite=bool(r.favorite),
+                triggers=trigger(r.type_line or "", r.cmc) if trigger else None,
             ))
         ranked = rank_sections(
             candidates, t.deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit
