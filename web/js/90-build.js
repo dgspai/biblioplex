@@ -183,7 +183,8 @@ function buildDetailActions(card) {
   const start = card.is_commander
     ? `<button type="button" data-build-start="${n}">start deck</button>`
     : "";
-  if (_buildMaxed(card.name)) return `<button type="button" disabled>✓ in build</button>${start}`;
+  if (_buildCmdNames().includes(card.name)) return `<button type="button" disabled>✓ commander</button>${start}`;
+  if (_buildMaxed(card.name)) return `<button type="button" data-build-detail-remove="${n}">− build</button>${start}`;
   const ci = _buildCI();
   const add = window.bibliohelpers.inIdentity(card.color_identity, ci)
     ? `<button type="button" data-build-detail-add="${n}">+ build</button>`
@@ -202,7 +203,15 @@ document.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-build-detail-add]");
   if (add) {
     if (!(await _buildAdd(add.dataset.buildDetailAdd))) return;
-    if (_buildMaxed(add.dataset.buildDetailAdd)) add.outerHTML = `<button type="button" disabled>✓ in build</button>`;
+    const nm = add.dataset.buildDetailAdd;
+    if (_buildMaxed(nm)) add.outerHTML = `<button type="button" data-build-detail-remove="${escapeHtml(nm)}">− build</button>`;
+    return;
+  }
+  const rm = e.target.closest("[data-build-detail-remove]");
+  if (rm) {
+    const nm = rm.dataset.buildDetailRemove;
+    _buildRemove(nm);
+    rm.outerHTML = `<button type="button" data-build-detail-add="${escapeHtml(nm)}">+ build</button>`;
     return;
   }
   const start = e.target.closest("[data-build-start]");
