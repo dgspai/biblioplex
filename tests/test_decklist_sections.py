@@ -239,3 +239,16 @@ def test_companion_and_commander_are_independent_buckets() -> None:
     assert [e.name for e in s.commander] == ["Hope of Ghirapur"]
     assert [e.name for e in s.companion] == ["Lurrus of the Dream-Den"]
     assert [e.name for e in s.main] == ["Hope of Ghirapur", "Lurrus of the Dream-Den"]
+
+
+def test_blank_line_ends_commander_block_without_deck_heading() -> None:
+    """`Commander` / card / blank / the 99 with no `Deck` heading put all 100 in commander."""
+    s = parse_sections("Commander\n1 Y'shtola, Night's Blessed\n\n1 Sol Ring\n1 Counterspell\n")
+    assert [e.name for e in s.commander] == ["Y'shtola, Night's Blessed"]
+    assert _cards(s.main) == 3
+
+
+def test_blank_line_before_first_commander_card_keeps_the_section() -> None:
+    s = parse_sections("Commander\n\n1 Pako, Arcane Retriever\n1 Haldan, Avid Arcanist\n\n1 Sol Ring\n")
+    assert [e.name for e in s.commander] == ["Pako, Arcane Retriever", "Haldan, Avid Arcanist"]
+    assert _cards(s.main) == 3
