@@ -27,3 +27,14 @@ def test_review_waits_for_analysis_instead_of_claiming_an_empty_deck() -> None:
     """Opening Build on a saved review flashed "nothing to review" beside its hand."""
     body = _fn("_renderReviewSummary")
     assert '_buildCount() ? "" :' in body
+
+
+def test_search_results_page_in_twenties() -> None:
+    """Only the first 20 of a wide owned search ever showed."""
+    run = _fn("_runBuildSearch")
+    assert "_buildSearchAll = cards;" in run and "_buildShown = _BUILD_PAGE;" in run
+    assert "out.innerHTML = _searchRowsHtml();" in run
+    rows = _fn("_searchRowsHtml")
+    assert "_buildSearchAll.slice(0, _buildShown)" in rows and "data-build-more" in rows
+    click = JS[JS.index('closest("[data-build-more]")') :][:300]
+    assert "_buildShown += _BUILD_PAGE" in click

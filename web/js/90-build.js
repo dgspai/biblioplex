@@ -838,6 +838,14 @@ function _landFacetQuery() {
     .map((terms) => (terms.length > 1 ? `(${terms.join(" or ")})` : terms[0]));
 }
 
+const _BUILD_PAGE = 20;
+let _buildSearchAll = [];
+let _buildShown = _BUILD_PAGE;
+function _searchRowsHtml() {
+  const more = _buildSearchAll.length > _buildShown
+    ? `<button type="button" class="build-more" data-build-more>More</button>` : "";
+  return _buildCardRows(_buildSearchAll.slice(0, _buildShown)) + more;
+}
 async function _runBuildSearch() {
   const body = $(".build-search-body");
   const out = $("#bsResults");
@@ -888,7 +896,9 @@ async function _runBuildSearch() {
     let cards = res.data || [];
     if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
     if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
-    out.innerHTML = _buildCardRows(cards.slice(0, 20));
+    _buildSearchAll = cards;
+    _buildShown = _BUILD_PAGE;
+    out.innerHTML = _searchRowsHtml();
   } catch (err) {
     out.innerHTML = `<p class="empty">${escapeHtml(err.message || "no matches")}</p>`;
   }
@@ -1854,7 +1864,7 @@ buildPaneEl.addEventListener("click", async (e) => {
       if ($("#buildCutList")) await _renderBuildStep();
     } else {
       if ($("#bsResults") && _buildLastTop) $("#bsResults").innerHTML = _topSectionsHtml(_buildLastTop);
-      else if ($("#bsResults") && _buildLastCards.length) $("#bsResults").innerHTML = _buildCardRows(_buildLastCards);
+      else if ($("#bsResults") && _buildSearchAll.length) $("#bsResults").innerHTML = _searchRowsHtml();
     }
     return;
   }
@@ -2047,6 +2057,11 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (e.target.closest("#buildCopyList")) {
     try { await navigator.clipboard.writeText(_buildDecklist()); $("#buildSaveStatus").textContent = "Copied."; }
     catch (_e) { $("#buildSaveStatus").textContent = "Copy failed — select the text manually."; }
+    return;
+  }
+  if (e.target.closest("[data-build-more]")) {
+    _buildShown += _BUILD_PAGE;
+    if ($("#bsResults")) $("#bsResults").innerHTML = _searchRowsHtml();
     return;
   }
   const openDeck = e.target.closest("[data-open-deck]");

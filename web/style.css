@@ -1350,3 +1350,4 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .deck-bracket-why ul { margin: 0; padding-left: 1.1em; }
 .deck-bracket-why li span.help { display: block; }
 @media (max-width: 600px) { .deck-bracket-why dl { grid-template-columns: 1fr; } .deck-bracket-why dd { margin-bottom: 6px; } }
+.build-more { display: block; margin: 8px auto; }
