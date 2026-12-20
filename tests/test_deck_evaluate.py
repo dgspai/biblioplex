@@ -8,7 +8,7 @@ separately once it composes the analyze pipeline.
 
 from __future__ import annotations
 
-from biblioplex.decklist.evaluate import evaluate_deck
+from biblioplex.decklist.evaluate import evaluate_deck, role_targets
 
 
 def _analysis(
@@ -217,3 +217,14 @@ def test_land_tip_uses_payload_land_target_and_mdfc() -> None:
     tip = next(t for t in evaluate_deck(a)["tips"] if t["code"] == "low_lands")
     assert "38" in tip["message"]
     assert "mandate" not in tip["message"]
+
+
+def test_role_targets_plan_is_the_remainder() -> None:
+    t = role_targets(37)
+    assert t["plan"] == 99 - 37 - 42
+    assert sum(t.values()) + 37 == 99
+
+
+def test_role_targets_two_commanders_and_floor() -> None:
+    assert role_targets(37, commanders=2)["plan"] == 98 - 37 - 42
+    assert role_targets(60)["plan"] == 0

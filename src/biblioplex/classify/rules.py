@@ -37,10 +37,8 @@ LABELS: tuple[str, ...] = (
     "plan",
 )
 
-# Per §6.7: template slot targets for `POST /decks/analyze` deltas.
-# Sums to 72 over the five labels; the remaining 28 of a 100-card EDH
-# deck is the structural land/commander slot (see README — land is
-# reported in `counts` but not graded against `targets`).
+# Role slot targets for `POST /decks/analyze` deltas. `plan` is the template value
+# only; graded targets come from `evaluate.role_targets` (plan = what lands leave).
 TARGETS: dict[str, int] = {
     "ramp": 12,
     "card_advantage": 12,

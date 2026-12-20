@@ -196,10 +196,11 @@ async def test_happy_path_with_one_ramp_card(app: FastAPI) -> None:
     assert body["object"] == "deck_analysis"
     assert body["counts"]["ramp"] == 1
     assert body["counts"]["land"] == 0
-    assert body["targets"] == dict(TARGETS)
+    assert body["targets"] == {**TARGETS, "plan": 99 - 34 - 42}
     assert body["deltas"]["ramp"] == 1 - TARGETS["ramp"]
     # One MV-0 spell: a low curve wants 34 lands.
     assert body["land_target"] == 34
+    assert sum(body["targets"].values()) + body["land_target"] == 99
     assert body["unresolved"] == []
     assert body["cards"] == [
         {

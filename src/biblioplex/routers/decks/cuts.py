@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from biblioplex.classify.rules import TARGETS
 from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.cuts import suggest_cuts
 from biblioplex.decklist.legality import check_legality
@@ -135,7 +134,13 @@ async def decklist_cuts(
             commander_ci = _union_ci(found)
 
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
-        t = _tally(entries, resolved, unresolved)
+        t = _tally(
+            entries,
+            resolved,
+            unresolved,
+            commanders=max(1, len(commanders)),
+            commander_cmc=max((float(getattr(r, "cmc", 0) or 0) for r in commanders), default=0),
+        )
         _, missing_cards = await _compute_deck_inventory_coverage(conn, entries, resolved)
 
         rows_by_lower = {r.input_name.lower(): r.row for r in resolved}
@@ -218,7 +223,7 @@ async def decklist_cuts(
     result = suggest_cuts(
         cards=cards,
         counts=t.counts,
-        targets=dict(TARGETS),
+        targets=t.targets,
         curve_deltas=_curve_deltas(t.curve),
         commander_ci=commander_ci,
         violations=verdict.violations,
