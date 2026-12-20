@@ -31,7 +31,6 @@ def test_land_slot_reads_land_target() -> None:
         _fn(CORE, "escapeHtml")
         + "const _DECK_LABEL_ORDER = ['land']; let _buildActiveSlot = null;"
         + "function _deltaClass(d) { return d ? 'off' : 'zero'; }"
-        + _const(CHARTS, "_SLOT_HELP")
         + _fn(CHARTS, "_renderDeckSlots")
         + "process.stdout.write(_renderDeckSlots({counts: {land: 37}, land_target: 34}));"
     )

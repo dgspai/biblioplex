@@ -1338,3 +1338,15 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .build-dl-row.health-cut { box-shadow: inset 3px 0 color-mix(in srgb, var(--error-fg) 40%, transparent); }
 .build-stack-card.health-bad img { outline: 3px solid var(--error-fg); outline-offset: -3px; }
 .build-stack-card.health-cut img { outline: 2px dashed var(--error-fg); outline-offset: -2px; }
+
+/* Bracket estimate: inline disclosure in the stats line; the why opens below it. */
+.deck-bracket { display: inline; }
+.deck-bracket > summary { display: inline; cursor: pointer; text-decoration: underline dotted; }
+.deck-bracket-why { margin: 6px 0 10px; color: var(--fg); font-size: var(--fs-sm); }
+.deck-bracket-why dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
+.deck-bracket-why dt { color: var(--fg-muted); }
+.deck-bracket-why dd { margin: 0; }
+.deck-bracket-why h4 { margin: 8px 0 4px; font-size: var(--fs-sm); }
+.deck-bracket-why ul { margin: 0; padding-left: 1.1em; }
+.deck-bracket-why li span.help { display: block; }
+@media (max-width: 600px) { .deck-bracket-why dl { grid-template-columns: 1fr; } .deck-bracket-why dd { margin-bottom: 6px; } }

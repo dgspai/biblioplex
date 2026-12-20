@@ -929,13 +929,12 @@ async function _renderDeckStats(deck) {
       body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const total = deck.total_cards ?? nonland + lands;
-    const bl = b ? bracketLabel(b.bracket, total) : "";
-    const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
+    const bracket = bracketHtml(b, total);
     const combos = await fetch("/api/decks/combos", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    el.innerHTML = `<p class="help">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket}</p>`
+    el.innerHTML = `<div class="help deck-stats">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket ? " · " + bracket : ""}</div>`
       + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
       + _renderLandSummary(a.lands)
       + _renderComboPanel(combos && combos.combos, null);

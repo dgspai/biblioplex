@@ -52,7 +52,7 @@ let _buildTagCounts = {};
 // {tag: owned / all legal cards in the commander's identity}; cached with _buildCmdTags.
 let _buildOwnedTagCounts = {};
 let _buildTotalTagCounts = {};
-let _buildBracket = null;  // WOTC 1-5 power bracket estimate
+let _buildBracket = null;  // POST /decks/bracket payload: WOTC 1-5 estimate + its signals
 let _buildActiveSlot = null;  // review step: slot whose cards are lit in the decklist
 // nameLower -> {type_line, cmc, mana_cost, id}; feeds the decklist sidebar.
 const _cardMetaCache = {};
@@ -422,7 +422,7 @@ async function _buildAnalyze() {
   // the debounce lands mid-edit; steps re-render themselves on add/remove.
   try {
     const b = await _buildPost("/decks/bracket", { decklist: _buildDecklist() });
-    _buildBracket = b.bracket;
+    _buildBracket = b;
   } catch (_e) { _buildBracket = null; }
   _buildHealth = _healthMap(await cuts);
   _renderBuildScoreboard();
@@ -697,10 +697,9 @@ function _renderBuildScoreboard() {
   if (!_buildAnalysis) { el.innerHTML = ""; return; }
   const a = _buildAnalysis;
   const lands = (a.counts && a.counts.land) || 0;
-  const bl = bracketLabel(_buildBracket, _buildCount());
-  const bracket = bl ? ` · <span title="Rough estimate of the 1-5 power bracket">${bl}</span>` : "";
+  const bracket = bracketHtml(_buildBracket, _buildCount());
   el.innerHTML = `
-    <p class="help">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket}</p>
+    <div class="help deck-stats">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket ? " · " + bracket : ""}</div>
     ${_renderDeckSlots({
       ...a,
       targets: { ...a.targets, land: _buildLandTarget() },
