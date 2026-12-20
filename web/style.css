@@ -1111,13 +1111,7 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 
 /* Deck evaluation panel — summary table + guide tips. */
 .deck-scoreboard { margin: 0.4rem 0 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.deck-eval-head { margin: 0.3rem 0 0.6rem; }
-.deck-eval-slots { border-collapse: collapse; margin: 0.4rem 0 0.8rem; }
-.deck-eval-slots th, .deck-eval-slots td { padding: 2px 10px 2px 0; text-align: left; }
-.deck-eval-slots th { color: var(--fg-muted); font-weight: 600; }
-.deck-eval-slots td.qty { text-align: right; font-variant-numeric: tabular-nums; }
 /* A slot under target: the number carries the meaning, colour reinforces. */
-.deck-eval-slots td.deck-eval-under { color: var(--error-fg); font-weight: 600; }
 .deck-eval-tips { list-style: none; margin: 0; padding: 0; }
 .deck-eval-tip { border-left: 3px solid var(--border); padding: 0.35rem 0.6rem; margin-bottom: 0.35rem; border-radius: var(--radius-sm); }
 /* warn = a template gap; info = a shaping note. Left-bar + text weight, not
