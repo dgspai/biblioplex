@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from biblioplex.config import Settings
+from biblioplex.decklist.bracket import SIGNAL_TAG_SLUGS
 from biblioplex.main import create_app
 from biblioplex.routers.cards import get_read_engine
 from biblioplex.routers.decks._common import DECKLIST_MAX_LEN
@@ -51,22 +52,27 @@ class _FakeConn:
     ) -> None:
         self._resolve = resolve_rows or []
         self._count = combo_count
-        counts = tag_signal_counts or {}
-        self._tag_row = SimpleNamespace(
-            fast_mana=int(counts.get("fast_mana", 0)),
-            mld=int(counts.get("mld", 0)),
-            tutors=int(counts.get("tutors", 0)),
-            extra_turns=int(counts.get("extra_turns", 0)),
-        )
+        self._tag_rows = [
+            SimpleNamespace(oracle_id=r.oracle_id, tag=slug)
+            for sig, slug in SIGNAL_TAG_SLUGS.items()
+            for r in self._resolve[: int((tag_signal_counts or {}).get(sig, 0))]
+        ]
+        self._combo_rows = [
+            SimpleNamespace(
+                combo_id=f"c{i}", requires=[], prereqs=None, results=["Infinite mana"],
+                card_names=[r.name for r in self._resolve],
+            )
+            for i in range(combo_count)
+        ]
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
         sql = str(stmt)
         if "unnest(" in sql and ":ords" in sql:
             return _FakeResult(self._resolve)
-        if "oracle_tags" in sql and "FILTER" in sql:
-            return _FakeResult([self._tag_row])
-        if "count(*)" in sql and "combos" in sql:
-            return _FakeResult([SimpleNamespace(n=self._count)])
+        if "oracle_tags" in sql:
+            return _FakeResult(self._tag_rows)
+        if "FROM combos" in sql:
+            return _FakeResult(self._combo_rows)
         return _FakeResult([])
 
 
@@ -309,7 +315,7 @@ async def test_d15_25_router_fires_tag_counts_sql_with_slugs(app: FastAPI) -> No
     # Confirm the tag SQL fired with the expected slugs.
     tag_stmt = next(
         (sql, params) for sql, params in executed
-        if "oracle_tags" in sql and "FILTER" in sql
+        if "oracle_tags" in sql
     )
     sql, params = tag_stmt
     assert params["slug_tutors"] == "tutor"
@@ -338,7 +344,7 @@ async def test_d15_25_empty_deck_skips_tag_counts_sql(app: FastAPI) -> None:
     assert r.status_code == 200
     # Tag SQL and combos SQL should NOT have fired — empty deck short-circuits.
     assert not any("oracle_tags" in sql for sql in executed)
-    assert not any("count(*)" in sql and "combos" in sql for sql in executed)
+    assert not any("FROM combos" in sql for sql in executed)
 
 
 @pytest.mark.asyncio
@@ -360,3 +366,44 @@ async def test_unresolved_surface_in_response(app: FastAPI) -> None:
     assert r.status_code == 200
     body = r.json()
     assert "Nonexistent Card" in body["unresolved"]
+
+
+@pytest.mark.asyncio
+async def test_response_lists_the_cards_behind_each_signal(app: FastAPI) -> None:
+    conn = _FakeConn(
+        resolve_rows=[
+            _resolve_row("Demonic Tutor", "aaaaaaaa-0000-0000-0000-000000000001"),
+            _resolve_row("Rhystic Study", "aaaaaaaa-0000-0000-0000-000000000002"),
+        ],
+        tag_signal_counts={"tutors": 1, "extra_turns": 2},
+    )
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        r = await ac.post("/decks/bracket", json={"decklist": "1 Demonic Tutor\n1 Rhystic Study"})
+    body = r.json()
+    assert body["cards"]["tutors"] == ["Demonic Tutor"]
+    assert len(body["cards"]["extra_turns"]) == body["signals"]["extra_turns"] == 2
+    assert body["cards"]["fast_mana"] == body["cards"]["mld"] == []
+    assert body["cards"]["game_changers"] == body["game_changers"]
+    assert "Rhystic Study" in body["cards"]["game_changers"]
+
+
+@pytest.mark.asyncio
+async def test_combos_list_flags_unchecked_templates_but_still_counts_them(app: FastAPI) -> None:
+    conn = _FakeConn(
+        resolve_rows=[_resolve_row("Sol Ring", "aaaaaaaa-0000-0000-0000-000000000001")],
+        combo_count=1,
+    )
+    conn._combo_rows[0].prereqs = "You have a way to give Aetherflux Reservoir lifelink."
+    conn._combo_rows[0].requires = [
+        {"name": "Lifelink", "query": None, "quantity": 1, "checked": False}
+    ]
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        r = await ac.post("/decks/bracket", json={"decklist": "1 Sol Ring"})
+    body = r.json()
+    assert body["signals"]["combos"] == 1
+    assert body["combos"] == [{
+        "id": "c0", "cards": ["Sol Ring"], "produces": ["Infinite mana"],
+        "prereqs": "You have a way to give Aetherflux Reservoir lifelink.", "unchecked": True,
+    }]

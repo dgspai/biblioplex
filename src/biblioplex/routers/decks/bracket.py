@@ -17,7 +17,7 @@ from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
 
-from .._combo_requires import REQUIRES_CTE, REQUIRES_LATERAL
+from .._combo_requires import REQUIRES_CTE, REQUIRES_LATERAL, requires_payload
 from ._common import _ERROR_RESPONSE, DECKLIST_MAX_LEN, _maindeck_entries
 
 
@@ -28,29 +28,26 @@ class BracketRequest(BaseModel):
 
 
 _COMBOS_COUNT_SQL = (
-    "WITH " + REQUIRES_CTE +
-    "SELECT count(*) AS n "
+    "WITH " + REQUIRES_CTE +  # noqa: S608 (constants only)
+    "SELECT co.id AS combo_id, req.requires, co.prereqs, co.results, "
+    "       ( "
+    "         SELECT array_agg(cd.name ORDER BY t.ord) "
+    "         FROM unnest(co.oracle_ids) WITH ORDINALITY t(oid, ord) "
+    "         JOIN cards cd ON cd.oracle_id = t.oid "
+    "       ) AS card_names "
     "FROM combos co " + REQUIRES_LATERAL +
-    "WHERE co.oracle_ids <@ CAST(:deck_oids AS uuid[]) AND req.missing = 0"
+    "WHERE co.oracle_ids <@ CAST(:deck_oids AS uuid[]) AND req.missing = 0 "
+    "ORDER BY co.id"
 )
 
 
-# D15.25 — one aggregate query counts hits per Scryfall Tagger slug for
-# every bracket signal that has an ``otag:`` equivalent (fast_mana / mld
-# / tutors / extra_turns). GAME_CHANGERS stays name-based via
-# ``estimate_bracket`` since it has no Tagger equivalent.
-#
-# COUNT FILTER over one WHERE-narrowed row set is cheaper than four
-# separate SELECTs; the `IN (:slugs)` predicate uses the
-# `oracle_tags_tag_idx` index. Bug.27 rule: `CAST(:X AS TYPE)` not
-# `:X::TYPE` because SQLAlchemy `text()` treats `::` as an escaped
-# colon and drops the bindparam.
+# D15.25 — one query lists (oracle_id, slug) for every bracket signal that
+# has an ``otag:`` equivalent (fast_mana / mld / tutors / extra_turns);
+# counts and per-signal card names both derive from it. GAME_CHANGERS stays
+# name-based via ``estimate_bracket`` since it has no Tagger equivalent.
+# Bug.27 rule: `CAST(:X AS TYPE)` not `:X::TYPE` (text() drops the bindparam).
 _BRACKET_TAG_COUNTS_SQL = (
-    "SELECT "
-    "  COUNT(*) FILTER (WHERE tag = :slug_fast_mana) AS fast_mana, "
-    "  COUNT(*) FILTER (WHERE tag = :slug_mld) AS mld, "
-    "  COUNT(*) FILTER (WHERE tag = :slug_tutors) AS tutors, "
-    "  COUNT(*) FILTER (WHERE tag = :slug_extra_turns) AS extra_turns "
+    "SELECT DISTINCT oracle_id, tag "
     "FROM oracle_tags "
     "WHERE oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
     "  AND tag IN ("
@@ -91,17 +88,24 @@ async def decklist_bracket(
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         resolved_rows, unresolved = await resolve_and_fetch_deck_rows(conn, names)
-        combo_count = 0
-        tag_signal_counts: dict[str, int] = {}
+        combos_out: list[dict[str, Any]] = []
+        tag_cards: dict[str, list[str]] = {sig: [] for sig in SIGNAL_TAG_SLUGS}
         if resolved_rows:
             deck_oids = sorted({str(r.row.oracle_id) for r in resolved_rows})
-            row = (
-                await conn.execute(
-                    text(_COMBOS_COUNT_SQL),
-                    {"deck_oids": deck_oids},
+            for row in (
+                await conn.execute(text(_COMBOS_COUNT_SQL), {"deck_oids": deck_oids})
+            ).all():
+                reqs = requires_payload(row.requires)
+                combos_out.append(
+                    {
+                        "id": row.combo_id,
+                        "cards": list(row.card_names or []),
+                        "produces": list(row.results or []),
+                        "prereqs": row.prereqs,
+                        # Unverifiable templates still count toward the bracket.
+                        "unchecked": any(not r["checked"] for r in reqs),
+                    }
                 )
-            ).one_or_none()
-            combo_count = int(row.n) if row is not None else 0
 
             # D15.25: fire ONE aggregate over oracle_tags for the four
             # tag-based bracket signals. Slugs come from the shared
@@ -115,16 +119,11 @@ async def decklist_bracket(
                 "slug_tutors": SIGNAL_TAG_SLUGS["tutors"],
                 "slug_extra_turns": SIGNAL_TAG_SLUGS["extra_turns"],
             }
-            tag_row = (
-                await conn.execute(text(_BRACKET_TAG_COUNTS_SQL), tag_params)
-            ).one_or_none()
-            if tag_row is not None:
-                tag_signal_counts = {
-                    "fast_mana": int(tag_row.fast_mana),
-                    "mld": int(tag_row.mld),
-                    "tutors": int(tag_row.tutors),
-                    "extra_turns": int(tag_row.extra_turns),
-                }
+            name_by_oid = {str(r.row.oracle_id): r.row.name for r in resolved_rows}
+            slug_to_signal = {v: k for k, v in SIGNAL_TAG_SLUGS.items()}
+            for row in (await conn.execute(text(_BRACKET_TAG_COUNTS_SQL), tag_params)).all():
+                tag_cards[slug_to_signal[row.tag]].append(name_by_oid[str(row.oracle_id)])
+    tag_signal_counts = {sig: len(names) for sig, names in tag_cards.items()}
 
     deck_names_lower = [r.row.name.lower() for r in resolved_rows]
     # Bug.8: preserve the original casing in `game_changer_names` so
@@ -136,11 +135,16 @@ async def decklist_bracket(
     combos_enabled = bool(request.app.state.settings.combos_source_url)
     estimate = estimate_bracket(
         deck_names_lower,
-        combos=combo_count,
+        combos=len(combos_out),
         original_by_lower=original_by_lower,
         combos_enabled=combos_enabled,
         tag_signal_counts=tag_signal_counts,
     )
     payload = to_payload(estimate)
+    payload["cards"] = {
+        **{sig: sorted(names) for sig, names in tag_cards.items()},
+        "game_changers": payload["game_changers"],
+    }
+    payload["combos"] = combos_out
     payload["unresolved"] = unresolved
     return payload
