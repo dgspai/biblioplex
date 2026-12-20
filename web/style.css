@@ -1109,9 +1109,8 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .deck-unresolved-list li { display: flex; gap: 0.4rem; align-items: baseline; }
 .deck-unresolved-list code { word-break: break-all; }
 
-/* Deck evaluation panel — summary table + guide tips. */
+/* Deck scoreboard + the guide tips under it. */
 .deck-scoreboard { margin: 0.4rem 0 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; }
-/* A slot under target: the number carries the meaning, colour reinforces. */
 .deck-eval-tips { list-style: none; margin: 0; padding: 0; }
 .deck-eval-tip { border-left: 3px solid var(--border); padding: 0.35rem 0.6rem; margin-bottom: 0.35rem; border-radius: var(--radius-sm); }
 /* warn = a template gap; info = a shaping note. Left-bar + text weight, not
