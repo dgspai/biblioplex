@@ -34,7 +34,7 @@ def test_start_replaces_after_confirm_and_opens_build() -> None:
     body = _fn(BUILD, "_startBuildFrom")
     assert "_detailCard" not in body  # a stale pane must not start the wrong card
     assert "window.confirm(" in body and "_resetBuild()" in body
-    assert "_build.step = 2" in body and '_setTab("build")' in body
+    assert "_build.step = 2" not in body and '_setTab("build")' in body
 
 
 def test_one_reset_path() -> None:

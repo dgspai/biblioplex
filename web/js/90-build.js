@@ -8,19 +8,11 @@
 
 const BUILD_KEY = "bx.build.v1";
 const BUILD_STEPS = [
-  { title: "Commander", blurb: "The one known variable in a 100-card singleton library. Pick a leader (or paste a list to tune) — its text box dictates the 99." },
-  { title: "Keyword analysis", blurb: "Break the commander's text into search terms and solve the 99 for each. Click a tag to pull cards that serve it." },
-  { title: "Card advantage", blurb: "12 NET-POSITIVE draw pieces — cantrips that replace themselves don't count. Velocity finds your lands and answers." },
-  { title: "Ramp", blurb: "10-12 pieces, 2-mana priority, to deploy multiple spells per turn cycle." },
-  { title: "Interaction", blurb: "12 targeted + 6 mass. Disrupt opponents before they reach their win conditions." },
-  { title: "Lands", blurb: "Hit the land target for your curve and colours, and shape the curve toward an MV2 peak." },
-  { title: "Recommendations", blurb: "Spells that fit: for your commander, like your deck, and staples. Cards that fill a short slot come first." },
-  { title: "Cut", blurb: "Cut to exactly 100: free cuts first, then roles over target, then the weakest fits." },
-  { title: "Review", blurb: "The whole build at a glance: goldfish the turn-7 test, check the colour balance, resolve anything the tally couldn't, then save. Click a slot to split the decklist into what fills it and what doesn't." },
+  "Commander", "Card advantage", "Ramp", "Interaction", "Lands", "Recommendations", "Cut", "Review",
 ];
 // The final step doubles as the turn-7 goldfish test and the read-only review.
 const _REVIEW_STEP = BUILD_STEPS.length;
-const BUILD_STEP_SLOTS = { 3: ["card_advantage"], 4: ["ramp"], 5: ["targeted_disrupt", "mass_disrupt"] };
+const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_disrupt", "mass_disrupt"] };
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
@@ -63,7 +55,7 @@ let _buildTagCounts = {};
 let _buildOwnedTagCounts = {};
 let _buildTotalTagCounts = {};
 let _buildBracket = null;  // WOTC 1-5 power bracket estimate
-let _buildActiveSlot = null;  // step-8 review: slot whose cards are lit in the decklist
+let _buildActiveSlot = null;  // review step: slot whose cards are lit in the decklist
 // nameLower -> {type_line, cmc, mana_cost, id}; feeds the decklist sidebar.
 const _cardMetaCache = {};
 
@@ -77,9 +69,14 @@ let _buildAnalyzeTimer = null;
 function _loadBuild() {
   try {
     const s = JSON.parse(localStorage.getItem(BUILD_KEY));
-    if (s && typeof s === "object" && s.deck) { _pullCommanderFromDeck(s); return s; }
+    if (s && typeof s === "object" && s.deck) {
+      // v2 folded "Keyword analysis" (old step 2) into Commander.
+      if (s.v !== 2) { s.step = Math.max(1, (s.step || 1) - 1); s.v = 2; }
+      _pullCommanderFromDeck(s);
+      return s;
+    }
   } catch (_e) { /* ignore */ }
-  return { step: 1, commander: "", partner: "", deck: {} };
+  return { v: 2, step: 1, commander: "", partner: "", deck: {} };
 }
 // The commander is its own slot, so a list that also names it in the 99
 // must lose one copy, or it counts twice and the extra can't be removed.
@@ -176,7 +173,7 @@ const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not
 const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
 
 function _resetBuild() {
-  _build = { step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
+  _build = { v: 2, step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _resetFocus();
 }
@@ -201,7 +198,6 @@ function _startBuildFrom(name) {
   if (n && !window.confirm(`Discard this build (${n} cards) and start a new deck with ${name}?`)) return;
   _resetBuild();
   _build.commander = name;  // _buildCmdCard resolves lazily, as for "use"
-  _build.step = 2;
   _saveBuild(); _scheduleBuildAnalyze();
   _setTab("build");
 }
@@ -480,9 +476,9 @@ async function _ensureCardMeta(names) {
   }
 }
 
-const _LAND_STEP = 6;
-const _TOP_STEP = 7;
-const _CUT_STEP = 8;
+const _LAND_STEP = 5;
+const _TOP_STEP = 6;
+const _CUT_STEP = 7;
 // Mana-base model for 37 lands by commander colour count; basics absorb a
 // different land target. Categories match the analysis `lands.categories`.
 const _LAND_MIX = {
@@ -1007,12 +1003,11 @@ function _renderBuild() {
   if (step !== _REVIEW_STEP) _buildActiveSlot = null;  // slot-split is review-only
   const cur = BUILD_STEPS[step - 1];
   // Lateral step menu — jump straight to any step.
-  const nav = BUILD_STEPS.map((s, i) => {
+  const nav = BUILD_STEPS.map((title, i) => {
     const n = i + 1;
     const cls = n === step ? "active" : (n < step ? "done" : "");
-    // ponytail: the step's guidance lives in its hover title, not on the page.
-    return `<button type="button" class="build-navstep ${cls}" data-build-goto="${n}" title="${escapeHtml(s.blurb)}">
-      <span class="build-dot">${n}</span> ${escapeHtml(s.title)}</button>`;
+    return `<button type="button" class="build-navstep ${cls}" data-build-goto="${n}">
+      <span class="build-dot">${n}</span> ${escapeHtml(title)}</button>`;
   }).join("");
   pane.innerHTML = `
     <div class="build-layout">
@@ -1020,7 +1015,7 @@ function _renderBuild() {
       <div class="build-main">
         <div id="buildScoreboard" class="build-scoreboard"></div>
         <div class="build-step">
-          <h2>${escapeHtml(cur.title)}</h2>
+          <h2>${escapeHtml(cur)}</h2>
           <div id="buildStepBody"><p class="empty">Loading…</p></div>
         </div>
         <div class="build-nav">
@@ -1048,14 +1043,13 @@ async function _renderBuildStep() {
   _buildPrevStep = step;
   try {
     if (step === 1) _renderBuildStep1(body);
-    else if (step === 2) await _renderBuildStep2(body);
-    else if (step >= 3 && step <= 5) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
+    else if (BUILD_STEP_SLOTS[step]) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
     else if (step === _LAND_STEP) await _renderBuildStep6(body, entering);
     else if (step === _TOP_STEP) await _renderBuildTopStep(body);
     else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
     // Fill the commander theme chips in whichever step just rendered a
-    // search panel (no-op on steps 1 and 7).
+    // search panel (no-op on the review step).
     await _renderThemeChips();
   } catch (err) {
     body.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
@@ -1091,7 +1085,7 @@ function _renderBuildStep1(body) {
       <textarea id="buildPaste" rows="8" placeholder="1 Sol Ring&#10;1 Cultivate&#10;…"></textarea>
       <button type="button" id="buildLoadPaste">Load list</button>
     </details>
-    ${_build.commander ? `<h3>Deck focus</h3>${_buildSearchPanelHtml(null, true)}` : ""}`;
+    ${_build.commander ? `<div id="buildCmdText"></div><h3>Deck focus</h3>${_buildSearchPanelHtml(null, true)}` : ""}`;
   // Top commanders for the fragment (is:commander, EDHREC-ranked), so
   // "Radagast" surfaces even when far down the colours-based suggest list.
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
@@ -1099,6 +1093,17 @@ function _renderBuildStep1(body) {
     () => {});
   _fillSavedDecks();
   _renderPartnerField();
+  _renderCmdText();
+}
+
+async function _renderCmdText() {
+  const el = $("#buildCmdText");
+  if (!el) return;
+  await _ensureCmdCard();
+  el.innerHTML = [_buildCmdCard, _buildPartnerCard].filter(Boolean).map((c) => `
+    ${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
+    <p class="help">${escapeHtml(c.type_line || "")}</p>
+    <p class="oracle">${renderSymbols(c.oracle_text || "")}</p>`).join("");
 }
 
 // Second commander slot: only for a commander that can pair, offering only
@@ -1125,20 +1130,6 @@ async function _renderPartnerField() {
     const f = q.toLowerCase();
     return _buildPartnerPool.names.filter((n) => n.toLowerCase().includes(f)).slice(0, 10);
   }, () => {});
-}
-
-async function _renderBuildStep2(body) {
-  if (!_build.commander) { body.innerHTML = `<p class="empty">Set a commander in step 1 first.</p>`; return; }
-  await _ensureCmdCard();
-  if (!_buildCmdCard) { body.innerHTML = `<p class="empty">Couldn't resolve "${escapeHtml(_build.commander)}".</p>`; return; }
-  // The theme chips (rendered into the panel by _renderThemeChips) are the
-  // keyword-analysis control now — click one to list cards serving it.
-  const text = (c) => `${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
-    <p class="help">${escapeHtml(c.type_line || "")}</p>
-    <p>${renderSymbols(c.oracle_text || "")}</p>`;
-  body.innerHTML = `
-    ${[_buildCmdCard, _buildPartnerCard].filter(Boolean).map(text).join("")}
-    ${_buildSearchPanelHtml(null, true)}`;
 }
 
 // The commander's theme chips, shown in the search panel on every step so

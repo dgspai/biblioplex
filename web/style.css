@@ -338,7 +338,7 @@ ul.cards .sort-info {
 }
 .ext-link:hover { color: var(--accent); }
 .detail-pane .typeline { color: var(--fg-muted); margin: 0 0 12px; }
-.detail-pane .oracle { white-space: pre-wrap; margin: 12px 0; }
+.detail-pane .oracle, .build-step .oracle { white-space: pre-wrap; margin: 12px 0; }
 .art-missing {
   max-width: 300px; aspect-ratio: 5 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: var(--sp-2); padding: var(--sp-4); text-align: center;
