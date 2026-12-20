@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.45.0 (2026-12-20)
+
+### Features
+
+- **build**: Playtest fixes — 8-step wizard, bracket breakdown, compare picker
+  ([#75](https://github.com/dgspai/biblioplex/pull/75),
+  [`1feb7f0`](https://github.com/dgspai/biblioplex/commit/1feb7f04a1dc288e43b5bd0a349d11995694f0bd))
+
+
 ## v0.44.1 (2026-12-19)
 
 ### Bug Fixes
