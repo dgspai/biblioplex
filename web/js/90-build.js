@@ -179,6 +179,40 @@ function _resetBuild() {
   _build = { v: 2, step: 1, commander: "", partner: "", deck: {}, sideboard: {} };
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _resetFocus();
+  _buildDriftDeck = null;
+}
+
+// Drafts live per device, so the saved deck may have moved on elsewhere:
+// a linked draft behind its deck's head, or an unlinked one that a saved
+// deck with the same commander already covers.
+let _buildDriftDeck = null;
+async function _buildDrift() {
+  if (_build.sourceId) {
+    const d = await api(`/decks/${encodeURIComponent(_build.sourceId)}`).catch(() => null);
+    if (d && _build.sourceVersion === undefined) {  // linked before versions were tracked
+      _build.sourceVersion = d.version; _saveBuild(); return null;
+    }
+    return d && d.version !== _build.sourceVersion ? d : null;
+  }
+  const cmd = _buildCmdNames().join(" // ").toLowerCase();
+  if (!cmd) return null;
+  const res = await api("/decks?limit=200").catch(() => null);
+  return ((res && res.data) || []).find((d) => (d.commander || "").toLowerCase() === cmd && d.id !== _build.driftSeen) || null;
+}
+function _buildDriftHtml() {
+  const d = _buildDriftDeck;
+  if (!d) return "";
+  const what = _build.sourceId
+    ? `<strong>${escapeHtml(d.name)}</strong> has a newer version (v${d.version}).`
+    : `Saved deck <strong>${escapeHtml(d.name)}</strong> (v${d.version}) has this commander.`;
+  return `<span>${what}</span>
+    <button type="button" class="btn btn--primary btn--sm" data-build-drift="load">Load it</button>
+    <button type="button" class="btn btn--ghost btn--sm" data-build-drift="keep">${_build.sourceId ? "Keep mine" : "Dismiss"}</button>`;
+}
+async function _checkBuildDrift() {
+  _buildDriftDeck = await _buildDrift();
+  const el = $("#buildDrift");
+  if (el) { el.innerHTML = _buildDriftHtml(); el.hidden = !_buildDriftDeck; }
 }
 
 // Card-detail shortcuts (any tab): add to the in-progress build, or start
@@ -963,10 +997,10 @@ async function _fillSavedDecks() {
 // decklists a naive text parse would mangle). The commander section sets
 // the commander; main becomes the deck; sideboard is dropped. Rows also
 // seed the metadata cache so the decklist sidebar groups immediately.
-async function _loadSavedDeck(id) {
+async function _loadSavedDeck(id, ask = true) {
   if (!id) return false;
   const n = _buildCount();
-  if (n && !window.confirm(`Replace this build (${n} cards)?`)) return false;
+  if (ask && n && !window.confirm(`Replace this build (${n} cards)?`)) return false;
   const path = `/decks/${encodeURIComponent(id)}`;
   const [res, meta] = await Promise.all([
     api(path + "/cards").catch(() => null),
@@ -978,6 +1012,8 @@ async function _loadSavedDeck(id) {
   _build.sideboard = {};
   _build.sourceId = id;
   _build.sourceName = meta.name || "";
+  _build.sourceVersion = meta.version;
+  _buildDriftDeck = null;
   // The deck's stored (effective) commander wins over the list's own
   // commander rows; it may be an override naming a card in the main board.
   const stored = meta.commander || "";
@@ -1033,6 +1069,7 @@ function _renderBuild() {
     <div class="build-layout">
       <nav class="build-sidenav" aria-label="Build steps">${nav}</nav>
       <div class="build-main">
+        <div id="buildDrift" class="build-drift"${_buildDriftDeck ? "" : " hidden"}>${_buildDriftHtml()}</div>
         <div id="buildScoreboard" class="build-scoreboard"></div>
         <div class="build-step">
           <h2>${escapeHtml(cur)}</h2>
@@ -2029,6 +2066,16 @@ buildPaneEl.addEventListener("click", async (e) => {
     _pullCommanderFromDeck();
     _saveBuild(); _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
+  const drift = e.target.closest("[data-build-drift]");
+  if (drift && _buildDriftDeck) {
+    const d = _buildDriftDeck;
+    if (drift.dataset.buildDrift === "load") { await _loadSavedDeck(d.id, false); return; }
+    if (_build.sourceId) _build.sourceVersion = d.version; else _build.driftSeen = d.id;
+    _buildDriftDeck = null;
+    _saveBuild();
+    $("#buildDrift").hidden = true;
+    return;
+  }
   if (e.target.closest("#buildLoadDeckBtn")) {
     await _loadSavedDeck($("#buildLoadDeck") && $("#buildLoadDeck").value);
     return;
@@ -2072,9 +2119,12 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (e.target.closest("#buildSaveDeck")) {
     const name = ($("#buildSaveName").value || "New EDH deck").trim();
     const st = $("#buildSaveStatus");
+    const dup = !_build.sourceId && await _buildDrift();
+    if (dup && !window.confirm(`"${dup.name}" already has this commander. Save another deck anyway?`)) return;
     try {
       const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null, message: "build" });
-      _build.sourceId = deck.id; _build.sourceName = deck.name;
+      _build.sourceId = deck.id; _build.sourceName = deck.name; _build.sourceVersion = deck.version;
+      _buildDriftDeck = null;
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
       st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>.`;
@@ -2084,10 +2134,13 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (e.target.closest("#buildSaveVersion")) {
     const name = ($("#buildSaveName").value || _build.sourceName).trim();
     const st = $("#buildSaveStatus");
+    const newer = await _buildDrift();
+    if (newer && !window.confirm(`"${newer.name}" has v${newer.version}, saved after this draft. Save over it anyway?`)) return;
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
         { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null, message: "build" });
-      _build.sourceName = deck.name;
+      _build.sourceName = deck.name; _build.sourceVersion = deck.version;
+      _buildDriftDeck = null;
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>.`;
     } catch (err) { st.textContent = "Save failed: " + (err.message || "error"); }
