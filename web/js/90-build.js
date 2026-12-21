@@ -467,8 +467,7 @@ async function _refreshTagCounts() {
 // Fetch type_line/cmc for any deck cards not yet cached (one collection
 // call, chunked). Metadata is immutable per card, so the cache never
 // invalidates.
-async function _ensureCardMeta(names) {
-  const wantImg = _buildPrefs.dlView === "stack";
+async function _ensureCardMeta(names, wantImg = _buildPrefs.dlView === "stack") {
   const need = [...new Set(names.map((n) => n.toLowerCase()))]
     .filter((n) => !_cardMetaCache[n] || (wantImg && !("imgs" in _cardMetaCache[n])));
   for (let i = 0; i < need.length; i += 75) {
@@ -1553,7 +1552,7 @@ async function _renderSampleHand() {
   if (!$("#buildHand")) return;
   if (!_buildHand) _newHand();
   const hand = _buildHand.library.slice(0, _buildHand.drawn);
-  await _ensureCardMeta(hand);
+  await _ensureCardMeta(hand, true);
   const el = $("#buildHand");
   if (!el) return;
   const meta = (n) => _cardMetaCache[n.toLowerCase()] || {};
