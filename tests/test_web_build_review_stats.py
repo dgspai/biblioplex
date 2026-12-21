@@ -100,3 +100,24 @@ const _buildPost = async () => ({ data: [
     got = _node(tmp_path, stubs + "async " + _fn(BUILD, "_buildManaSources")
                 + "_buildManaSources().then((c) => console.log(JSON.stringify(c)));")
     assert got == {"W": 0, "U": 3, "B": 0, "R": 1, "G": 1, "C": 0}
+
+
+def test_sample_hand_fetches_images_for_cards_cached_without_them(tmp_path: Path) -> None:
+    """A deck loaded from Decks caches meta without `imgs`; the hand showed bare names."""
+    got = _node(
+        tmp_path,
+        "const _buildPrefs = { dlView: 'list' };\n"
+        "const _cardMetaCache = { 'sol ring': { type_line: 'Artifact' } };\n"
+        "const posted = [];\n"
+        "const _cardImgs = (c) => [c.name + '.jpg'];\n"
+        "async function _buildPost(_p, body) { posted.push(...body.identifiers.map((i) => i.name));\n"
+        "  return { data: [{ name: 'Sol Ring', type_line: 'Artifact' }] }; }\n"
+        + "async " + _fn(BUILD, "_ensureCardMeta")
+        + "_ensureCardMeta(['Sol Ring'], true).then(() => console.log(JSON.stringify("
+        + "{ posted, imgs: _cardMetaCache['sol ring'].imgs })));",
+    )
+    assert got == {"posted": ["sol ring"], "imgs": ["Sol Ring.jpg"]}
+
+
+def test_sample_hand_asks_for_images() -> None:
+    assert "_ensureCardMeta(hand, true)" in _fn(BUILD, "_renderSampleHand")

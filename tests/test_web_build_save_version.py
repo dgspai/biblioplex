@@ -55,7 +55,7 @@ def test_wizard_saves_are_labelled_build_in_version_history() -> None:
 
 def test_saved_message_opens_the_deck() -> None:
     save = BUILD[BUILD.index('closest("#buildSaveDeck")') :]
-    save = save[: save.index("return;")]
+    save = save[: save.index("return;\n  }")]
     assert 'data-open-deck="${escapeHtml(deck.id)}"' in save and "Open the Decks tab" not in save
     handler = BUILD[BUILD.index('closest("[data-open-deck]")') :][:300]
     assert '_setTab("decks")' in handler and "_loadDeck(" in handler

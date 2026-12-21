@@ -1206,6 +1206,7 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 /* The shadow paints over #buildPane's 1rem top padding, which content would
    otherwise scroll through; z-index clears the curve's z-index:2 target lines. */
 .build-scoreboard { position: sticky; top: 0; background: var(--bg); box-shadow: 0 -1rem 0 var(--bg); padding: 0.4rem 0; z-index: 3; border-bottom: 1px solid var(--border); margin-bottom: 0.8rem; }
+.build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
 .build-slot-goals { font-weight: 600; margin: 0.2rem 0 0.6rem; text-transform: capitalize; }
 .build-query-echo { font-family: monospace; font-size: 0.8em; margin-bottom: 0.4rem; word-break: break-word; }
