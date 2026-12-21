@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.45.3 (2026-12-21)
+
+### Bug Fixes
+
+- **build**: Cross-device draft duplicates; sample hand images
+  ([#78](https://github.com/dgspai/biblioplex/pull/78),
+  [`c07127b`](https://github.com/dgspai/biblioplex/commit/c07127b2e50c182247e988f153291cca62d94d7a))
+
+
 ## v0.45.2 (2026-12-20)
 
 ### Bug Fixes
