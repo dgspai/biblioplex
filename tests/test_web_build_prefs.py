@@ -41,16 +41,27 @@ def _load_prefs(stored: str | None) -> dict:
     return json.loads(proc.stdout)
 
 
-def test_fresh_profile_gets_the_old_defaults() -> None:
+def test_fresh_profile_gets_the_defaults() -> None:
     p = _load_prefs(None)
     assert p["bsLegal"] is True and p["bsSlot"] is True and p["bsHide"] is True
-    assert p["bsOwned"] is False and p["bsSort"] == "edhrec"
+    assert p["bsOwned"] is False and p["bsSort"] == "top"
 
 
 def test_stored_choices_override_defaults() -> None:
     p = _load_prefs(json.dumps({"bsOwned": True, "bsSort": "usd"}))
     assert p["bsOwned"] is True and p["bsSort"] == "usd"
     assert p["bsLegal"] is True  # unstored key keeps its default
+
+
+def test_the_old_sort_default_gives_way_but_a_later_choice_stays() -> None:
+    assert _load_prefs(json.dumps({"bsSort": "edhrec"}))["bsSort"] == "top"
+    assert _load_prefs(json.dumps({"bsSort": "edhrec", "v": 1}))["bsSort"] == "edhrec"
+
+
+def test_the_role_filter_is_back_on_at_every_step() -> None:
+    """Left off once, the Card advantage step recommended Sol Ring and lands."""
+    assert _load_prefs(json.dumps({"bsSlot": False, "v": 1}))["bsSlot"] is True
+    assert "_buildPrefs.bsSlot = true" in _fn("_renderBuildStep")
 
 
 def test_corrupt_storage_falls_back_to_defaults() -> None:
@@ -67,3 +78,5 @@ def test_changing_an_option_saves_it() -> None:
     body = JS[JS.index('addEventListener("change"') :]
     body = body[: body.index("\n});\n")]
     assert "_BUILD_PREF_DEFAULTS" in body and "_saveBuildPrefs()" in body
+    assert "_runBuildSearch()" in body  # applies at once; there is no Search button
+    assert "bsGo" not in JS

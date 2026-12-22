@@ -12,6 +12,7 @@ const BUILD_STEPS = [
 ];
 // The final step doubles as the turn-7 goldfish test and the read-only review.
 const _REVIEW_STEP = BUILD_STEPS.length;
+const _BRACKETS = ["Exhibition", "Core", "Upgraded", "Optimized", "cEDH"];
 const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_disrupt", "mass_disrupt"] };
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
@@ -93,10 +94,14 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "edhrec", dlView: "list", dlSort: "cmc", cutSort: "score", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "top", dlView: "list", dlSort: "cmc", cutSort: "score", recView: "list" };
 function _loadBuildPrefs() {
-  try { return { ..._BUILD_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) }; }
-  catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
+  try {
+    const s = JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) || {};
+    // Every save used to store the old EDHREC default, chosen or not.
+    if (!s.v && s.bsSort === "edhrec") delete s.bsSort;
+    return { ..._BUILD_PREF_DEFAULTS, ...s, bsSlot: true, v: 1 };
+  } catch (_e) { return { ..._BUILD_PREF_DEFAULTS }; }
 }
 const _buildPrefs = _loadBuildPrefs();
 function _saveBuildPrefs() {
@@ -193,14 +198,16 @@ async function _buildDrift() {
   const cmd = _buildCmdNames().join(" // ").toLowerCase();
   if (!cmd) return null;
   const res = await api("/decks?limit=200").catch(() => null);
-  return ((res && res.data) || []).find((d) => (d.commander || "").toLowerCase() === cmd && d.id !== _build.driftSeen) || null;
+  const decks = ((res && res.data) || []).filter((d) => (d.commander || "").toLowerCase() === cmd);
+  if (!decks.length || decks.some((d) => d.id === _build.driftSeen)) return null;
+  return { ...decks[0], more: decks.length - 1 };
 }
 function _buildDriftHtml() {
   const d = _buildDriftDeck;
   if (!d) return "";
   const what = _build.sourceId
     ? `<strong>${escapeHtml(d.name)}</strong> has a newer version (v${d.version}).`
-    : `Saved deck <strong>${escapeHtml(d.name)}</strong> (v${d.version}) has this commander.`;
+    : `Saved deck <strong>${escapeHtml(d.name)}</strong> (v${d.version}) ${d.more ? `and ${d.more} more have` : "has"} this commander.`;
   return `<span>${what}</span>
     <button type="button" class="btn btn--primary btn--sm" data-build-drift="load">Load it</button>
     <button type="button" class="btn btn--ghost btn--sm" data-build-drift="keep">${_build.sourceId ? "Keep mine" : "Dismiss"}</button>`;
@@ -733,7 +740,7 @@ function _renderBuildScoreboard() {
   if (!_buildAnalysis) { el.innerHTML = ""; return; }
   const a = _buildAnalysis;
   const lands = (a.counts && a.counts.land) || 0;
-  const bracket = bracketHtml(_buildBracket, _buildCount());
+  const bracket = bracketHtml(_buildBracket, _buildCount(), _build.bracket);
   el.innerHTML = `
     <div class="help deck-stats">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket ? " · " + bracket : ""}</div>
     ${_renderDeckSlots({
@@ -833,29 +840,27 @@ function _buildCardRows(cards) {
 function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
   const on = (id) => (_buildPrefs[id] ? " checked" : "");
   const slotChk = slotPred
-    ? `<label><input type="checkbox" id="bsSlot"${on("bsSlot")}> This slot only</label>`
+    ? `<label><input type="checkbox" id="bsSlot"${on("bsSlot")}> This role</label>`
     : "";
-  const sortOpts = [["top", "Top score"], ["edhrec", "EDHREC rank"], ["name", "name"], ["usd", "price"], ["released", "newest"], ["relevance", "best match"]]
+  const sortOpts = [["top", "Top score"], ["edhrec", "EDHREC rank"], ["name", "Name"], ["usd", "Price"], ["released", "Newest"], ["relevance", "Best match"]]
     .map(([v, l]) => `<option value="${v}"${sort === v ? " selected" : ""}>${l}</option>`).join("");
   const summary = open ? "Recommendations" : "Search cards to add";
   return `<details class="build-search"${open ? " open" : ""}><summary>${summary}</summary>
     <div class="build-search-body" data-slot="${escapeHtml(slotPred || "")}">
 ${slotPred === "t:land" ? "" : `<div id="buildTypeChips" class="build-themes"></div>`}
       <div class="build-search-q">
-        <input type="text" id="bsQ" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="name, or DSL — e.g. o:&quot;draw a card&quot; cmc&lt;=2">
+        <input type="search" id="bsQ" enterkeyhint="search" aria-label="Search cards" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Search cards">
         <button type="button" class="icon-btn" data-filter-for="bsQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
       </div>
       <div class="build-search-opts">
-        <label><input type="checkbox" id="bsLegal"${on("bsLegal")}> Legal for commander</label>
         ${slotChk}
-        <label><input type="checkbox" id="bsHide"${on("bsHide")}> Hide cards in deck</label>
-        <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned only</label>
-        <label><input type="checkbox" id="bsFav"${on("bsFav")}> Favorites only</label>
-        <label>Sort <select id="bsSort">${sortOpts}</select></label>
-        <button type="button" id="bsGo" class="btn btn--primary">Search</button>
+        <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned</label>
+        <label><input type="checkbox" id="bsFav"${on("bsFav")}> Favorites</label>
+        <label><input type="checkbox" id="bsHide"${on("bsHide")}> Not in deck</label>
+        <label><input type="checkbox" id="bsLegal"${on("bsLegal")}> Legal</label>
+        <select id="bsSort" aria-label="Sort">${sortOpts}</select>
         ${_viewToggle("recView")}
       </div>
-      <div id="bsQueryEcho" class="help build-query-echo"></div>
       <div id="bsResults"></div>
     </div>
   </details>`;
@@ -878,15 +883,20 @@ function _landFacetQuery() {
 const _BUILD_PAGE = 20;
 let _buildSearchAll = [];
 let _buildShown = _BUILD_PAGE;
+let _buildSearchNext = null;  // fetches the next server page; null when there is none
+let _buildSearchSeq = 0;
+const _TOP_LIMITS = [12, 50];  // per section: first look, then "More" (the API maximum)
 function _searchRowsHtml() {
-  const more = _buildSearchAll.length > _buildShown
+  const more = _buildSearchAll.length > _buildShown || _buildSearchNext
     ? `<button type="button" class="build-more" data-build-more>More</button>` : "";
   return _buildCardRows(_buildSearchAll.slice(0, _buildShown)) + more;
 }
-async function _runBuildSearch() {
+async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
   const body = $(".build-search-body");
   const out = $("#bsResults");
-  if (!body || !out) return;
+  if (!body || !out || !body.parentElement.open) return;
+  clearTimeout(_buildSearchTimer);
+  const mine = ++_buildSearchSeq;  // a slower, older search must not overwrite this one
   const slotPred = body.dataset.slot || "";
   const parts = [];
   const q = ($("#bsQ").value || "").trim();
@@ -912,33 +922,40 @@ async function _runBuildSearch() {
   // Ramp step: a land only counts as ramp if it makes extra mana or plays
   // extra lands — drop plain fixing/utility lands the classifier tags ramp.
   const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
-  const echo = $("#bsQueryEcho");
-  if (echo) {
-    echo.textContent = `filter: ${parts.join(" ")}  ·  sort: ${sort}`;
-  }
   out.innerHTML = `<p class="empty">Searching…</p>`;
   _buildLastTop = null;
   try {
     if (sort === "top") {
       // Scored server-side against the whole deck; cards already in it never come back.
-      const top = await _buildPost("/decks/recommendations", {
+      const top = await _buildPost(`/decks/recommendations?limit=${topLimit}`, {
         decklist: _buildDecklist(), q: parts.join(" ") || null, focus: _themes(), bracket: _build.bracket || null,
       });
+      if (mine !== _buildSearchSeq) return;
+      top.more = topLimit < _TOP_LIMITS[1] && top.sections.some((s) => s.cards.length === topLimit);
       if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);
       return;
     }
-    // Full page (no limit): hide-in-deck and ramp-land filter client-side,
+    // Full pages (no limit): hide-in-deck and ramp-land filter client-side,
     // and a deck can hold most of the top 40.
-    const res = await api(`/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`);
-    let cards = res.data || [];
-    if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
-    if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+    const query = `/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`;
+    const fetchPage = async (page) => {
+      const res = await api(`${query}&page=${page}`);
+      if (mine !== _buildSearchSeq) return null;
+      _buildSearchNext = res.has_more ? () => fetchPage(page + 1) : null;
+      let cards = res.data || [];
+      if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
+      if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+      return cards;
+    };
+    const cards = await fetchPage(1);
+    if (!cards) return;
     _buildSearchAll = cards;
     _buildShown = _BUILD_PAGE;
     out.innerHTML = _searchRowsHtml();
   } catch (err) {
+    if (mine !== _buildSearchSeq) return;
     out.innerHTML = `<p class="empty">${escapeHtml(err.message || "no matches")}</p>`;
   }
 }
@@ -998,7 +1015,7 @@ async function _loadSavedDeck(id, ask = true) {
     api(path).catch(() => ({})),
   ]);
   if (!res) return false;
-  _build.commander = ""; _build.partner = "";
+  _build.commander = ""; _build.partner = ""; _build.bracket = null;
   _build.deck = {};
   _build.sideboard = {};
   _build.sourceId = id;
@@ -1075,6 +1092,9 @@ function _renderBuild() {
       </div>
       <aside class="build-decklist" id="buildDeckList" aria-label="Decklist"></aside>
     </div>`;
+  // Phones scroll the step menu sideways: keep the current step in view.
+  const active = pane.querySelector(".build-navstep.active");
+  active.parentElement.scrollLeft = active.offsetLeft - (active.parentElement.clientWidth - active.offsetWidth) / 2;
   _renderBuildScoreboard();
   _renderThemes();
   _renderBuildStep();
@@ -1091,7 +1111,7 @@ async function _renderBuildStep() {
   const step = _build.step;
   const entering = step !== _buildPrevStep;
   _buildPrevStep = step;
-  if (entering) _clearFocusSel();
+  if (entering) { _clearFocusSel(); _buildPrefs.bsSlot = true; }
   try {
     if (step === 1) _renderBuildStep1(body);
     else if (BUILD_STEP_SLOTS[step]) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
@@ -1106,18 +1126,23 @@ async function _renderBuildStep() {
 }
 
 function _renderBuildStep1(body) {
+  const brackets = _BRACKETS.map((name, i) =>
+    `<option value="${i + 1}"${_build.bracket === i + 1 ? " selected" : ""}>${i + 1} · ${name}</option>`).join("");
   body.innerHTML = `
     <div class="build-cmd">
-      <label>Commander name
+      <label>Commander
         <span class="ac-host">
-          <input type="text" id="buildCmdInput" autocomplete="off" value="${escapeHtml(_build.commander)}" placeholder="e.g. Krenko, Mob Boss">
+          <input type="text" id="buildCmdInput" enterkeyhint="go" autocomplete="off" value="${escapeHtml(_build.commander)}" placeholder="e.g. Krenko, Mob Boss">
           <ul id="buildCmdAc" class="ac-dropdown" role="listbox" hidden></ul>
         </span>
       </label>
-      <button type="button" id="buildSetCmd" class="btn btn--primary">Set commander</button>
+      <label>Target bracket
+        <select id="buildBracket"><option value="">Any</option>${brackets}</select>
+      </label>
     </div>
     <div id="buildPartner"></div>
     <div id="buildCmdError" aria-live="polite"></div>
+    ${_build.commander ? `<div id="buildCmdText"></div><div id="buildThemeIdeas" class="build-themes" role="group" aria-label="Theme ideas"></div>` : ""}
     <div class="build-cmd">
       <label>Load a saved deck
         <select id="buildLoadDeck"><option value="">— choose a saved deck —</option></select>
@@ -1134,13 +1159,16 @@ function _renderBuildStep1(body) {
       <textarea id="buildPaste" rows="8" placeholder="1 Sol Ring&#10;1 Cultivate&#10;…"></textarea>
       <button type="button" id="buildLoadPaste">Load list</button>
     </details>
-    ${_build.commander ? `<div id="buildCmdText"></div>${_buildSearchPanelHtml(null, true)}` : ""}`;
+    ${_build.commander ? _buildSearchPanelHtml(null, false) : ""}`;
   // Top commanders for the fragment (is:commander, EDHREC-ranked), so
   // "Radagast" surfaces even when far down the colours-based suggest list.
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
     async (q) => (await api(`/cards/search?q=${encodeURIComponent("is:commander " + q)}&order=edhrec&limit=10&projection=name`)).data.map((c) => c.name),
-    () => {});
+    _setCommander);
   _fillSavedDecks();
+  _renderThemeIdeas();
+  const search = body.querySelector(".build-search");
+  if (search) search.addEventListener("toggle", () => _runBuildSearch());
   _renderPartnerField();
   _renderCmdText();
 }
@@ -1153,6 +1181,47 @@ async function _renderCmdText() {
     ${_buildPartnerCard ? `<h3>${escapeHtml(c.name)}</h3>` : ""}
     <p class="help">${escapeHtml(c.type_line || "")}</p>
     <p class="oracle">${renderSymbols(c.oracle_text || "")}</p>`).join("");
+}
+
+function _cmdError(html) {
+  const el = $("#buildCmdError");
+  if (el) el.innerHTML = html && `<p class="state-error" role="alert">${html}</p>`;
+}
+// The one way to set the commander: resolve first (an unresolved name used to fail
+// steps later), then store the card's own name.
+async function _setCommander(name) {
+  const v = name.trim();
+  _cmdError("");
+  const card = v ? await api(`/cards/named?fuzzy=${encodeURIComponent(v)}`).catch(() => null) : null;
+  if (v && !card) {
+    _cmdError(`Couldn't find a card called “${escapeHtml(v)}”. Check the spelling, or pick one from the suggestions.`);
+    return;
+  }
+  const next = card ? card.name : "";
+  if (next !== _build.commander) {
+    _build.commander = next; _buildCmdCard = card;
+    _build.partner = ""; _buildPartnerCard = null;
+    _pullCommanderFromDeck();
+    _resetFocus();
+    _saveBuild();
+    _scheduleBuildAnalyze();
+  }
+  _renderThemes();
+  await _renderBuildStep();
+  await _checkBuildDrift();
+}
+async function _setPartner(name) {
+  const v = name.trim();
+  const partner = v ? _buildPartnerPool.names.find((n) => n.toLowerCase() === v.toLowerCase()) : "";
+  if (partner === undefined) {
+    _cmdError(`${escapeHtml(_build.commander)} can't share the command zone with “${escapeHtml(v)}”. Pick one from the suggestions.`);
+    return;
+  }
+  _build.partner = partner; _buildPartnerCard = null;
+  _pullCommanderFromDeck();
+  _saveBuild();
+  _scheduleBuildAnalyze();
+  await _renderBuildStep();
 }
 
 // Second commander slot: only for a commander that can pair, offering only
@@ -1169,16 +1238,15 @@ async function _renderPartnerField() {
     <div class="build-cmd">
       <label>Second commander
         <span class="ac-host">
-          <input type="text" id="buildPartnerInput" autocomplete="off" value="${escapeHtml(_build.partner || "")}" placeholder="${escapeHtml(_buildPartnerPool.names[0])}">
+          <input type="text" id="buildPartnerInput" enterkeyhint="go" autocomplete="off" value="${escapeHtml(_build.partner || "")}" placeholder="${escapeHtml(_buildPartnerPool.names[0])}">
           <ul id="buildPartnerAc" class="ac-dropdown" role="listbox" hidden></ul>
         </span>
       </label>
-      <button type="button" id="buildSetPartner">Set</button>
     </div>`;
   attachSuggest($("#buildPartnerInput"), $("#buildPartnerAc"), async (q) => {
     const f = q.toLowerCase();
     return _buildPartnerPool.names.filter((n) => n.toLowerCase().includes(f)).slice(0, 10);
-  }, () => {});
+  }, _setPartner);
 }
 
 const _themeLabel = (t) => escapeHtml(t.replace(/-/g, " "));
@@ -1443,8 +1511,9 @@ function _topSectionsHtml(top) {
   const html = sections.length
     ? sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>${_buildCardRows(s.cards)}`).join("")
     : `<p class="empty">Nothing to suggest.</p>`;
+  const more = top && top.more ? `<button type="button" class="build-more" data-build-more>More</button>` : "";
   _buildLastCards = sections.flatMap((s) => s.cards);
-  return html;
+  return html + more;
 }
 
 // Combos one card away: owned and to-buy fetched apart, so neither crowds out the other;
@@ -1796,17 +1865,33 @@ buildPaneEl.addEventListener("change", async (e) => {
     return;
   }
   const id = e.target.id;
+  if (id === "buildBracket") {
+    _build.bracket = Number(e.target.value) || null;
+    _saveBuild();
+    _renderBuildScoreboard();
+    await _runBuildSearch();
+    return;
+  }
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   _saveBuildPrefs();
+  if (id.startsWith("bs")) await _runBuildSearch();
 });
 // One delegated listener for the whole wizard.
 buildPaneEl.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.id === "bsQ") { e.preventDefault(); _runBuildSearch(); }
+  if (e.key !== "Enter" || e.defaultPrevented) return;  // the suggestion list took it
+  if (e.target.id === "bsQ") { e.preventDefault(); _runBuildSearch(); }
+  if (e.target.id === "buildCmdInput") _setCommander(e.target.value);
+  if (e.target.id === "buildPartnerInput") _setPartner(e.target.value);
 });
 // Find a theme: any oracle tag, matched anywhere in its name. Picking one adds it.
 let _buildThemeTimer = null;
+let _buildSearchTimer = null;
 buildPaneEl.addEventListener("input", (e) => {
+  if (e.target.id === "bsQ") {
+    clearTimeout(_buildSearchTimer);
+    _buildSearchTimer = setTimeout(_runBuildSearch, 400);
+  }
   if (e.target.id !== "buildThemeQ") return;
   const v = e.target.value.trim();
   const list = $("#buildThemeList");
@@ -1830,7 +1915,6 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (namedId) { openCardDialog(namedId); return; }
   const roleBtn = e.target.closest("[data-role-edit]");
   if (roleBtn) { _openRolePop(roleBtn); return; }
-  if (e.target.closest("#bsGo")) { await _runBuildSearch(); return; }
   const facet = e.target.closest("[data-land-facet]");
   if (facet) {
     const f = facet.dataset.landFacet;
@@ -1947,42 +2031,6 @@ buildPaneEl.addEventListener("click", async (e) => {
     _saveBuild(); _renderBuild(); return;
   }
 
-  if (e.target.closest("#buildSetCmd")) {
-    const v = ($("#buildCmdInput").value || "").trim();
-    const errEl = $("#buildCmdError");
-    let card = null;
-    if (v) {
-      // Resolve now: an unresolved name used to be accepted and only failed
-      // steps later. The canonical card name is what we store.
-      const btn = e.target.closest("#buildSetCmd");
-      btn.disabled = true;
-      try { card = await api(`/cards/named?fuzzy=${encodeURIComponent(v)}`); }
-      catch { card = null; }
-      btn.disabled = false;
-      if (!card) {
-        if (errEl) errEl.innerHTML = `<p class="state-error" role="alert">Couldn't find a card called “${escapeHtml(v)}”. Check the spelling, or pick one from the suggestions.</p>`;
-        return;
-      }
-    }
-    if (!card || card.name !== _build.commander) { _build.partner = ""; _buildPartnerCard = null; }
-    _build.commander = card ? card.name : ""; _buildCmdCard = card;
-    _pullCommanderFromDeck();
-    _resetFocus();
-    _saveBuild();
-    _scheduleBuildAnalyze(); _renderBuildStep(); return;
-  }
-  if (e.target.closest("#buildSetPartner")) {
-    const v = ($("#buildPartnerInput").value || "").trim();
-    const name = v ? _buildPartnerPool.names.find((n) => n.toLowerCase() === v.toLowerCase()) : "";
-    if (name === undefined) {
-      $("#buildCmdError").innerHTML = `<p class="state-error" role="alert">${escapeHtml(_build.commander)} can't share the command zone with “${escapeHtml(v)}”. Pick one from the suggestions.</p>`;
-      return;
-    }
-    _build.partner = name; _buildPartnerCard = null;
-    _pullCommanderFromDeck();
-    _saveBuild();
-    _scheduleBuildAnalyze(); _renderBuildStep(); return;
-  }
   if (e.target.closest("#buildSuggestCmd")) {
     const colors = ($("#buildCmdColors").value || "").trim();
     const qs = colors ? `?colors=${encodeURIComponent(colors)}&limit=10` : "?limit=10";
@@ -1998,12 +2046,8 @@ buildPaneEl.addEventListener("click", async (e) => {
   }
   const useCmd = e.target.closest("[data-build-use-cmd]");
   if (useCmd) {
-    _build.commander = useCmd.dataset.buildUseCmd; _buildCmdCard = null;
-    _build.partner = ""; _buildPartnerCard = null;
-    _pullCommanderFromDeck();
-    _resetFocus();
-    _saveBuild();
-    _scheduleBuildAnalyze(); _renderBuildStep(); return;
+    await _setCommander(useCmd.dataset.buildUseCmd);
+    return;
   }
   if (e.target.closest("#buildLoadPaste")) {
     const txt = ($("#buildPaste").value || "").trim();
@@ -2060,7 +2104,13 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
     return;
   }
   if (e.target.closest("[data-build-more]")) {
+    if ($("#bsResults") && _buildLastTop) { await _runBuildSearch(_TOP_LIMITS[1]); return; }
     _buildShown += _BUILD_PAGE;
+    while (_buildSearchNext && _buildSearchAll.length < _buildShown) {
+      const cards = await _buildSearchNext().catch(() => null);
+      if (!cards) break;
+      _buildSearchAll.push(...cards);
+    }
     if ($("#bsResults")) $("#bsResults").innerHTML = _searchRowsHtml();
     return;
   }

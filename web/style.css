@@ -1341,6 +1341,7 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 /* Bracket estimate: inline disclosure in the stats line; the why opens below it. */
 .deck-bracket { display: inline; }
 .deck-bracket > summary { display: inline; cursor: pointer; text-decoration: underline dotted; }
+.deck-bracket > summary.over { color: var(--warn); font-weight: 600; }
 .deck-bracket-why { margin: 6px 0 10px; color: var(--fg); font-size: var(--fs-sm); }
 .deck-bracket-why dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
 .deck-bracket-why dt { color: var(--fg-muted); }
