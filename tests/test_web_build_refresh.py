@@ -44,7 +44,7 @@ def test_lands_show_no_role() -> None:
 def test_phone_scoreboard_is_one_line_until_tapped() -> None:
     assert "data-build-score" in _fn("_renderBuildScoreboard")
     phone = CSS[CSS.index(".build-sidenav { flex-direction: row;") :]
-    assert ".build-scoreboard:not(.open) > :not(.build-score-line) { display: none; }" in phone
+    assert "#buildScoreboard:not(.open) > :not(.build-score-line) { display: none; }" in phone
 
 
 def test_card_detail_lists_the_saved_decks_holding_the_card() -> None:

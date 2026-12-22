@@ -1208,6 +1208,7 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-scoreboard { position: sticky; top: 0; background: var(--bg); box-shadow: 0 -1rem 0 var(--bg); padding: 0.4rem 0; z-index: 3; border-bottom: 1px solid var(--border); margin-bottom: 0.8rem; }
 .build-score-line { display: none; }
 .build-score-line .role-tag { padding: 3px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.build-score-line .role-tag:last-child { border-color: var(--border); }
 .build-score-line .role-tag:not(.short) { opacity: 0.55; }
 .build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
@@ -1217,8 +1218,8 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
   .build-sidenav { flex-direction: row; overflow-x: auto; width: auto; position: static; }
   .build-navstep { flex: none; }
   /* One line of totals that stays in view; a tap opens the boxes and the curve. */
-  .build-score-line { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 3px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-  .build-scoreboard:not(.open) > :not(.build-score-line) { display: none; }
+  .build-score-line { display: flex; flex-wrap: wrap; width: 100%; align-items: center; justify-content: space-between; gap: 3px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  #buildScoreboard:not(.open) > :not(.build-score-line) { display: none; }
   .build-scoreboard.open { position: static; }
   .build-combos details .build-combos { margin-left: var(--sp-3); }
 }
@@ -1237,10 +1238,12 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-score { display: inline-block; min-width: 2.2em; padding: 0 0.35em; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 0.8rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .build-cards li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border); }
 .build-card-name { font-weight: 600; }
-.build-cards .help { flex: 1 1 8rem; min-width: 0; }
+.build-cards .help { flex: 1 1 16rem; min-width: 0; }
 /* The button column never wraps under a long name. */
 .build-card-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
-.build-card-ctl { flex: none; align-self: center; display: flex; flex-direction: column; gap: 4px; }
+.build-card-ctl { flex: none; align-self: center; display: flex; gap: 4px; }
+@media (max-width: 680px) { .build-card-ctl { flex-direction: column; } }
+.build-card-main .role-edit, .build-card-main .role-tags, .build-card-main .land-tags { margin-left: 0; }
 .build-add, .build-rm { white-space: nowrap; }
 .build-rm { color: var(--fg-muted); }
 /* Step 6 radar: colour NEED (pips) vs HAVE (sources), overlaid. */

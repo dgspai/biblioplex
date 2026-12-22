@@ -770,7 +770,7 @@ function _renderBuildScoreboard() {
   const bracket = bracketHtml(_buildBracket, _buildCount(), _build.bracket);
   const land = { have: lands, want: _buildLandTarget() };
   const slot = (code, cls, n, want) =>
-    `<span class="role-tag ${cls}${n < want ? " short" : ""}">${code} ${n}/${want}</span>`;
+    `<span class="role-tag ${cls}${n < want ? " short" : ""}">${code} ${n}${n < want ? `/${want}` : ""}</span>`;
   const line = PRED_LABELS.map((l) => slot(_ROLE_CODE[l], `pred-${l}`, (a.counts || {})[l] || 0, (a.targets || {})[l] || 0)).join("")
     + slot("LAND", "", land.have, land.want);
   el.classList.toggle("open", _buildScoreOpen);
