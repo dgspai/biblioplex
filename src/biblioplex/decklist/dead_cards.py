@@ -8,11 +8,16 @@ from collections.abc import Collection, Sequence
 DEAD_TEXT = {
     "no_usable_mana": "makes no mana here",
     "no_land_to_find": "finds no land here",
+    "no_spell_to_discount": "discounts nothing here",
 }
 
 _IDENTITY_MANA = "in your commander's color identity"
 _SEARCH_RE = re.compile(r"search your library for ([^.]*?\bcards?\b(?: or [^.,]*\bcard\b)?)", re.I)
 _BASIC_RE = re.compile(r"(?:an?|up to \w+|\w+) basic land cards?", re.I)
+_DISCOUNT_RE = re.compile(
+    r"(white|blue|black|red|green) spells you cast cost \{\d\} less to cast\.", re.I
+)
+_COLOR_OF_NAME = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 _COLOR_OF_TYPE = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R", "forest": "G"}
 # A body or an equipment still does its job when the search finds nothing.
 _OTHER_JOB_RE = re.compile(r"\b(creature|equipment|vehicle)\b", re.I)
@@ -39,6 +44,9 @@ def dead_code(
         return ""
     if not ci and _IDENTITY_MANA in text and produced and "C" not in produced:
         return "no_usable_mana"
+    discount = _DISCOUNT_RE.fullmatch(text.strip())
+    if discount and _COLOR_OF_NAME[discount[1].lower()] not in ci:
+        return "no_spell_to_discount"
     only_ramp = list(labels) == ["ramp"] and not _OTHER_JOB_RE.search(type_line)
     if produced or not ("Land" in type_line or only_ramp):
         return ""

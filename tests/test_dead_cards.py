@@ -1,4 +1,4 @@
-"""Cards that do nothing in a deck: mana they cannot make, lands they cannot find."""
+"""Cards that do nothing in a deck: mana they cannot make, lands they cannot find, colours they cannot discount."""
 
 from __future__ import annotations
 
@@ -56,6 +56,22 @@ def test_a_ramp_spell_that_only_searches_is_dead() -> None:
     assert _code(BASIC, [], "Artifact", labels=["ramp"]) == "no_land_to_find"
 
 
+def test_a_discount_on_a_colour_the_deck_lacks_is_nothing() -> None:
+    jet = "Black spells you cast cost {1} less to cast."
+    assert _code(jet, ["G", "W"], "Artifact", labels=["ramp"]) == "no_spell_to_discount"
+    assert _code(jet, [], "Artifact", labels=["ramp"]) == "no_spell_to_discount"
+    assert _code(jet, ["B", "G"], "Artifact", labels=["ramp"]) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "Black creature spells you cast cost {1} less to cast.\nWhenever you cast a creature spell, you gain 1 life.",
+    "Flying\nBlack spells you cast cost {1} less to cast.",
+    "Artifact spells you cast cost {1} less to cast.",
+])
+def test_a_discount_with_another_job_or_no_colour_is_kept(text: str) -> None:
+    assert _code(text, ["G"], "Artifact", labels=["ramp"]) == ""
+
+
 def test_unknown_commander_judges_nothing_and_every_code_has_words() -> None:
     assert _code(IDENTITY, None, produced=ANY) == ""
-    assert set(DEAD_TEXT) == {"no_usable_mana", "no_land_to_find"}
+    assert set(DEAD_TEXT) == {"no_usable_mana", "no_land_to_find", "no_spell_to_discount"}
