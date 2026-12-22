@@ -903,12 +903,12 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 
 | Part | Weight | 0–1 measure |
 |---|---|---|
-| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total |
-| likeness | 30 | summed embedding similarity to the deck's spells (full at 4.0) |
-| fit | 20 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
-| popularity | 15 | EDHREC rank |
+| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total; +0.4 per `focus` theme the card carries, +0.5 if it completes a combo |
+| likeness | 20 | summed embedding similarity to the deck's spells (full at 4.0) |
+| fit | 30 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
+| popularity | 15 | EDHREC rank, log scale |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes (oracle tags, see `GET /tags?q=`). A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \

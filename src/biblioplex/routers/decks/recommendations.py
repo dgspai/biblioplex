@@ -63,10 +63,28 @@ _LIKE_SQL = (
     "FROM nn GROUP BY id"
 )
 
+_THEMES_SQL = (
+    "SELECT oracle_id, array_agg(tag ORDER BY array_position(CAST(:focus AS text[]), tag)) AS tags "
+    "FROM oracle_tags WHERE tag = ANY(CAST(:focus AS text[])) GROUP BY oracle_id"
+)
+
+# The one card each almost-complete combo lacks. Combos that also need a
+# generic card ("1x Persist Creature") are left to /decks/near-combos.
+_FINISH_SQL = (
+    "SELECT gap.oid AS oracle_id, count(*)::int AS n FROM combos co "
+    "CROSS JOIN LATERAL (SELECT (array_agg(o))[1] AS oid, count(*) AS n "
+    "  FROM unnest(co.oracle_ids) o WHERE NOT o = ANY(CAST(:deck_oids AS uuid[]))) gap "
+    "WHERE co.oracle_ids && CAST(:deck_oids AS uuid[]) AND gap.n = 1 "
+    "AND NOT EXISTS (SELECT 1 FROM combo_requires r WHERE r.combo_id = co.id) "
+    "GROUP BY gap.oid"
+)
+_COMBO_BRACKET = 4  # below it, one combo is already too many
+
 _MAX_RANK_SQL = "SELECT max(edhrec_rank) AS m FROM cards"
 
 _NOT_IN_DECK = text("NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[])))")
 _IN_SYNERGY = text("cards.oracle_id = ANY(CAST(:syn_oids AS uuid[]))")
+_IN_GOALS = text("cards.oracle_id = ANY(CAST(:goal_oids AS uuid[]))")
 _IN_LIKE = text("cards.id = ANY(CAST(:like_ids AS uuid[]))")
 _IN_IDS = text("cards.id = ANY(CAST(:ids AS uuid[]))")
 _IS_FAVORITE = compile_ast(parse("is:favorite"), CARDS)
@@ -88,6 +106,18 @@ class RecommendationsRequest(BaseModel):
             "Default: `f:commander id<=<commander colours> -t:land`."
         ),
     )
+    focus: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Deck themes (oracle tags); cards carrying one score higher.",
+        examples=[["synergy-treasure"]],
+    )
+    bracket: int | None = Field(
+        default=None,
+        ge=1,
+        le=5,
+        description="Target bracket. Below 4, cards that complete a combo get no lift.",
+    )
 
 
 router = APIRouter(prefix="/decks", tags=["decks"])
@@ -105,10 +135,11 @@ def _default_q(ci: list[str] | None) -> str:
     description=(
         "Cards matching `q` and not already in the deck, each with a deterministic "
         "`score` (0-100) = 35 synergy (oracle tags shared with the commander, rare "
-        "tags weighted up) + 30 likeness (embedding similarity to the deck's spells) "
-        "+ 20 fit (fills slots and mana values under target) + 15 popularity (EDHREC "
-        "rank). `score_parts` gives each part on 0-1. Cards are filed under their "
-        "stronger signal: `commander`, `similar`, else `staples`; best first, with a "
+        "tags weighted up, lifted by `focus` themes and by completing a combo) + 30 fit "
+        "(fills slots and mana values under target) + 20 likeness (embedding similarity "
+        "to the deck's spells) + 15 popularity (EDHREC rank). "
+        "`score_parts` gives each part on 0-1. Cards are filed under their stronger "
+        "signal: `commander`, `similar`, else `staples`; best first, with a "
         "short `reason`. `limit` is per section."
     ),
     responses={422: _ERROR_RESPONSE},
@@ -154,7 +185,9 @@ async def decklist_recommendations(
 
         names = [e.name for e in sections.commander + sections.main]
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, names)
-        t = _tally(sections.main, resolved, unresolved)
+        t = _tally(sections.main, resolved, unresolved, sections.commander)
+        # At target a land is surplus: a spell in its place still fills something.
+        deltas = {**t.deltas, "land": 1 if t.counts["land"] >= t.land_target else -1}
         deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
         seed_oids = sorted({str(r.row.oracle_id) for r in resolved if not _is_land(r.row)})
         cmd = next(
@@ -169,6 +202,14 @@ async def decklist_recommendations(
             str(r.id): (float(r.sim), list(r.seeds))
             for r in (await conn.execute(text(_LIKE_SQL), {"seed_oids": seed_oids})).all()
         }
+        themes: dict[str, list[str]] = {}
+        if body.focus:
+            for r in (await conn.execute(text(_THEMES_SQL), {"focus": body.focus})).all():
+                themes[str(r.oracle_id)] = list(r.tags)
+        finish: dict[str, int] = {}
+        if body.bracket is None or body.bracket >= _COMBO_BRACKET:
+            for r in (await conn.execute(text(_FINISH_SQL), {"deck_oids": deck_oids})).all():
+                finish[str(r.oracle_id)] = r.n
         max_rank = (await conn.execute(text(_MAX_RANK_SQL))).one().m or 0
 
         staples = (
@@ -185,25 +226,29 @@ async def decklist_recommendations(
             _IS_FAVORITE.label("favorite"),
         ).where(
             where, _NOT_IN_DECK,
-            sa.or_(_IN_SYNERGY, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE),
+            sa.or_(_IN_SYNERGY, _IN_GOALS, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE),
         )
         rows = (await conn.execute(slim, {
             "deck_oids": deck_oids, "syn_oids": list(synergy), "like_ids": list(like),
+            "goal_oids": [*themes, *finish],
         })).all()
 
         candidates = []
         for r in rows:
+            front = (r.type_line or "").split(" // ")[0]
             syn, tags = synergy.get(str(r.oracle_id), (0.0, []))
             sim, seeds = like.get(str(r.id), (0.0, []))
             candidates.append(Candidate(
-                id=str(r.id), name=r.name, labels=list(r.predicted_labels or []),
+                id=str(r.id), name=r.name,
+                labels=["land"] if "Land" in front else list(r.predicted_labels or []),
                 cmc=r.cmc, edhrec_rank=r.edhrec_rank,
                 synergy=syn, likeness=sim, tags=tags, seeds=seeds, staple=bool(r.staple),
                 favorite=bool(r.favorite),
+                themes=themes.get(str(r.oracle_id), []), combos=finish.get(str(r.oracle_id), 0),
                 triggers=trigger(r.type_line or "", r.cmc) if trigger else None,
             ))
         ranked = rank_sections(
-            candidates, t.deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit
+            candidates, deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit
         )
 
         chosen = [c["id"] for s in ranked for c in s["cards"]]
