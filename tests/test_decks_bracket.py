@@ -17,10 +17,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from biblioplex.config import Settings
-from biblioplex.decklist.bracket import SIGNAL_TAG_SLUGS
+from biblioplex.decklist.bracket import SIGNALS
 from biblioplex.main import create_app
 from biblioplex.routers.cards import get_read_engine
 from biblioplex.routers.decks._common import DECKLIST_MAX_LEN
+from biblioplex.routers.decks.bracket import _SIGNALS_SQL
 
 
 class _FakeResult:
@@ -35,27 +36,21 @@ class _FakeResult:
 
 
 class _FakeConn:
-    """Routes execute() by SQL substring: resolve fold vs combos count vs tag counts.
-
-    D15.25: the router now fires ONE extra aggregate over `oracle_tags`
-    for the 4 tag-based bracket signals. Fake exposes `tag_signal_counts`
-    so callers can seed a "the deck's oracle_ids have this many hits
-    per tag slug" world without having to seed the tags table.
-    """
+    """Routes execute() by SQL substring; ``signal_counts`` seeds hits per signal."""
 
     def __init__(
         self,
         *,
         resolve_rows: list[Any] | None = None,
         combo_count: int = 0,
-        tag_signal_counts: dict[str, int] | None = None,
+        signal_counts: dict[str, int] | None = None,
     ) -> None:
         self._resolve = resolve_rows or []
         self._count = combo_count
-        self._tag_rows = [
-            SimpleNamespace(oracle_id=r.oracle_id, tag=slug)
-            for sig, slug in SIGNAL_TAG_SLUGS.items()
-            for r in self._resolve[: int((tag_signal_counts or {}).get(sig, 0))]
+        self._signal_rows = [
+            SimpleNamespace(oracle_id=r.oracle_id, signal=sig)
+            for sig in SIGNALS
+            for r in self._resolve[: (signal_counts or {}).get(sig, 0)]
         ]
         self._combo_rows = [
             SimpleNamespace(
@@ -70,7 +65,7 @@ class _FakeConn:
         if "unnest(" in sql and ":ords" in sql:
             return _FakeResult(self._resolve)
         if "oracle_tags" in sql:
-            return _FakeResult(self._tag_rows)
+            return _FakeResult(self._signal_rows)
         if "FROM combos" in sql:
             return _FakeResult(self._combo_rows)
         return _FakeResult([])
@@ -174,11 +169,7 @@ async def test_combo_present_pushes_to_bracket_4(app: FastAPI) -> None:
 
 @pytest.mark.asyncio
 async def test_cedh_signals_push_to_bracket_5(app: FastAPI) -> None:
-    """Combo + heavy fast mana → bracket=5.
-
-    D15.25: fast_mana comes from oracle_tags now — seed the tag count
-    directly rather than relying on Sol Ring/Mana Crypt name matching.
-    """
+    """Combo + heavy fast mana → bracket=5."""
     conn = _FakeConn(
         resolve_rows=[
             _resolve_row("Sol Ring", "aaaaaaaa-0000-0000-0000-000000000001"),
@@ -186,7 +177,7 @@ async def test_cedh_signals_push_to_bracket_5(app: FastAPI) -> None:
             _resolve_row("Chrome Mox", "aaaaaaaa-0000-0000-0000-000000000003"),
         ],
         combo_count=1,
-        tag_signal_counts={"fast_mana": 3},
+        signal_counts={"fast_mana": 3},
     )
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     transport = ASGITransport(app=app)
@@ -207,7 +198,7 @@ async def test_game_changer_names_surfaced(app: FastAPI) -> None:
         resolve_rows=[
             _resolve_row("Rhystic Study", "aaaaaaaa-0000-0000-0000-000000000001"),
         ],
-        combo_count=0,
+        signal_counts={"game_changers": 1},
     )
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     transport = ASGITransport(app=app)
@@ -217,7 +208,6 @@ async def test_game_changer_names_surfaced(app: FastAPI) -> None:
         )
     assert r.status_code == 200
     body = r.json()
-    # Bug.8: response surfaces proper-cased names, not lowercased.
     assert "Rhystic Study" in body["game_changers"]
 
 
@@ -285,50 +275,16 @@ async def test_router_omits_combos_disabled_note_when_url_set() -> None:
     assert not any("combos signal disabled" in n for n in notes)
 
 
-@pytest.mark.asyncio
-async def test_d15_25_router_fires_tag_counts_sql_with_slugs(app: FastAPI) -> None:
-    """D15.25: router queries oracle_tags with the SIGNAL_TAG_SLUGS map."""
-    executed: list[tuple[str, dict[str, Any]]] = []
-
-    class _CapturingConn(_FakeConn):
-        async def execute(self, stmt: Any, params: Any = None) -> Any:
-            executed.append((str(stmt), dict(params or {})))
-            return await super().execute(stmt, params)
-
-    conn = _CapturingConn(
-        resolve_rows=[
-            _resolve_row("Demonic Tutor", "aaaaaaaa-0000-0000-0000-000000000001"),
-        ],
-        combo_count=0,
-        tag_signal_counts={"tutors": 1},
-    )
-    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        r = await ac.post(
-            "/decks/bracket", json={"decklist": "1 Demonic Tutor"}
-        )
-    assert r.status_code == 200
-    body = r.json()
-    # Tag-based signal survived the pipeline.
-    assert body["signals"]["tutors"] == 1
-    # Confirm the tag SQL fired with the expected slugs.
-    tag_stmt = next(
-        (sql, params) for sql, params in executed
-        if "oracle_tags" in sql
-    )
-    sql, params = tag_stmt
-    assert params["slug_tutors"] == "tutor"
-    assert params["slug_fast_mana"] == "fast-mana"
-    assert params["slug_mld"] == "mass-land-destruction"
-    assert params["slug_extra_turns"] == "extra-turn"
+def test_signals_come_from_card_data_not_name_lists() -> None:
+    assert "game_changer" in _SIGNALS_SQL
+    assert "'mass-land-denial'" in _SIGNALS_SQL  # `mass-land-destruction` tags nothing
     # Fetchlands, Path to Exile and Cultivate carry `tutor` too; land search isn't a tutor here.
-    assert params["slug_land_tutor"] == "tutor-land"
-    assert "AND NOT (t.tag = :slug_tutors AND EXISTS" in sql and ":slug_land_tutor" in sql
+    assert "'tutor'" in _SIGNALS_SQL and "'tutor-land'" in _SIGNALS_SQL
+    assert "'fast-mana'" not in _SIGNALS_SQL and "Sol Ring" in _SIGNALS_SQL
 
 
 @pytest.mark.asyncio
-async def test_d15_25_empty_deck_skips_tag_counts_sql(app: FastAPI) -> None:
+async def test_empty_deck_skips_signal_sql(app: FastAPI) -> None:
     """When the resolve step returns 0 rows, skip both combos + tag SQL."""
     executed: list[str] = []
 
@@ -378,7 +334,7 @@ async def test_response_lists_the_cards_behind_each_signal(app: FastAPI) -> None
             _resolve_row("Demonic Tutor", "aaaaaaaa-0000-0000-0000-000000000001"),
             _resolve_row("Rhystic Study", "aaaaaaaa-0000-0000-0000-000000000002"),
         ],
-        tag_signal_counts={"tutors": 1, "extra_turns": 2},
+        signal_counts={"tutors": 1, "extra_turns": 2, "game_changers": 2},
     )
     app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(conn)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

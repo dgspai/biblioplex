@@ -837,7 +837,7 @@ Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422
 
 ### `POST /decks/bracket`
 
-Rough 1–5 bracket estimate per WOTC's Sept-2024 Commander bracket system. Body `{"decklist": "<plaintext>"}` (≤64000 chars). Runs the resolve pipeline, counts curated bracket-shifting signals (game-changers, fast mana, MLD, tutors, extra turns) Python-side, and counts ingested combos present in the deck (same rule as `/decks/combos`, template requirements included) via one SQL. Response `{object: "deck_bracket", bracket: 1..5, signals: {...}, game_changers: [names], notes: [str], unresolved: []}`.
+Rough 1–5 bracket estimate per WOTC's Commander bracket system. Body `{"decklist": "<plaintext>"}` (≤64000 chars). Runs the resolve pipeline, counts the bracket-shifting signals (game changers, fast mana, mass land denial, tutors, extra turns) from card data, and counts ingested combos present in the deck (same rule as `/decks/combos`, template requirements included) via one SQL. Response `{object: "deck_bracket", bracket: 1..5, signals: {...}, game_changers: [names], notes: [str], unresolved: []}`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \
@@ -845,7 +845,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
   http://localhost:8000/decks/bracket
 ```
 
-Rough estimate — WOTC's rubric is qualitative. See [`docs/deck-bracket.md`](deck-bracket.md) for the signal definitions + ladder + curated lists' maintenance policy. Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422 bad_request "decklist too long"`.
+Rough estimate — WOTC's rubric is qualitative. See [`docs/deck-bracket.md`](deck-bracket.md) for the signal definitions + ladder. Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422 bad_request "decklist too long"`.
 
 ### `POST /decks/combos`
 

@@ -24,7 +24,7 @@ PAYLOAD = {
          "produces": ["Infinite damage"], "prereqs": "A way to give lifelink.", "unchecked": False},
         {"id": "2", "cards": ["A", "B"], "produces": ["Win the game"], "prereqs": None, "unchecked": True},
     ],
-    "notes": ["cEDH signals: 2 combos + 0 fast-mana cards"],
+    "notes": ["2 combos"],
 }
 
 
@@ -61,7 +61,7 @@ def test_counted_combos_show_prereqs_and_the_unchecked_flag() -> None:
     assert "Karn, the Great Creator + Aetherflux Reservoir" in html
     assert "A way to give lifelink." in html
     assert html.count("not checked") == 1
-    assert "cEDH signals" in html
+    assert "2 combos" in html
 
 
 def test_no_estimate_renders_nothing() -> None:
