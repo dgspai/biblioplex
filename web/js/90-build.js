@@ -1514,6 +1514,7 @@ function _buildSaveRowHtml() {
 const _CUT_FLAG_LABEL = {
   over_max_copies: "extra copies", color_identity: "off colour",
   not_legal: "not legal", no_usable_mana: "no usable mana", no_land_to_find: "finds no land",
+  no_spell_to_discount: "discounts nothing",
 };
 // One signal per deck row: a rule break, else (over 100) the top cut reason
 // for just enough ranked cards to cover what the free cuts leave.
