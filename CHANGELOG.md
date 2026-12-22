@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.48.0 (2026-12-22)
+
+### Features
+
+- **build**: Colourless decks done right, wishlist filter, and playtest fixes
+  ([#81](https://github.com/dgspai/biblioplex/pull/81),
+  [`4f4acda`](https://github.com/dgspai/biblioplex/commit/4f4acda1b0bd6b47df6e58b6ac8a9f09389e0f8d))
+
+### Additional Release Information
+
+- **build**: New role labels appear after the next refresh. Roles you edited yourself are kept.
+
+
 ## v0.47.0 (2026-12-22)
 
 ### Features
