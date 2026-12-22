@@ -66,6 +66,15 @@ async def test_tags_prefix_filter_binds_ilike(app: FastAPI) -> None:
     assert params.get("prefix") == "arist"
 
 
+async def test_tags_q_matches_anywhere_ignoring_hyphens(app: FastAPI) -> None:
+    conn = FakeConn(rows=[_row("synergy-treasure", 128)])
+    _override(app, conn)
+    async for c in client(app):
+        assert (await c.get("/tags", params={"q": "Synergy Treasure"})).status_code == 200
+    stmt, params = conn.executed[-1]
+    assert "strpos" in str(stmt) and params["q"] == "synergy treasure"
+
+
 async def test_tags_orders_by_count_desc_then_slug(app: FastAPI) -> None:
     """Ordering: ``count DESC, tag ASC``."""
     conn = FakeConn(rows=[])

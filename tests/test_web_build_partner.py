@@ -26,15 +26,13 @@ def test_partner_field_offers_only_legal_partners() -> None:
 
 
 def test_set_partner_rejects_names_outside_the_pool() -> None:
-    start = JS.index('e.target.closest("#buildSetPartner")')
-    handler = JS[start : JS.index("#buildSuggestCmd", start)]
+    handler = _fn("async function _setPartner")
     assert "_buildPartnerPool.names.find" in handler
-    assert "state-error" in handler
+    assert "_cmdError(`" in handler
 
 
 def test_new_commander_drops_the_partner() -> None:
-    start = JS.index('e.target.closest("#buildSetCmd")')
-    handler = JS[start : JS.index("#buildSetPartner", start)]
+    handler = _fn("async function _setCommander")
     assert '_build.partner = ""' in handler
 
 

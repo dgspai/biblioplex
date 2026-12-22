@@ -37,6 +37,11 @@ def _run(setup: str, expr: str) -> object:
         + _fn("_buildMaxed")
         + _fn("_addBtn")
         + _fn("_pipBasicAllocation")
+        + _const("_LAND_MIX")
+        + _fn("_buildLandTarget")
+        + _fn("_buildLandsHave")
+        + _fn("_buildLandMix")
+        + _fn("_basicsNeed")
         + f"console.log(JSON.stringify({expr}));\n"
     )
     proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
@@ -84,3 +89,16 @@ def test_colorless_commander_fills_with_wastes() -> None:
 def test_colorless_pips_get_wastes() -> None:
     s = _state({}, pips={"W": 1, "C": 1}, ci=["W"])
     assert _run(s, "_pipBasicAllocation(10)") == {"Plains": 5, "Wastes": 5}
+
+
+def test_basics_fill_stops_at_the_mix() -> None:
+    """An empty three-colour mana base was offered 40 basics under "basic 0/13"."""
+    def need(basic: int, lands: int) -> object:
+        a = {"land_target": 40, "counts": {"land": lands}, "lands": {"categories": {"basic": basic}}}
+        return _run(
+            _state({}, ci=["W", "U", "B"]) + f"_buildAnalysis = {json.dumps(a)};\n", "_basicsNeed()"
+        )
+
+    assert need(0, 0) == 13
+    assert need(4, 38) == 2  # never past the land target
+    assert need(13, 20) == 0 and need(15, 45) == 0

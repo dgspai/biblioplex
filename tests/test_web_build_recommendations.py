@@ -94,7 +94,7 @@ def test_every_panel_offers_top_score_and_the_step_preselects_it() -> None:
 
 def test_top_sort_asks_recommendations_with_the_panel_filter() -> None:
     run = _fn(BUILD, "_runBuildSearch")
-    assert '"/decks/recommendations' in run and "q: parts.join" in run
+    assert '`/decks/recommendations?limit=' in run and "q: parts.join" in run
     assert "_topSectionsHtml(" in run
 
 

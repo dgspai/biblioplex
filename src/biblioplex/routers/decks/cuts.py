@@ -43,10 +43,9 @@ _COMMANDER_TAGS_SQL = (
     "GROUP BY t.oracle_id"
 )
 _FOCUS_TAGS_SQL = (
-    "SELECT oracle_id, count(*)::int AS n FROM oracle_tags "
+    "SELECT DISTINCT tag, oracle_id FROM oracle_tags "
     "WHERE tag = ANY(CAST(:focus AS text[])) "
-    "AND oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
-    "GROUP BY oracle_id"
+    "AND oracle_id = ANY(CAST(:deck_oids AS uuid[]))"
 )
 
 # Every nonland pair in the deck: embedding distance, and whether the rules
@@ -83,7 +82,7 @@ class CutsRequest(BaseModel):
     decklist: str = Field(..., description="Plaintext decklist, one entry per line.")
     focus: list[str] = Field(
         default_factory=list,
-        description="Deck-focus oracle tags; deck cards carrying one rank as on theme.",
+        description="Deck themes (oracle tags); deck cards carrying one rank as on theme.",
         examples=[["cast from exile"]],
     )
 
@@ -97,11 +96,12 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     description=(
         "Free cuts (extra copies, colour-identity breaks, illegal cards, "
         "lands that make no mana the commander allows), every role slot "
-        "with its count, target and cards, and nonland cards ranked "
-        "most-cuttable first with weighted reasons (slot surplus, curve, "
+        "with its count, target and cards, and cards ranked (lands only past "
+        "the land target) most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
         "tags, EDHREC popularity, ownership). Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
+        "`themes` lists the deck cards carrying each `focus` tag. "
         "Cards whose text is nearest the commanders' read as on theme; plan "
         "cards farthest from it, as off theme."
     ),
@@ -134,20 +134,14 @@ async def decklist_cuts(
             commander_ci = _union_ci(found)
 
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
-        t = _tally(
-            entries,
-            resolved,
-            unresolved,
-            commanders=max(1, len(commanders)),
-            commander_cmc=max((float(getattr(r, "cmc", 0) or 0) for r in commanders), default=0),
-        )
+        t = _tally(entries, resolved, unresolved, sections.commander)
         _, missing_cards = await _compute_deck_inventory_coverage(conn, entries, resolved)
 
         rows_by_lower = {r.input_name.lower(): r.row for r in resolved}
         deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
         combo_names: set[str] = set()
         commander_tags: dict[str, int] = {}
-        focus_tags: dict[str, int] = {}
+        themes: dict[str, list[str]] = {tag: [] for tag in body.focus}
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
         theme_dist: dict[str, float] = {}
         if deck_oids:
@@ -170,7 +164,9 @@ async def decklist_cuts(
                 commander_tags = await _tag_hits(conn, _COMMANDER_TAGS_SQL, params, name_by_oid)
             if body.focus:
                 params = {"focus": body.focus, "deck_oids": deck_oids}
-                focus_tags = await _tag_hits(conn, _FOCUS_TAGS_SQL, params, name_by_oid)
+                display = {str(r.row.oracle_id): r.row.name for r in resolved}
+                for hit in (await conn.execute(text(_FOCUS_TAGS_SQL), params)).all():
+                    themes[hit.tag].append(display[str(hit.oracle_id)])
             ids = sorted(
                 {
                     str(r.row.id)
@@ -215,6 +211,7 @@ async def decklist_cuts(
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
                 "type_line": row.type_line,
+                "land_profile": row.land_profile,
                 "produced_mana": getattr(row, "produced_mana", None),
                 "edhrec_rank": getattr(row, "edhrec_rank", None),
             }
@@ -231,10 +228,12 @@ async def decklist_cuts(
         missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
         commander_tags=commander_tags,
         total=sum(e.qty for e in entries),
-        focus_tags=focus_tags,
+        focus_tags={n.lower() for names in themes.values() for n in names},
         similar=similar,
         theme_dist=theme_dist,
+        land_target=t.land_target,
         trigger=cast_trigger(getattr(c, "oracle_search", None) for c in commanders),
     )
+    result["themes"] = {tag: sorted(names) for tag, names in themes.items()}
     result["unresolved"] = unresolved
     return result

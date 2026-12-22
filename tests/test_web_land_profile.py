@@ -34,7 +34,6 @@ def test_land_step_reuses_the_recommendations_panel() -> None:
     step = _fn(BUILD, "_renderBuildStep6")
     assert '_buildSearchPanelHtml("t:land", true)' in step
     assert "_landFacetChipsHtml()" in step
-    assert "_dlTypeGroups(" in _fn(BUILD, "_renderBuildCutStep")  # cut list moved to its own step
     assert "Swap in a nonbasic" not in step and "/decks/manabase" not in step
 
 
@@ -129,12 +128,6 @@ def test_list_rows_wrap_so_controls_stay_on_screen() -> None:
 def test_scoreboard_land_tile_uses_the_land_target() -> None:
     board = _fn(BUILD, "_renderBuildScoreboard")
     assert "land: _buildLandTarget()" in board
-
-
-def test_land_step_ignores_commander_themes() -> None:
-    search = _fn(BUILD, "_runBuildSearch")
-    assert 'slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel' in search
-    assert "_LAND_STEP" in _fn(BUILD, "_renderThemeChips")
 
 
 def test_stack_buttons_are_tappable() -> None:

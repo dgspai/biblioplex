@@ -15,9 +15,10 @@ function _deltaClass(delta) {
 const _BRACKET_SIGNALS = [["game_changers", "Game changers"], ["fast_mana", "Fast mana"], ["tutors", "Tutors"], ["extra_turns", "Extra turns"], ["mld", "Land destruction"]];
 
 // The bracket estimate as a disclosure: the cards behind each signal and the combos it counted.
-function bracketHtml(b, total) {
+function bracketHtml(b, total, target) {
   const label = b ? bracketLabel(b.bracket, total) : "";
   if (!label) return "";
+  const over = target && b.bracket > target;
   const cards = b.cards || {};
   const rows = _BRACKET_SIGNALS.filter(([k]) => (cards[k] || []).length)
     .map(([k, name]) => `<dt>${name}</dt><dd>${cards[k].map(escapeHtml).join(", ")}</dd>`);
@@ -25,7 +26,7 @@ function bracketHtml(b, total) {
     + `${c.unchecked ? ' <em class="help">not checked</em>' : ""}`
     + `${c.prereqs ? `<span class="help">${escapeHtml(c.prereqs)}</span>` : ""}</li>`).join("");
   const notes = (b.notes || []).map((n) => `<p>${escapeHtml(n)}</p>`).join("");
-  return `<details class="deck-bracket"><summary>${label}</summary><div class="deck-bracket-why">${notes}`
+  return `<details class="deck-bracket"><summary${over ? ' class="over"' : ""}>${label}${over ? ` · target ${target}` : ""}</summary><div class="deck-bracket-why">${notes}`
     + `${rows.length ? `<dl>${rows.join("")}</dl>` : ""}`
     + `${combos ? `<h4>Combos</h4><ul>${combos}</ul>` : ""}</div></details>`;
 }

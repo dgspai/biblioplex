@@ -621,7 +621,7 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 .compare-section .delta-neg { color: var(--danger); }
 .compare-deltas { list-style: none; padding-left: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 :is(#buildScoreboard, #deckScoreboard) .deck-slots {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; margin-bottom: 6px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px;
 }
 /* Label on top, count and delta share the second line. */
 :is(#buildScoreboard, #deckScoreboard) .deck-slot {
@@ -1209,7 +1209,6 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
 .build-slot-goals { font-weight: 600; margin: 0.2rem 0 0.6rem; text-transform: capitalize; }
-.build-query-echo { font-family: monospace; font-size: 0.8em; margin-bottom: 0.4rem; word-break: break-word; }
 @media (max-width: 680px) {
   .build-layout { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .build-sidenav { flex-direction: row; overflow-x: auto; width: auto; position: static; }
@@ -1223,7 +1222,6 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-cmd > label { min-width: 0; }
 .build-paste { margin-top: 1rem; }
 .build-paste textarea { width: 100%; font-family: monospace; }
-.build-otags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
 .build-cards { list-style: none; padding: 0; margin: 0.4rem 0; }
 #buildTurn7 .deck-curve-bar.is-muted { opacity: 0.35; }
 .build-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0.5rem; margin: 0.4rem 0; }
@@ -1253,16 +1251,22 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-search-body #bsQ { width: 100%; margin-bottom: 0.5rem; box-sizing: border-box; }
 .build-search-opts { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.85em; margin-bottom: 0.5rem; }
 .build-search-opts label { display: inline-flex; align-items: center; gap: 0.25rem; }
-/* Commander theme chips inside the search panel (multi-select). */
+/* Deck themes (every step) and type chips. */
 .build-themes { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-bottom: 0.5rem; }
-#buildFocusChips { margin-bottom: 0; }
-.build-focus-q { flex: 0 1 180px; min-width: 120px; }
+#buildThemeChips { display: contents; }
+#buildThemeQ { flex: 0 1 180px; min-width: 120px; }
+.build-theme { display: inline-flex; padding: 0; }
+#buildThemeIdeas .chip { min-height: 30px; }
+.build-theme button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 4px 4px 4px 10px; min-height: 30px; }
+.build-theme [data-build-theme-rm] { padding: 4px 10px 4px 6px; opacity: 0.7; }
+.build-theme.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+@media (max-width: 680px) {
+  #buildTypeChips { flex-wrap: nowrap; overflow-x: auto; }
+  #buildTypeChips .chip { flex: none; }
+}
 .build-otag.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-/* A theme just surfaced from an added card — suggested, not yet prioritised. */
 .build-otag .chip-count { opacity: 0.75; font-variant-numeric: tabular-nums; font-size: 0.9em; }
 .build-otag.selected .chip-count { opacity: 0.9; }
-.build-otag.new { border-style: dashed; border-color: var(--warn); color: var(--warn); }
-.build-otag.new.selected { border-style: solid; color: var(--accent-fg); }
 
 /* Buy-next form: inline like .inv-sync-row instead of stretching full width. */
 #deckPlanForm { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -1336,6 +1340,7 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 /* Bracket estimate: inline disclosure in the stats line; the why opens below it. */
 .deck-bracket { display: inline; }
 .deck-bracket > summary { display: inline; cursor: pointer; text-decoration: underline dotted; }
+.deck-bracket > summary.over { color: var(--warn); font-weight: 600; }
 .deck-bracket-why { margin: 6px 0 10px; color: var(--fg); font-size: var(--fs-sm); }
 .deck-bracket-why dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
 .deck-bracket-why dt { color: var(--fg-muted); }
@@ -1346,3 +1351,10 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 @media (max-width: 600px) { .deck-bracket-why dl { grid-template-columns: 1fr; } .deck-bracket-why dd { margin-bottom: 6px; } }
 .build-more { display: block; margin: 8px auto; }
 @media (max-width: 600px) { .compare-inputs { grid-template-columns: 1fr; } }
+.build-combos-more > summary { cursor: pointer; padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+/* A combo opened from Build: the card the deck still lacks. */
+.combo-missing { flex: 0 1 min(210px, calc(50% - 6px)); display: flex; flex-direction: column; align-items: center; }
+.combo-missing .combo-card { flex: none; width: 100%; }
+.combo-missing:has([data-build-detail-add]) .combo-card { border: 2px dashed var(--warn); }
+.compare-section h4 { margin: var(--sp-3) 0 4px; font-size: var(--fs-sm); text-transform: capitalize; }
+.cut-slots .role-tags { margin-left: 0; }

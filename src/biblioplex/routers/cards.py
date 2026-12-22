@@ -31,6 +31,7 @@ from sqlalchemy import text
 from biblioplex.classify.lands import land_profile
 from biblioplex.classify.rules import LABELS, RULE_DESCRIPTIONS, classify_by_rules_ex
 from biblioplex.decklist.resolve_pt import resolve_pt_names
+from biblioplex.dsl.cards_table import CARD_PAYLOAD
 from biblioplex.dsl.cards_table import CARDS as _CARDS
 from biblioplex.dsl.compiler import (
     UnsupportedOperatorError,
@@ -645,7 +646,7 @@ async def search_cards(
     # walking `next_page` links use `has_more = len(data) == limit` to
     # decide whether to keep paginating.
     select_cols = [
-        _CARDS.c.raw.label("raw"),
+        CARD_PAYLOAD,
         _CARDS.c.predicted_labels.label("predicted_labels"),
         _CARDS.c.label_scores.label("label_scores"),
     ]
@@ -1788,7 +1789,8 @@ class _CollectionRequest(BaseModel):
 
 
 _COLLECTION_SQL = text(
-    "SELECT id, oracle_id, name, raw, predicted_labels, label_scores "
+    "SELECT id, oracle_id, name, predicted_labels, label_scores, "
+    "raw || jsonb_build_object('price_usd', price_usd) AS raw "
     "FROM cards "
     "WHERE id::text = ANY(CAST(:ids AS text[])) "
     "   OR oracle_id::text = ANY(CAST(:oids AS text[])) "

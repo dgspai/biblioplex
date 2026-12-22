@@ -31,7 +31,7 @@ class _FakeResult:
 
 def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
-                           predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
+                           type_line="Artifact", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
                            favorite=favorite)
 
 
@@ -46,6 +46,7 @@ class _FakeConn:
 
     def __init__(self, deck_rows: list[Any]) -> None:
         self._deck_rows = deck_rows
+        self._finish = [SimpleNamespace(oracle_id=UUID(int=1051), n=2)]
         self.sql: dict[str, str] = {}
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
@@ -56,6 +57,8 @@ class _FakeConn:
             return _FakeResult([SimpleNamespace(color_identity=["R"])])
         routes = (
             ("synergy", "vocab", SYNERGY),
+            ("themes", ":focus", [SimpleNamespace(oracle_id=UUID(int=1052), tags=["synergy-treasure"])]),
+            ("finish", "FROM combos", self._finish),
             ("like", "<=>", LIKE),
             ("max_rank", "max(edhrec_rank)", [SimpleNamespace(m=1000)]),
             ("raw", "cards.raw", [
@@ -159,7 +162,7 @@ async def test_bad_query_is_422(app: FastAPI) -> None:
 
 @pytest.mark.asyncio
 async def test_sections_carry_full_card_score_and_reason(app: FastAPI) -> None:
-    r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK})
+    r = await _post(app, _FakeConn(DECK_ROWS), {"decklist": DECK, "bracket": 2})
     assert r.status_code == 200
     body = r.json()
     assert body["object"] == "recommendations"
@@ -200,6 +203,26 @@ async def test_no_commander_skips_synergy(app: FastAPI) -> None:
     r = await _post(app, conn, {"decklist": "1 Goblin Matron\n"})
     assert r.status_code == 200
     assert "synergy" not in conn.sql
+
+
+@pytest.mark.asyncio
+async def test_themes_and_combo_finishers_reach_the_score(app: FastAPI) -> None:
+    conn = _FakeConn(DECK_ROWS)
+    r = await _post(app, conn, {"decklist": DECK, "focus": ["synergy-treasure"]})
+    cards = {c["name"]: c for c in r.json()["sections"][1]["cards"]}
+    assert cards["Sol Ring"]["reason"] == "synergy treasure"
+    assert cards["Goblin Recruiter"]["reason"] == "completes 2 combos"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("bracket", "asked"), [(None, True), (4, True), (3, False), (1, False)])
+async def test_combo_finishers_need_a_combo_bracket(
+    app: FastAPI, bracket: int | None, asked: bool
+) -> None:
+    conn = _FakeConn(DECK_ROWS)
+    r = await _post(app, conn, {"decklist": DECK, "bracket": bracket})
+    assert r.status_code == 200
+    assert ("finish" in conn.sql) is asked
 
 
 def test_recommendations_is_a_readonly_mcp_tool() -> None:

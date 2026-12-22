@@ -24,7 +24,7 @@ PAYLOAD = {
          "produces": ["Infinite damage"], "prereqs": "A way to give lifelink.", "unchecked": False},
         {"id": "2", "cards": ["A", "B"], "produces": ["Win the game"], "prereqs": None, "unchecked": True},
     ],
-    "notes": ["cEDH signals: 2 combos + 0 fast-mana cards"],
+    "notes": ["2 combos"],
 }
 
 
@@ -33,7 +33,7 @@ def _fn(src: str, name: str) -> str:
     return src[start : src.index("\n}\n", start) + 3]
 
 
-def _render(payload: dict, total: int = 100) -> str:
+def _render(payload: dict, total: int = 100, target: int | None = None) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
@@ -42,7 +42,7 @@ def _render(payload: dict, total: int = 100) -> str:
         + "function bracketLabel(b, t) { return b && t >= 20 ? `Bracket ≈${b} (est.)` : ''; }"
         + CHARTS[CHARTS.index("const _BRACKET_SIGNALS") :][: CHARTS[CHARTS.index("const _BRACKET_SIGNALS") :].index(";\n") + 2]
         + _fn(CHARTS, "bracketHtml")
-        + f"process.stdout.write(bracketHtml({json.dumps(payload)}, {total}));"
+        + f"process.stdout.write(bracketHtml({json.dumps(payload)}, {total}, {json.dumps(target)}));"
     )
     return subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout
 
@@ -61,7 +61,12 @@ def test_counted_combos_show_prereqs_and_the_unchecked_flag() -> None:
     assert "Karn, the Great Creator + Aetherflux Reservoir" in html
     assert "A way to give lifelink." in html
     assert html.count("not checked") == 1
-    assert "cEDH signals" in html
+    assert "2 combos" in html
+
+
+def test_passing_the_target_bracket_shows_on_the_estimate() -> None:
+    assert '<summary class="over">Bracket ≈5 (est.) · target 4</summary>' in _render(PAYLOAD, target=4)
+    assert "target" not in _render(PAYLOAD, target=5)
 
 
 def test_no_estimate_renders_nothing() -> None:
@@ -69,7 +74,11 @@ def test_no_estimate_renders_nothing() -> None:
 
 
 def test_both_scoreboards_use_it_and_drop_the_hover_title() -> None:
-    assert "bracketHtml(_buildBracket, _buildCount())" in BUILD
+    assert "bracketHtml(_buildBracket, _buildCount(), _build.bracket)" in BUILD
     assert "bracketHtml(b, total)" in DECKS
     assert "Rough estimate" not in BUILD + DECKS
     assert "_SLOT_HELP" not in CHARTS
+
+
+def test_crossing_the_target_is_announced_once() -> None:
+    assert "over(b) && _buildBracket && !over(_buildBracket)" in BUILD

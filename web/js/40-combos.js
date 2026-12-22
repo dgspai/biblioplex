@@ -48,7 +48,8 @@ function _proseToItems(text) {
     .filter(Boolean);
 }
 
-function _renderComboDetail(combo) {
+// `missing(name)` marks the cards the current build still lacks, each with its add button.
+function _renderComboDetail(combo, missing = () => false) {
   const names = Array.isArray(combo.cards) ? combo.cards : [];
   const ids = Array.isArray(combo.card_ids) ? combo.card_ids : [];
   // Card gallery: <figure> per card mirrors #detail .faces so MDFC-style
@@ -58,10 +59,12 @@ function _renderComboDetail(combo) {
   const cards = ids.map((cid, i) => {
     if (!cid) return "";
     const name = names[i] || "";
-    return `<button type="button" class="combo-card face" data-related-id="${escapeHtml(cid)}" data-card-name="${escapeHtml(name)}" title="${escapeHtml(name)}">
+    const fig = `<button type="button" class="combo-card face" data-related-id="${escapeHtml(cid)}" data-card-name="${escapeHtml(name)}" title="${escapeHtml(name)}">
       <img class="combo-thumb" data-card-thumb="${escapeHtml(cid)}" alt="${escapeHtml(name)}" loading="lazy">
       <figcaption>${escapeHtml(name)}</figcaption>
     </button>`;
+    return missing(name)
+      ? `<div class="combo-missing">${fig}<button type="button" data-build-detail-add="${escapeHtml(name)}">+ build</button></div>` : fig;
   }).join("") + (combo.requires || []).map((r) => _comboReqTag(r, "combo-card combo-req",
     `<span class="combo-req-slot"${r.checked && r.query ? ` data-req-q="${escapeHtml(r.query)}"` : ""}>${_comboReqMark(r)}</span><figcaption>${_comboReqLabel(r)}</figcaption>`)).join("");
   const results = Array.isArray(combo.results) ? combo.results : [];
@@ -94,13 +97,13 @@ function _renderComboDetail(combo) {
 }
 
 // A deck's or build's combo row opens here, over the page, so the deck stays put.
-async function openComboDialog(id) {
+async function openComboDialog(id, missing) {
   const body = $("#cardDialogBody");
   body.innerHTML = `<p class="loading">Loading…</p>`;
   $("#cardDialog").showModal();
   try {
     const [combo] = await Promise.all([api(`/combos/${encodeURIComponent(id)}`), symbolsReady]);
-    body.innerHTML = _renderComboDetail(combo);
+    body.innerHTML = _renderComboDetail(combo, missing);
     _fillComboThumbs(body);
   } catch (err) {
     body.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message)}</p>`;
@@ -110,7 +113,8 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a.build-combo");
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
-  openComboDialog(new URL(a.href).searchParams.get("combo"));
+  openComboDialog(new URL(a.href).searchParams.get("combo"),
+    a.closest("#buildPane") ? (name) => !_buildMaxed(name) : undefined);
 });
 
 // After _renderComboDetail writes placeholders, fill in image srcs in the

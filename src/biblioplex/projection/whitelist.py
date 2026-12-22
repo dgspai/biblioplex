@@ -66,6 +66,7 @@ TOP_LEVEL_FIELDS: frozenset[str] = frozenset(
         "power",
         "predicted_labels",
         "preview",
+        "price_usd",
         "prices",
         "printed_name",
         "printed_text",

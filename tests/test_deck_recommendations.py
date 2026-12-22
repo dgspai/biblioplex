@@ -54,7 +54,7 @@ def test_score_is_weighted_sum_out_of_100() -> None:
     [card] = [c for s in _rank([best]) for c in s["cards"]]
     assert card["score"] == 100
     [neutral] = [c for s in _rank([_cand("n", staple=True)]) for c in s["cards"]]
-    assert neutral["score"] == 10  # fit 0.5 * 20
+    assert neutral["score"] == 15  # fit 0.5 * 30
 
 
 def test_section_follows_the_stronger_signal() -> None:
@@ -95,6 +95,39 @@ def test_sections_sorted_by_score_then_name_and_limited() -> None:
 def test_card_carries_parts_for_agents() -> None:
     [card] = [c for s in _rank([_cand("a", edhrec_rank=1, staple=True)]) for c in s["cards"]]
     assert set(card) == {"id", "score", "score_parts", "reason"}
+
+
+def test_popularity_separates_the_top_ranks() -> None:
+    pop = [
+        score_parts(_cand("x", edhrec_rank=r), DELTAS, CURVE, max_rank=30000)["popularity"]
+        for r in (1, 10, 100, 1000, 30000)
+    ]
+    assert pop[0] == 1.0 and pop[-1] == 0.0
+    assert all(a - b > 0.1 for a, b in zip(pop, pop[1:], strict=False))
+
+
+def test_equal_scores_break_on_edhrec_rank_not_the_alphabet() -> None:
+    out = _rank([_cand("Arcane", staple=True), _cand("Sol", edhrec_rank=999, staple=True)])
+    assert [c["id"] for c in out[3]["cards"]] == ["id-Sol", "id-Arcane"]
+
+
+def test_a_near_copy_for_a_full_role_loses_to_a_card_for_a_short_one() -> None:
+    copy = _cand("copy", labels=["card_advantage"], likeness=4.0)
+    deltas = {"card_advantage": 2, "plan": -5}
+    plan = _cand("plan", labels=["plan"], likeness=1.6)
+    out = rank_sections([copy, plan], deltas, CURVE, max_rank=1000, limit=5)
+    assert [c["id"] for c in out[2]["cards"]] == ["id-plan", "id-copy"]
+
+
+def test_deck_themes_lift_a_card_and_name_the_reason() -> None:
+    out = _rank([_cand("theme", themes=["synergy-treasure"]), _cand("tag", synergy=0.2, tags=["x"])])
+    [first, _] = out[1]["cards"]
+    assert (first["id"], first["reason"]) == ("id-theme", "synergy treasure")
+
+
+def test_combo_finishers_lead_with_the_combo_as_reason() -> None:
+    out = _rank([_cand("Sieve", synergy=0.2, tags=["x"], combos=2), _cand("one", combos=1)])
+    assert [c["reason"] for c in out[1]["cards"]] == ["completes 2 combos", "completes a combo"]
 
 
 def test_reasons() -> None:

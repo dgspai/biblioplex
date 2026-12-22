@@ -16,8 +16,20 @@ JS = app_js()
 
 
 def _set_handler() -> str:
-    start = JS.index('e.target.closest("#buildSetCmd")')
-    return JS[start : JS.index("#buildSuggestCmd", start)]
+    start = JS.index("async function _setCommander(")
+    return JS[start : JS.index("\n}\n", start)]
+
+
+def test_enter_or_picking_a_suggestion_sets_the_commander() -> None:
+    assert 'e.target.id === "buildCmdInput") _setCommander(e.target.value)' in JS
+    step = JS[JS.index("function _renderBuildStep1(") :]
+    step = step[: step.index("\n}\n")]
+    assert "    _setCommander);" in step
+    assert "buildSetCmd" not in JS
+
+
+def test_setting_the_commander_checks_for_a_saved_deck() -> None:
+    assert "_checkBuildDrift()" in _set_handler()
 
 
 def test_set_commander_resolves_via_fuzzy_lookup() -> None:
@@ -26,7 +38,7 @@ def test_set_commander_resolves_via_fuzzy_lookup() -> None:
 
 def test_failed_resolution_shows_inline_error_and_keeps_old_commander() -> None:
     h = _set_handler()
-    assert "buildCmdError" in h and "state-error" in h
+    assert "_cmdError(`" in h and "return;" in h
     # The commander is only assigned from the resolved card, never the raw text.
     assert "_build.commander = v" not in h
     assert "card.name" in h
@@ -79,7 +91,7 @@ def test_commander_never_also_counts_in_the_99() -> None:
     assert "toLowerCase()" in h  # pasted casing need not match the canonical name
     assert "_pullCommanderFromDeck()" in _set_handler()
     use = JS[JS.index("const useCmd = e.target.closest") : JS.index("#buildLoadPaste")]
-    assert "_pullCommanderFromDeck()" in use
+    assert "_setCommander(" in use
     paste = JS[JS.index('e.target.closest("#buildLoadPaste")') : JS.index("#buildLoadDeckBtn")]
     assert "_pullCommanderFromDeck()" in paste
     assert "_pullCommanderFromDeck()" in _load_saved_deck()

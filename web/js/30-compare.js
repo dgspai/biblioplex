@@ -2,13 +2,16 @@
 // renders the diff (added / removed / qty deltas + slot deltas).
 function _renderCompareCardList(title, list) {
   if (!list || list.length === 0) return "";
-  const rows = list.map((c) => {
-    const labs = Array.isArray(c.predicted_labels) && c.predicted_labels.length
-      ? ` <span class="muted">[${escapeHtml(c.predicted_labels.join(", "))}]</span>`
-      : "";
-    return `<li data-id="${escapeHtml(c.id)}">${c.qty}× ${escapeHtml(c.name)}${labs}</li>`;
-  }).join("");
-  return `<section class="compare-section"><h3>${escapeHtml(title)} (${list.length})</h3><ul>${rows}</ul></section>`;
+  const row = (c) => `<li data-id="${escapeHtml(c.id)}">${c.qty}× ${escapeHtml(c.name)}${c.is_land ? "" : roleTags(c.predicted_labels)}</li>`;
+  // Each card once, under its first role.
+  const groups = new Map([...PRED_LABELS, "land", "other"].map((r) => [r, []]));
+  for (const c of list) {
+    const role = c.is_land ? "land" : PRED_LABELS.find((l) => (c.predicted_labels || []).includes(l)) || "other";
+    groups.get(role).push(c);
+  }
+  const html = [...groups].filter(([, cards]) => cards.length).map(([role, cards]) =>
+    `<h4>${role.replace(/_/g, " ")} · ${cards.length}</h4><ul>${cards.map(row).join("")}</ul>`).join("");
+  return `<section class="compare-section"><h3>${escapeHtml(title)} (${list.length})</h3>${html}</section>`;
 }
 
 function _renderCompareChangedQty(list) {

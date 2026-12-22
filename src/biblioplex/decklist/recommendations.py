@@ -5,6 +5,7 @@ Pure; ``POST /decks/recommendations`` gathers candidates and hands them here.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -12,8 +13,10 @@ from typing import Any
 from .cuts import _curve_key
 
 # ponytail: hand-set weights (sum 100); tune against real builds if they mislead.
-WEIGHTS = {"synergy": 35, "likeness": 30, "fit": 20, "popularity": 15}
+WEIGHTS = {"synergy": 35, "likeness": 20, "fit": 30, "popularity": 15}
 TRIGGER_BOOST = 0.3  # synergy added for a card that sets off the commander's cast trigger
+THEME_BOOST = 0.4  # synergy added per deck theme the card carries
+COMBO_BOOST = 0.5  # synergy added for a card that completes a combo
 LIKENESS_FULL = 4.0  # summed similarity to deck spells that counts as a full match
 FIT_SPAN = 2  # stat_fit clamps to [-2, 2]
 
@@ -31,6 +34,8 @@ class Candidate:
     seeds: Sequence[str] = field(default_factory=list)  # deck spells it is near, nearest first
     staple: bool = False  # among the best EDHREC ranks that match the filter
     favorite: bool = False  # marked by the user; filed first whatever its signals
+    themes: Sequence[str] = field(default_factory=list)  # chosen deck themes it carries
+    combos: int = 0  # combos it would complete with the deck
     triggers: bool | None = None  # sets off the commander's cast trigger; None: it has none
 
 
@@ -42,6 +47,16 @@ def similar_reason(seed_names: Sequence[str]) -> str:
 
 def tags_reason(tags_rarest_first: Sequence[str]) -> str:
     return tags_rarest_first[0].replace("-", " ") if tags_rarest_first else ""
+
+
+def _combos_reason(n: int) -> str:
+    return "completes a combo" if n == 1 else f"completes {n} combos"
+
+
+def _with_goals(c: Candidate) -> Candidate:
+    """Lift cards that serve the chosen themes or finish a combo."""
+    boost = THEME_BOOST * len(c.themes) + (COMBO_BOOST if c.combos else 0)
+    return replace(c, synergy=c.synergy + boost, tags=[*c.themes, *c.tags]) if boost else c
 
 
 def _with_trigger(c: Candidate) -> Candidate:
@@ -72,7 +87,8 @@ def score_parts(
     c: Candidate, deltas: Mapping[str, int], curve_deltas: Mapping[str, int], max_rank: int
 ) -> dict[str, float]:
     fit = max(-FIT_SPAN, min(FIT_SPAN, stat_fit(c.labels, c.cmc, deltas, curve_deltas)))
-    pop = 1 - (c.edhrec_rank - 1) / max_rank if c.edhrec_rank and max_rank else 0.0
+    # Log scale: a linear one scores the top thousand cards alike.
+    pop = 1 - math.log(c.edhrec_rank) / math.log(max_rank) if c.edhrec_rank and max_rank > 1 else 0
     return {
         "synergy": round(min(1.0, c.synergy), 2),
         "likeness": round(min(1.0, c.likeness / LIKENESS_FULL), 2),
@@ -93,13 +109,15 @@ def rank_sections(
 
     Favorites lead, whatever their signals; otherwise a card with no synergy
     or likeness shows only if it is a staple."""
-    buckets: dict[str, list[tuple[int, str, dict[str, Any]]]] = {
+    buckets: dict[str, list[tuple[int, float, str, dict[str, Any]]]] = {
         "favorites": [], "commander": [], "similar": [], "staples": []
     }
-    for c in map(_with_trigger, candidates):
+    for c in (_with_goals(_with_trigger(c)) for c in candidates):
         parts = score_parts(c, deltas, curve_deltas, max_rank)
         score = round(sum(WEIGHTS[k] * v for k, v in parts.items()))
-        if c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
+        if c.combos:
+            key, reason = "commander", _combos_reason(c.combos)
+        elif c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
             fallback = "triggers commander" if c.triggers else ""
             key, reason = "commander", tags_reason(c.tags) or fallback
         elif c.likeness:
@@ -111,8 +129,8 @@ def rank_sections(
         if c.favorite:
             key = "favorites"
         card = {"id": c.id, "score": score, "score_parts": parts, "reason": reason}
-        buckets[key].append((-score, c.name, card))
+        buckets[key].append((-score, c.edhrec_rank or math.inf, c.name, card))
     return [
-        {"key": key, "cards": [row[2] for row in sorted(rows, key=lambda r: r[:2])[:limit]]}
+        {"key": key, "cards": [row[3] for row in sorted(rows, key=lambda r: r[:3])[:limit]]}
         for key, rows in buckets.items()
     ]

@@ -36,5 +36,12 @@ def test_search_results_page_in_twenties() -> None:
     assert "out.innerHTML = _searchRowsHtml();" in run
     rows = _fn("_searchRowsHtml")
     assert "_buildSearchAll.slice(0, _buildShown)" in rows and "data-build-more" in rows
-    click = JS[JS.index('closest("[data-build-more]")') :][:300]
+    click = JS[JS.index('closest("[data-build-more]")') :][:500]
     assert "_buildShown += _BUILD_PAGE" in click
+    # Past the first server page (175 cards), More fetches the next one.
+    assert "_buildSearchNext()" in click and "res.has_more" in run
+    assert "_runBuildSearch(_TOP_LIMITS[1])" in click
+
+
+def test_a_slow_search_never_overwrites_a_newer_one() -> None:
+    assert _fn("_runBuildSearch").count("mine !== _buildSearchSeq") == 3

@@ -62,6 +62,21 @@ def test_every_combo_opens_in_the_combos_tab(tmp_path: Path) -> None:
         assert f'href="?tab=combos&amp;combo={cid}"' in html or f'href="?tab=combos&combo={cid}"' in html
 
 
+def test_long_groups_count_everything_and_fold_after_three(tmp_path: Path) -> None:
+    html = _render(tmp_path, [], [{**NEAR[0], "id": f"o{i}"} for i in range(30)])
+    assert "From your collection · 30" in html and "<summary>27 more</summary>" in html
+    assert html.index("combo=o2") < html.index("<details") < html.index("combo=o3")
+    assert "limit=100" in _fn(BUILD, "_nearCombos")
+
+
+def test_adding_a_card_updates_every_row_that_shows_it() -> None:
+    sync = _fn(BUILD, "_syncAddBtns")
+    assert "querySelectorAll" in sync and "data-build-add=" in sync and "data-build-remove=" in sync
+    for sel in ("data-build-add", "data-build-remove"):
+        handler = BUILD[BUILD.rindex(f'closest("[{sel}]")') :]
+        assert "_syncAddBtns(nm)" in handler[: handler.index("return;\n  }")]
+
+
 def test_only_owned_gaps_get_an_add_button(tmp_path: Path) -> None:
     html = _render(tmp_path, PRESENT, NEAR)
     assert 'data-build-add="Heliod, Sun-Crowned"' in html
@@ -83,7 +98,8 @@ def test_one_card_away_combos_fetch_owned_and_missing_apart() -> None:
 
 def test_recommendations_step_suggests_combos_and_review_keeps_only_complete_ones() -> None:
     top = _fn(BUILD, "_renderBuildTopStep")
-    assert "_nearCombos(" in top and "_renderComboPanel([]," in top
+    assert "_nearCombos(" in top and "_renderComboPanel(present && present.combos, near)" in top
+    assert "_build.bracket >= 4" in top  # a lower target wants no combos
     review = _fn(BUILD, "_renderBuildStep7")
     assert "near-combos" not in review and "_nearCombos(" not in review
     assert "_renderComboPanel(combos && combos.combos, [])" in review

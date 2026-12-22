@@ -6,7 +6,7 @@ A positive score pushes a card toward the cut; reasons carry their weight.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from .cast_trigger import CardTest
@@ -20,12 +20,14 @@ _SLOT_NAMES = {
     "targeted_disrupt": "removal",
     "mass_disrupt": "wipe",
     "plan": "plan",
+    "land": "land",
 }
 
 # ponytail: hand-tuned integer weights; replace with learned weights if real cut
 # history ever exists to fit against.
 _W_SURPLUS = 2
 _W_CURVE = 1
+_W_TAPPED = 1
 _W_NO_ROLE = 2
 _W_NOT_OWNED = 2
 _W_MULTI_ROLE = -2
@@ -104,7 +106,7 @@ def _reasons(
     combo_names: set[str],
     missing: set[str],
     commander_tags: dict[str, int],
-    focus_tags: dict[str, int],
+    focus_tags: Collection[str],
     near: set[str],
     far: set[str],
     trigger: CardTest | None,
@@ -129,6 +131,8 @@ def _reasons(
                     "weight": _W_NEEDED,
                 }
             )
+    if (card.get("land_profile") or {}).get("etb") == "tapped":
+        out.append({"code": "tapped", "text": "enters tapped", "weight": _W_TAPPED})
     bucket = _curve_key(card.get("cmc"))
     if bucket and curve_deltas.get(bucket, 0) > 0:
         out.append({"code": "curve", "text": f"MV {bucket}", "weight": _W_CURVE})
@@ -150,7 +154,7 @@ def _reasons(
     rank = card.get("edhrec_rank")
     if rank is not None and rank <= _STAPLE_RANK:
         out.append({"code": "staple", "text": "staple", "weight": _W_STAPLE})
-    elif rank is None or rank > _NICHE_RANK:
+    elif not card["is_land"] and (rank is None or rank > _NICHE_RANK):
         out.append({"code": "niche", "text": "niche", "weight": _W_NICHE})
     if key in missing:
         out.append({"code": "not_owned", "text": "not owned", "weight": _W_NOT_OWNED})
@@ -220,12 +224,15 @@ def suggest_cuts(
     missing: set[str],
     commander_tags: dict[str, int],
     total: int,
-    focus_tags: dict[str, int] | None = None,
+    focus_tags: Collection[str] = (),
     similar: dict[tuple[str, str], tuple[float, bool]] | None = None,
     theme_dist: dict[str, float] | None = None,
     trigger: CardTest | None = None,
+    land_target: int | None = None,
 ) -> dict[str, Any]:
-    """Free cuts, every role slot, and nonland cards ranked most-cuttable first.
+    """Free cuts, every role slot, and cards ranked most-cuttable first.
+
+    Lands join the ranking only when the deck runs more than ``land_target``.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
@@ -233,6 +240,10 @@ def suggest_cuts(
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
     ``trigger`` tests (type_line, mana value) against the commanders' cast triggers.
     """
+    cards = [{**c, "labels": ["land"]} if c["is_land"] else c for c in cards]
+    if land_target is not None:
+        targets = {**targets, "land": land_target}
+        counts = {**counts, "land": sum(c["qty"] for c in cards if c["is_land"])}
     over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
     needed_slots = set(targets) - set(over_slots)
     slots = [
@@ -240,14 +251,14 @@ def suggest_cuts(
             "slot": s,
             "count": counts.get(s, 0),
             "target": t,
-            "cards": [c["name"] for c in cards if not c["is_land"] and s in c["labels"]],
+            "cards": [c["name"] for c in cards if s in c["labels"]],
         }
         for s, t in targets.items()
     ]
     near, far = _theme_sets(cards, theme_dist or {})
     ranked = []
     for c in cards:
-        if c["is_land"]:
+        if c["is_land"] and "land" not in over_slots:
             continue
         reasons = _reasons(
             c,
@@ -257,7 +268,7 @@ def suggest_cuts(
             combo_names,
             missing,
             commander_tags,
-            focus_tags or {},
+            focus_tags,
             near,
             far,
             trigger,

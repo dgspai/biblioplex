@@ -1,4 +1,4 @@
-"""Build recommendations: card-type chips filter like the Focus theme chips."""
+"""Build recommendations: card-type chips filter like the theme chips."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def _fn(name: str) -> str:
 
 
 def test_type_chips_render_with_deck_counts() -> None:
-    body = _fn("_renderThemeChips")
+    body = _fn("_renderTypeChips")
     assert "buildTypeChips" in body and "data-build-type" in body
     assert "_buildTypeSel" in body and "chip-count" in body
 
@@ -66,7 +66,7 @@ def test_cut_slot_second_tap_shows_the_rest() -> None:
 def test_focus_resets_when_the_step_changes() -> None:
     """A theme picked on one step silently narrowed every later step's search."""
     body = _fn("_renderBuildStep")
-    assert "if (entering) _clearFocusSel();" in body
+    assert "if (entering) {" in body and "_clearFocusSel();" in body
     clear = _fn("_clearFocusSel")
     for name in ("_buildOtagSel", "_buildTypeSel", "_buildOtagNot", "_buildTypeNot"):
         assert name in clear

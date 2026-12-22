@@ -31,12 +31,16 @@ _SLOT_LABELS: dict[str, str] = {
 }
 
 
-def land_target(curve: dict[str, int], commander_cmc: float = 0) -> int:
-    """Avg nonland MV <2.5 → 34 lands, ≤3.5 → 37, else 39; a 5+ MV commander → 40."""
+def land_target(curve: dict[str, int], commander_cmc: float = 0, ramp: int = 0) -> int:
+    """Avg nonland MV <2.5 → 34 lands, ≤3.5 → 37, else 39.
+
+    A 5+ MV commander → 40, less one per two ramp cards past the target, down to 36.
+    """
+    if commander_cmc >= 5:
+        return max(36, 40 - max(0, ramp - TARGETS["ramp"]) // 2)
     n = sum(curve.values())
     avg = sum(q * int(mv.rstrip("+")) for mv, q in curve.items()) / n if n else 3
-    t = 34 if avg < 2.5 else 37 if avg <= 3.5 else 39
-    return max(t, 40) if commander_cmc >= 5 else t
+    return 34 if avg < 2.5 else 37 if avg <= 3.5 else 39
 
 
 def role_targets(lands: int, commanders: int = 1) -> dict[str, int]:
@@ -137,7 +141,7 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
             {
                 "code": "low_lands",
                 "severity": "warn",
-                "message": f"Only {lands} lands — this curve wants {target}.",
+                "message": f"Only {lands} lands. Aim for {target}.",
             }
         )
     elif have > target + 3:
@@ -145,7 +149,7 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
             {
                 "code": "high_lands",
                 "severity": "info",
-                "message": f"{lands} lands — this curve wants {target}.",
+                "message": f"{lands} lands. Aim for {target}.",
             }
         )
 

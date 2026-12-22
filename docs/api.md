@@ -95,13 +95,14 @@ curl -fsS 'http://localhost:8000/cards/random?q=c:g%20cmc%3C=3%20f:commander'
 
 Errors: `q > 1000` chars → `422 bad_request "q too long"`; DSL parse error → `422 bad_request`; rejected (unsupported) key → `422 unsupported_operator`; `q` narrows to zero rows or `cards` is empty → `404 not_found`.
 
-### `GET /tags?prefix=<slug>&limit=50`
+### `GET /tags?q=<text>&prefix=<slug>&limit=50`
 
-Oracle-tag slug catalog. Backs the `otag:` DSL predicate — agents use this to autocomplete slugs (e.g. `boardw` → `boardwipe`) instead of guessing.
+Oracle-tag slug catalog. Backs the `otag:` DSL predicate — agents use this to autocomplete slugs (e.g. `boardw` → `boardwipe`) instead of guessing. `q` matches anywhere in the slug, ignoring case and hyphens; `prefix` matches only the start.
 
 ```bash
 curl -fsS 'http://localhost:8000/tags?limit=10'
 curl -fsS 'http://localhost:8000/tags?prefix=sacrifice'
+curl -fsS 'http://localhost:8000/tags?q=treasure'   # synergy-treasure, …
 ```
 
 Response is a Scryfall `List` envelope of `{slug, count}` sorted by count DESC. Weak ETag keyed on the refresh epoch — `If-None-Match` short-circuits to 304. `limit` clamped `[1, 500]`.
@@ -837,7 +838,7 @@ Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422
 
 ### `POST /decks/bracket`
 
-Rough 1–5 bracket estimate per WOTC's Sept-2024 Commander bracket system. Body `{"decklist": "<plaintext>"}` (≤64000 chars). Runs the resolve pipeline, counts curated bracket-shifting signals (game-changers, fast mana, MLD, tutors, extra turns) Python-side, and counts ingested combos present in the deck (same rule as `/decks/combos`, template requirements included) via one SQL. Response `{object: "deck_bracket", bracket: 1..5, signals: {...}, game_changers: [names], notes: [str], unresolved: []}`.
+Rough 1–5 bracket estimate per WOTC's Commander bracket system. Body `{"decklist": "<plaintext>"}` (≤64000 chars). Runs the resolve pipeline, counts the bracket-shifting signals (game changers, fast mana, mass land denial, tutors, extra turns) from card data, and counts ingested combos present in the deck (same rule as `/decks/combos`, template requirements included) via one SQL. Response `{object: "deck_bracket", bracket: 1..5, signals: {...}, game_changers: [names], notes: [str], unresolved: []}`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \
@@ -845,7 +846,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
   http://localhost:8000/decks/bracket
 ```
 
-Rough estimate — WOTC's rubric is qualitative. See [`docs/deck-bracket.md`](deck-bracket.md) for the signal definitions + ladder + curated lists' maintenance policy. Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422 bad_request "decklist too long"`.
+Rough estimate — WOTC's rubric is qualitative. See [`docs/deck-bracket.md`](deck-bracket.md) for the signal definitions + ladder. Errors: empty / absent `decklist` → `422 bad_request`; `>64000` chars → `422 bad_request "decklist too long"`.
 
 ### `POST /decks/combos`
 
@@ -902,12 +903,12 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 
 | Part | Weight | 0–1 measure |
 |---|---|---|
-| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total |
-| likeness | 30 | summed embedding similarity to the deck's spells (full at 4.0) |
-| fit | 20 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
-| popularity | 15 | EDHREC rank |
+| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total; +0.4 per `focus` theme the card carries, +0.5 if it completes a combo |
+| likeness | 20 | summed embedding similarity to the deck's spells (full at 4.0) |
+| fit | 30 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
+| popularity | 15 | EDHREC rank, log scale |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "..."}`: `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes (oracle tags, see `GET /tags?q=`). A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \
@@ -925,6 +926,8 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 Errors: empty/absent `decklist` → `422 bad_request`; unknown commander → `422 commander_not_found`; a `q` that doesn't parse → `422 bad_request` (or `unsupported_operator`).
 
 ### `?projection=<comma-list>`
+
+`price_usd`, on `/cards/search`, `/cards/collection` and `/decks/recommendations` rows, is the cheapest printing's price; `prices` belongs to the one printing shown.
 
 Supported on `/cards/:id`, `/cards/named`, `/cards/search`, `/cards/:id/similar`. Comma-separated dotted paths (`name`, `prices.usd`, `card_faces.0.name`). Top-level key must be a real Scryfall card field (or the synthetic `similarity` on `/similar`). Depth cap 6. Missing paths emit `null` so response shape stays stable. Bad input → `422 invalid_projection`.
 
