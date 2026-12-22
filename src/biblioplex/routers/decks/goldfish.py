@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
-from biblioplex.decklist.goldfish import run_goldfish
+from biblioplex.decklist.goldfish import mana_per_turn, run_goldfish
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
@@ -50,7 +50,7 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "Extension of `/decks/mulligan`: for each seeded sim, mulligan "
         "to keep, then walk `turns` turns of naive play (draw, one land "
         "drop, cast ramp then biggest-first spells that fit mana). "
-        "Each ramp card cast adds one mana from the next turn. Reports "
+        "Each ramp card cast adds the mana it makes from the next turn. Reports "
         "per-turn averages for mana, spells cast, lands in play, plus a "
         "text sample of turn lines (deterministic under seed) for "
         "spot-checking. Non-goals: interaction, targeting, colored "
@@ -105,7 +105,8 @@ async def goldfish_decklist(
         hand_size=body.hand_size,
         rng=rng,
         ramp={
-            r.row.name for r in resolved_rows
+            r.row.name: mana_per_turn(r.row.type_line or "", r.row.oracle_search or "")
+            for r in resolved_rows
             if not _is_land(r.row) and "ramp" in (r.row.predicted_labels or [])
         },
     )

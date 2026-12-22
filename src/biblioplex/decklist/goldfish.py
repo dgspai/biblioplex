@@ -9,8 +9,8 @@ develop by turn N?
 Naive rules — everything an optimising human would call "wrong" is
 intentionally out of scope:
 
-* Mana = lands in play, plus one from the turn after each ``ramp`` card is
-  cast (a ritual counts like a rock). We ignore mana COLORS entirely
+* Mana = lands in play, plus what each ``ramp`` card makes from the turn after
+  it is cast (a ritual counts like a one-mana rock). We ignore mana COLORS entirely
   (colored-mana viability is a separate concern; goldfish is about the
   curve). A colorless "goldfish" is the traditional convention.
 * Land drop: play *any* land in hand; the greedy pick if multiple.
@@ -30,11 +30,30 @@ to-4 EV, activated abilities. Agents needing that model their own sim.
 from __future__ import annotations
 
 import random
+import re
 import statistics
-from collections.abc import Collection
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-__all__ = ["GoldfishStats", "run_goldfish"]
+__all__ = ["GoldfishStats", "mana_per_turn", "run_goldfish"]
+
+_MANA_ABILITY_RE = re.compile(
+    r"^([^:\n]*\{T\}[^:\n]*): Add ((?:\{[WUBRGC]\})+|(?:two|three|four|five) mana)", re.I | re.M
+)
+_NUMBER = {"two": 2, "three": 3, "four": 4, "five": 5}
+
+
+def mana_per_turn(type_line: str, text: str) -> int:
+    """Net mana a ramp card adds each turn: its best repeatable tap ability, at least 1."""
+    if "doesn't untap" in text or not re.search("artifact|creature|enchantment", type_line, re.I):
+        return 1
+    best = 1
+    for cost, made in _MANA_ABILITY_RE.findall(text):
+        if "sacrifice" in cost.lower():
+            continue
+        paid = sum(int(n) for n in re.findall(r"\{(\d+)\}", cost))
+        best = max(best, (_NUMBER.get(made.split()[0].lower()) or made.count("{")) - paid)
+    return best
 
 
 @dataclass(frozen=True)
@@ -71,7 +90,7 @@ def _one_sim(
     keep_land_min: int,
     keep_land_max: int,
     max_mulligans: int,
-    ramp: Collection[str],
+    ramp: Mapping[str, int],
 ) -> tuple[list[int], list[int], list[int], int, list[str]]:
     """Run one seeded solitaire sim.
 
@@ -130,7 +149,7 @@ def _one_sim(
             if c <= mana_avail:
                 mana_avail -= c
                 spells_cast += 1
-                ramp_in_play += _n in ramp
+                ramp_in_play += ramp.get(_n, 0)
                 removed.add(idx)
         if removed:
             hand = [c for i, c in enumerate(hand) if i not in removed]
@@ -155,7 +174,7 @@ def run_goldfish(
     keep_land_min: int = 2,
     keep_land_max: int = 5,
     max_mulligans: int = 3,
-    ramp: Collection[str] = (),
+    ramp: Mapping[str, int] | None = None,
 ) -> GoldfishStats:
     """Run ``sims`` seeded goldfish runs; average per-turn stats.
 
@@ -196,7 +215,7 @@ def run_goldfish(
             keep_land_min=keep_land_min,
             keep_land_max=keep_land_max,
             max_mulligans=max_mulligans,
-            ramp=ramp,
+            ramp=ramp or {},
         )
         total_mulligans += muls
         for i in range(turns):
