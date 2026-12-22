@@ -78,3 +78,7 @@ def test_both_scoreboards_use_it_and_drop_the_hover_title() -> None:
     assert "bracketHtml(b, total)" in DECKS
     assert "Rough estimate" not in BUILD + DECKS
     assert "_SLOT_HELP" not in CHARTS
+
+
+def test_crossing_the_target_is_announced_once() -> None:
+    assert "over(b) && _buildBracket && !over(_buildBracket)" in BUILD

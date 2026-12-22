@@ -1209,7 +1209,6 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
 .build-slot-goals { font-weight: 600; margin: 0.2rem 0 0.6rem; text-transform: capitalize; }
-.build-query-echo { font-family: monospace; font-size: 0.8em; margin-bottom: 0.4rem; word-break: break-word; }
 @media (max-width: 680px) {
   .build-layout { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .build-sidenav { flex-direction: row; overflow-x: auto; width: auto; position: static; }
@@ -1223,7 +1222,6 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-cmd > label { min-width: 0; }
 .build-paste { margin-top: 1rem; }
 .build-paste textarea { width: 100%; font-family: monospace; }
-.build-otags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
 .build-cards { list-style: none; padding: 0; margin: 0.4rem 0; }
 #buildTurn7 .deck-curve-bar.is-muted { opacity: 0.35; }
 .build-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0.5rem; margin: 0.4rem 0; }
@@ -1352,3 +1350,8 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 @media (max-width: 600px) { .deck-bracket-why dl { grid-template-columns: 1fr; } .deck-bracket-why dd { margin-bottom: 6px; } }
 .build-more { display: block; margin: 8px auto; }
 @media (max-width: 600px) { .compare-inputs { grid-template-columns: 1fr; } }
+.build-combos-more > summary { cursor: pointer; padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+/* A combo opened from Build: the card the deck still lacks. */
+.combo-missing { flex: 0 1 min(210px, calc(50% - 6px)); display: flex; flex-direction: column; align-items: center; }
+.combo-missing .combo-card { flex: none; border: 2px dashed var(--warn); }
+.compare-section h4 { margin: var(--sp-3) 0 4px; font-size: var(--fs-sm); text-transform: capitalize; }

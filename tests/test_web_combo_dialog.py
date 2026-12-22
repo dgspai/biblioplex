@@ -24,3 +24,9 @@ def test_plain_clicks_on_combo_rows_stay_on_the_page() -> None:
     handler = COMBOS[COMBOS.index('closest("a.build-combo")') :][:400]
     assert "e.metaKey" in handler and "e.preventDefault()" in handler
     assert "openComboDialog(" in handler
+
+
+def test_dialog_opened_from_build_adds_the_missing_card() -> None:
+    body = _fn("_renderComboDetail")
+    assert "missing(name)" in body and "data-build-detail-add" in body
+    assert '"#buildPane") ? (name) => !_buildMaxed(name)' in COMBOS

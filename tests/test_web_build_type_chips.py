@@ -66,7 +66,7 @@ def test_cut_slot_second_tap_shows_the_rest() -> None:
 def test_focus_resets_when_the_step_changes() -> None:
     """A theme picked on one step silently narrowed every later step's search."""
     body = _fn("_renderBuildStep")
-    assert "if (entering) { _clearFocusSel();" in body
+    assert "if (entering) {" in body and "_clearFocusSel();" in body
     clear = _fn("_clearFocusSel")
     for name in ("_buildOtagSel", "_buildTypeSel", "_buildOtagNot", "_buildTypeNot"):
         assert name in clear

@@ -34,7 +34,6 @@ def test_land_step_reuses_the_recommendations_panel() -> None:
     step = _fn(BUILD, "_renderBuildStep6")
     assert '_buildSearchPanelHtml("t:land", true)' in step
     assert "_landFacetChipsHtml()" in step
-    assert "_dlTypeGroups(" in _fn(BUILD, "_renderBuildCutStep")  # cut list moved to its own step
     assert "Swap in a nonbasic" not in step and "/decks/manabase" not in step
 
 

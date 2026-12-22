@@ -55,7 +55,8 @@ def _sort_src() -> str:
 
 
 def _render(
-    tmp_path: Path, cuts: object, slot: str | list[str] | None = None, view: str = "list", sort: str = "score"
+    tmp_path: Path, cuts: object, slot: str | list[str] | None = None, view: str = "list", sort: str = "score",
+    undo: list[list[object]] | None = None,
 ) -> str:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
@@ -78,8 +79,11 @@ def _render(
         + _fn(BUILD, "_cutVs")
         + _fn(BUILD, "_cutRow")
         + _fn(BUILD, "_cutRows")
+        + _fn(BUILD, "_cutList")
+        + _fn(BUILD, "_cutPlan")
+        + _const(BUILD, "_planCount")
         + _fn(BUILD, "_cutPanelHtml")
-        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, new Set({json.dumps(inc)}), new Set({json.dumps(exc)})));\n"
+        + f"process.stdout.write(_cutPanelHtml({json.dumps(cuts)}, new Set({json.dumps(inc)}), new Set({json.dumps(exc)}), {json.dumps(undo)}));\n"
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
@@ -151,8 +155,27 @@ def test_ranked_lists_every_card_with_visible_reason_chips(tmp_path: Path) -> No
     assert 'data-build-cut="Card 29"' in html
 
 
-def test_nothing_to_cut_renders_nothing(tmp_path: Path) -> None:
-    assert _render(tmp_path, {"over": 0, "flags": [], "slots": [], "ranked": []}) == ""
+def test_nothing_to_cut_says_so(tmp_path: Path) -> None:
+    html = _render(tmp_path, {"over": 0, "flags": [], "slots": [], "ranked": []})
+    assert html == '<p class="empty">Nothing to cut.</p>'
+    # The decklist sits right beside it; the step used to repeat all 100 cards.
+    assert "_dlTypeGroups" not in _fn(BUILD, "_renderBuildCutStep")
+
+
+def test_one_tap_cuts_down_to_100_free_cuts_first(tmp_path: Path) -> None:
+    cuts = {**CUTS, "over": 8}  # 5 free copies, then the 3 top suggestions
+    assert "data-build-cut-all>Cut top 8<" in _render(tmp_path, cuts)
+    # A filter narrows what it cuts to what is shown.
+    assert "data-build-cut-all>Cut top 5<" in _render(tmp_path, cuts, "ramp")
+
+
+def test_one_tap_cut_can_be_undone(tmp_path: Path) -> None:
+    done = {"over": 0, "flags": [], "slots": [], "ranked": []}
+    html = _render(tmp_path, done, undo=[["Junk Diver", 4], ["Card 0", 1]])
+    assert "data-build-cut-undo>Undo 5 cuts<" in html
+    undo = BUILD[BUILD.index('closest("[data-build-cut-undo]")') :][:300]
+    assert "(_build.deck[name] || 0) + n" in undo  # keeps whatever was added since
+    assert "_buildLastCut = null" in _fn(BUILD, "_renderBuildStep")
 
 
 def test_list_rows_carry_the_card_id_for_the_hover_preview(tmp_path: Path) -> None:
@@ -221,3 +244,8 @@ def test_comma_ends_the_previous_alternative(tmp_path: Path) -> None:
     html = _render(tmp_path, {**CUTS, "ranked": ranked})
     assert "· x,</span> <span class=\"cut-vs-alt\"><span class=\"cut-vs-name\"" in html
     assert "· y</span></span>" in html  # no trailing comma
+
+
+def test_the_land_slot_has_a_visible_label(tmp_path: Path) -> None:
+    slot = {"slot": "land", "count": 42, "target": 38, "cards": ["Card 0"]}
+    assert "LAND 42 / 38" in _render(tmp_path, {**CUTS, "slots": [slot]})

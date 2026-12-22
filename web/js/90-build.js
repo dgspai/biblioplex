@@ -248,6 +248,7 @@ document.addEventListener("click", async (e) => {
     if (!(await _buildAdd(add.dataset.buildDetailAdd))) return;
     const nm = add.dataset.buildDetailAdd;
     if (_buildMaxed(nm)) add.outerHTML = `<button type="button" data-build-detail-remove="${escapeHtml(nm)}">− build</button>`;
+    _syncAddBtns(nm);
     return;
   }
   const rm = e.target.closest("[data-build-detail-remove]");
@@ -255,6 +256,7 @@ document.addEventListener("click", async (e) => {
     const nm = rm.dataset.buildDetailRemove;
     _buildRemove(nm);
     rm.outerHTML = `<button type="button" data-build-detail-add="${escapeHtml(nm)}">+ build</button>`;
+    _syncAddBtns(nm);
     return;
   }
   const start = e.target.closest("[data-build-start]");
@@ -479,6 +481,11 @@ async function _buildAnalyze() {
   // the debounce lands mid-edit; steps re-render themselves on add/remove.
   try {
     const b = await _buildPost("/decks/bracket", { decklist: _buildDecklist() });
+    // Say so once, when a change takes the deck past its target.
+    const over = (x) => x && _build.bracket && x.bracket > _build.bracket;
+    if (over(b) && _buildBracket && !over(_buildBracket)) {
+      showBanner(`Now bracket ${b.bracket}, target ${_build.bracket}: ${escapeHtml((b.notes || []).join(", "))}.`, "info");
+    }
     _buildBracket = b;
   } catch (_e) { _buildBracket = null; }
   _buildHealth = _healthMap(await cutsReq);
@@ -784,6 +791,14 @@ function _addBtn(name, inDeck, compact) {
   return compact
     ? `<button type="button" class="build-add" data-build-add="${n}" aria-label="Add ${n}">+${have}</button>`
     : `<button type="button" class="build-add" data-build-add="${n}">+ add${have}</button>`;
+}
+
+// The same card can sit in several rows (two combos, a section and a search).
+function _syncAddBtns(name) {
+  const n = CSS.escape(name);
+  for (const b of buildPaneEl.querySelectorAll(`[data-build-add="${n}"], [data-build-remove="${n}"]`)) {
+    b.outerHTML = _addBtn(name, _buildMaxed(name), !!b.closest(".build-stack-card"));
+  }
 }
 
 // A card's role tags as a button that opens the role editor; a card with
@@ -1111,7 +1126,7 @@ async function _renderBuildStep() {
   const step = _build.step;
   const entering = step !== _buildPrevStep;
   _buildPrevStep = step;
-  if (entering) { _clearFocusSel(); _buildPrefs.bsSlot = true; }
+  if (entering) { _buildLastCut = null; _clearFocusSel(); _buildPrefs.bsSlot = true; }
   try {
     if (step === 1) _renderBuildStep1(body);
     else if (BUILD_STEP_SLOTS[step]) await _renderBuildStepSlots(body, BUILD_STEP_SLOTS[step]);
@@ -1367,13 +1382,18 @@ async function _renderBuildStep6(body, entering) {
   await _runBuildSearch();
 }
 
+// Basics to add: the land gap, but no more basics than the mix wants.
+function _basicsNeed() {
+  const have = ((_buildAnalysis && _buildAnalysis.lands) || {}).categories || {};
+  const gap = Math.round(_buildLandTarget() - _buildLandsHave());
+  return Math.max(0, Math.min(gap, _buildLandMix().basic - (have.basic || 0)));
+}
 function _fillBasicsHtml() {
-  const target = _buildLandTarget();
-  const need = Math.max(0, Math.round(target - _buildLandsHave()));
+  const need = _basicsNeed();
+  if (!need) return "";
   const alloc = _pipBasicAllocation(need);
   const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
-  const label = need > 0 ? `Add ${escapeHtml(allocTxt)}` : `${target} lands`;
-  return `<button type="button" id="buildFillBasics" ${need > 0 && allocTxt ? "" : "disabled"}>${label}</button>`;
+  return `<button type="button" id="buildFillBasics">Add ${escapeHtml(allocTxt)}</button>`;
 }
 function _refreshLandGoals() {
   const goals = $("#buildLandGoals");
@@ -1396,6 +1416,7 @@ function _comboGapReqs(c) {
 }
 
 function _renderComboPanel(present, near) {
+  const shown = 3;  // per group; the rest unfold
   present = present || [];
   near = near || [];
   const owned = near.filter((c) => ((c.gap || []).length || _comboGapReqs(c).length)
@@ -1412,8 +1433,13 @@ function _renderComboPanel(present, near) {
   // A filled slot reads as the card filling it; unchecked ones keep the template name.
   const presentTitle = (c) => (c.cards || []).map(escapeHtml).concat((c.requires || []).map((r) =>
     (r.in_deck || []).length ? escapeHtml(r.in_deck.slice(0, r.quantity).join(" + ")) : _comboReqLabel(r))).join(" + ");
-  const group = (label, rows) => rows.length
-    ? `<h4 class="build-combos-h">${label} · ${rows.length}</h4><ul class="build-combos">${rows.join("")}</ul>` : "";
+  const ul = (rows) => `<ul class="build-combos">${rows.join("")}</ul>`;
+  const group = (label, rows) => {
+    if (!rows.length) return "";
+    const rest = rows.slice(shown);
+    return `<h4 class="build-combos-h">${label} · ${rows.length}</h4>${ul(rows.slice(0, shown))}`
+      + (rest.length ? `<details class="build-combos-more"><summary>${rest.length} more</summary>${ul(rest)}</details>` : "");
+  };
   const html = group("In the deck", present.map((c) => _comboLink(c, presentTitle(c))))
     + group("From your collection", owned.map((c) => nearRow(c, true)))
     + group("Missing cards", buy.map((c) => nearRow(c, false)));
@@ -1480,14 +1506,8 @@ function _cutRows(rows) {
     : rows.join("");
 }
 
-// Free cuts, then every nonland card ranked: in any included slot, in no excluded one.
-function _cutPanelHtml(cuts, inc, exc) {
-  if (!cuts || cuts.over <= 0) return "";
-  let html = `<h3 class="build-decklist-head">${cuts.over} to cut${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
-  html += _cutRows(cuts.flags.map((f) =>
-    _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  html += `<div class="cut-slots">` + cuts.slots.map((s) =>
-    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${exc.has(s.slot) ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${inc.has(s.slot) || exc.has(s.slot)}">${roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
+// Free cuts, then every ranked card: in any included slot, in no excluded one.
+function _cutList(cuts, inc, exc) {
   const cardsOf = (keep) => new Set(cuts.slots.filter((s) => keep.has(s.slot)).flatMap((s) => s.cards));
   const want = inc.size && cardsOf(inc);
   const drop = cardsOf(exc);
@@ -1497,6 +1517,33 @@ function _cutPanelHtml(cuts, inc, exc) {
     const meta = (c) => ({ name: c.name, meta: _cardMetaCache[c.name.toLowerCase()] || {} });
     list.sort((a, b) => sort.cmp(meta(a), meta(b)));
   }
+  return list;
+}
+// What one tap cuts: every free cut, then the top of the shown list, down to 100.
+function _cutPlan(cuts, list) {
+  const plan = cuts.flags.map((f) => [f.name, f.cut]);
+  let left = cuts.over - plan.reduce((s, [, n]) => s + n, 0);
+  const free = new Set(plan.map(([name]) => name));
+  for (const c of list) {
+    if (left <= 0) break;
+    if (free.has(c.name)) continue;
+    plan.push([c.name, 1]);
+    left--;
+  }
+  return plan;
+}
+const _planCount = (plan) => plan.reduce((s, [, n]) => s + n, 0);
+let _buildLastCut = null;  // the last one-tap cut, for Undo; gone on step change
+function _cutPanelHtml(cuts, inc, exc, undo) {
+  const undoBtn = undo ? `<button type="button" data-build-cut-undo>Undo ${_planCount(undo)} cuts</button>` : "";
+  if (!cuts || cuts.over <= 0) return `<p class="empty">Nothing to cut.</p>${undoBtn}`;
+  const list = _cutList(cuts, inc, exc);
+  const n = _planCount(_cutPlan(cuts, list));
+  let html = `<h3 class="build-decklist-head">${cuts.over} to cut${n ? `<button type="button" class="btn btn--primary btn--sm" data-build-cut-all>Cut top ${n}</button>` : ""}${undoBtn}${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
+  html += _cutRows(cuts.flags.map((f) =>
+    _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
+  html += `<div class="cut-slots">` + cuts.slots.map((s) =>
+    `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${exc.has(s.slot) ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${inc.has(s.slot) || exc.has(s.slot)}">${s.slot === "land" ? "LAND" : roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
     `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""), c.vs)));
 }
@@ -1519,7 +1566,7 @@ function _topSectionsHtml(top) {
 // Combos one card away: owned and to-buy fetched apart, so neither crowds out the other;
 // "Owned only" drops the to-buy half.
 async function _nearCombos(decklist) {
-  const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=10&owned=${owned}`, {
+  const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=100&owned=${owned}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ decklist }),
   }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
@@ -1529,20 +1576,25 @@ async function _nearCombos(decklist) {
 
 async function _renderBuildTopStep(body) {
   body.innerHTML = `<div id="buildTopCombos"></div>${_buildSearchPanelHtml(null, true, "top")}`;
-  const [near] = await Promise.all([_nearCombos(_buildDecklist()), _runBuildSearch()]);
+  const decklist = _buildDecklist();
+  // Below bracket 4 one combo is already too many, so none are suggested.
+  const wanted = !_build.bracket || _build.bracket >= 4;
+  const [present, near] = await Promise.all([
+    _buildPost("/decks/combos", { decklist }).catch(() => null),
+    wanted ? _nearCombos(decklist) : [],
+    _runBuildSearch(),
+  ]);
   const el = $("#buildTopCombos");
-  if (el && _build.step === _TOP_STEP) el.innerHTML = _renderComboPanel([], near);
+  if (el && _build.step === _TOP_STEP) el.innerHTML = _renderComboPanel(present && present.combos, near);
 }
 
+let _buildCuts = null;  // what the Cut step shows, so "Cut top N" cuts exactly that
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
-  const [cuts, { entries }] = await Promise.all([
-    over ? _fetchCuts() : null,
-    _deckEntries(Object.keys(_build.deck)),
-  ]);
+  const [cuts] = await Promise.all([over ? _fetchCuts() : null, _ensureCardMeta(Object.keys(_build.deck))]);
   if (cuts) cuts.ranked = cuts.ranked.filter((c) => _themeMatch(c.name));
-  body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutInc, _buildCutNot) : ""}
-    <h3 class="build-decklist-head">Deck${_dlSortSelect()}${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
+  _buildCuts = cuts;
+  body.innerHTML = _cutPanelHtml(cuts, _buildCutInc, _buildCutNot, _buildLastCut);
 }
 
 // Two render phases so the heavy goldfish/combos fetch runs once (on entry)
@@ -1861,7 +1913,7 @@ buildPaneEl.addEventListener("change", async (e) => {
     _buildPrefs[e.target.matches("[data-build-cut-sort]") ? "cutSort" : "dlSort"] = e.target.value;
     _saveBuildPrefs();
     await _renderDeckPanel();
-    if ($("#buildCutList")) await _renderBuildStep();
+    if (_build.step === _CUT_STEP) await _renderBuildStep();
     return;
   }
   const id = e.target.id;
@@ -1936,7 +1988,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     for (const b of buildPaneEl.querySelectorAll(`[data-build-view="${key}"]`)) b.setAttribute("aria-pressed", String(b.dataset.v === view.dataset.v));
     if (key === "dlView") {
       await _renderDeckPanel();
-      if ($("#buildCutList")) await _renderBuildStep();
+      if (_build.step === _CUT_STEP) await _renderBuildStep();
     } else {
       if ($("#bsResults") && _buildLastTop) $("#bsResults").innerHTML = _topSectionsHtml(_buildLastTop);
       else if ($("#bsResults") && _buildSearchAll.length) $("#bsResults").innerHTML = _searchRowsHtml();
@@ -1953,19 +2005,19 @@ buildPaneEl.addEventListener("click", async (e) => {
     const row = add.closest("[data-id]");
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
-    add.outerHTML = _addBtn(nm, _buildMaxed(nm), !!add.closest(".build-stack-card"));
+    _syncAddBtns(nm);
     return;
   }
   const rm = e.target.closest("[data-build-remove]");
   if (rm) {
     const nm = rm.dataset.buildRemove;
     _buildRemove(nm);
-    rm.outerHTML = _addBtn(nm, false, !!rm.closest(".build-stack-card"));
+    _syncAddBtns(nm);
     return;
   }
   // Step 6: pip-weighted basic fill, per-basic decrement, and swap-in.
   if (e.target.closest("#buildFillBasics")) {
-    const alloc = _pipBasicAllocation(Math.max(0, Math.round(_buildLandTarget() - _buildLandsHave())));
+    const alloc = _pipBasicAllocation(_basicsNeed());
     for (const n of Object.keys(alloc)) _build.deck[n] = (_build.deck[n] || 0) + alloc[n];
     _saveBuild();
     await _renderBuildStep();
@@ -1982,6 +2034,20 @@ buildPaneEl.addEventListener("click", async (e) => {
   if (cutSlot) {
     const v = cutSlot.dataset.buildCutSlot;
     _cycleSel(_buildCutInc, _buildCutNot, v);
+    await _renderBuildStep();
+    return;
+  }
+  if (e.target.closest("[data-build-cut-all]")) {
+    _buildLastCut = _cutPlan(_buildCuts, _cutList(_buildCuts, _buildCutInc, _buildCutNot));
+    for (const [name, n] of _buildLastCut) for (let i = 0; i < n; i++) _buildRemoveOne(name);
+    await _renderBuildStep();
+    return;
+  }
+  if (e.target.closest("[data-build-cut-undo]")) {
+    for (const [name, n] of _buildLastCut) _build.deck[name] = (_build.deck[name] || 0) + n;
+    _buildLastCut = null;
+    _saveBuild();
+    _scheduleBuildAnalyze();
     await _renderBuildStep();
     return;
   }
