@@ -690,3 +690,17 @@ async def test_add_deck_version_404s_on_a_malformed_id_without_touching_the_db(
         )
     assert resp.status_code == 404
     app.state.read_engine.begin.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{"target_bracket": 6}, {"themes": None}, {"themes": ["x"] * 21}])
+async def test_patch_deck_rejects_bad_themes_and_brackets(app: FastAPI, body: dict[str, Any]) -> None:
+    resp = await _patch(app, f"/decks/{DECK['id']}", json=body)
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_list_decks_card_must_be_an_oracle_id(app: FastAPI) -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        resp = await c.get("/decks?card=nope")
+    assert resp.status_code == 422

@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import uuid as _uuid
 from pathlib import PurePosixPath
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi import Path as _FastPath
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from biblioplex.decklist.evaluate import evaluate_deck
 from biblioplex.decklist.importers import to_decklist
@@ -136,6 +136,9 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+Theme = Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
 class CreateDeckRequest(BaseModel):
     """Body for ``POST /decks``."""
 
@@ -206,6 +209,18 @@ class CreateDeckRequest(BaseModel):
         default=None,
         description="Link to the same deck on archidekt.com.",
         examples=["https://archidekt.com/decks/123456"],
+    )
+    themes: list[Theme] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            "Deck themes the builder favours: oracle tags, card types (`enchantment`) or "
+            "`draw on any turn`."
+        ),
+        examples=[["enchantment"]],
+    )
+    target_bracket: int | None = Field(
+        default=None, ge=1, le=5, description="WOTC bracket the deck aims at.", examples=[4]
     )
     branch: str = Field(
         default="main",
@@ -281,6 +296,18 @@ class UpdateDeckRequest(BaseModel):
             "untouched."
         ),
         examples=["main"],
+    )
+    themes: list[Theme] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            "Deck themes the builder favours: oracle tags, card types (`enchantment`) or "
+            "`draw on any turn`."
+        ),
+        examples=[["enchantment"]],
+    )
+    target_bracket: int | None = Field(
+        default=None, ge=1, le=5, description="WOTC bracket the deck aims at.", examples=[4]
     )
     branch: str = Field(
         default="main",
@@ -362,6 +389,8 @@ async def create_deck(
             moxfield_url=req.moxfield_url,
             archidekt_url=req.archidekt_url,
             folder=folder,
+            themes=req.themes,
+            target_bracket=req.target_bracket,
             raw_content=None,
         )
 
@@ -503,6 +532,9 @@ async def list_decks(
         ),
         examples=["incomplete"],
     ),
+    card: _uuid.UUID | None = Query(
+        default=None, description="Only decks holding this card (its `oracle_id`)."
+    ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """List stored decks with their current version summary."""
@@ -525,6 +557,7 @@ async def list_decks(
                 sort=sort,
                 direction=direction,
                 completion=completion,
+                card=str(card) if card else None,
             )
         except ValueError as exc:
             return _scryfall_error(422, "bad_request", str(exc))

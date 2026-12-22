@@ -56,6 +56,8 @@ DECK_ROW = {
     "head_version": None,
     "head_pinned": False,
     "trunk_branch": None,
+    "themes": [],
+    "target_bracket": None,
     "created_at": MagicMock(isoformat=lambda: "2026-08-18T00:00:00+00:00"),
     "updated_at": MagicMock(isoformat=lambda: "2026-08-18T00:00:00+00:00"),
 }
@@ -736,3 +738,21 @@ async def test_get_deck_reports_the_current_unresolved_count() -> None:
     sql = " ".join(str(c.args[0]) for c in conn.execute.call_args_list)
     assert "oracle_id IS NULL" in sql
     assert "::uuid" not in sql, "Bug.27: CAST, never ::"
+
+
+@pytest.mark.asyncio
+async def test_themes_and_target_bracket_are_stored_with_the_deck() -> None:
+    assert {"themes", "target_bracket"} <= set(deck_service.MUTABLE_FIELDS)
+    row = {**DECK_ROW, "themes": ["enchantment"], "target_bracket": 4}
+    conn = _conn(_result([row]), _result([_version_row()]), _result([{"n": 0}]))
+    deck = await deck_service.get_deck(conn, _DECK_ID)
+    assert deck is not None
+    assert (deck["themes"], deck["target_bracket"]) == (["enchantment"], 4)
+
+
+@pytest.mark.asyncio
+async def test_list_decks_filters_by_a_card() -> None:
+    conn = _conn(_result([{"total": 0}]), _result([]))
+    await deck_service.list_decks(conn, card="33333333-3333-3333-3333-333333333333")
+    assert "FROM deck_cards" in _sql(conn, 0) and ":card" in _sql(conn, 0)
+    assert "dc.oracle_id = CAST(:card AS uuid)" in _sql(conn, 1)

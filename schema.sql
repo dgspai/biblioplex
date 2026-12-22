@@ -528,6 +528,9 @@ CREATE TABLE IF NOT EXISTS decks (
     -- head, dragging `coverage_pct` / `missing_usd` / the card table with
     -- it even though nothing is actually broken.
     trunk_branch   text,
+    -- The builder's plan for the deck: themes to favour and the WOTC bracket to aim at.
+    themes         text[]      NOT NULL DEFAULT '{}',
+    target_bracket smallint    CHECK (target_bracket BETWEEN 1 AND 5),
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now()
 );

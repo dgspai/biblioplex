@@ -441,7 +441,9 @@ Removes one file from the history. Does not touch the inventory or wishlist rows
 
 ### `POST /decks`
 
-Stores a deck. Body `{decklist, name?, format?, commander?, companion?, notes?, deckbox_url?, moxfield_url?, archidekt_url?, branch?, message?}`.
+Stores a deck. Body `{decklist, name?, format?, commander?, companion?, notes?, deckbox_url?, moxfield_url?, archidekt_url?, themes?, target_bracket?, branch?, message?}`.
+
+`themes` (oracle tags, card types or `draw on any turn`) and `target_bracket` (1-5) are the builder's plan for the deck: they come back with the deck, forks keep them, and `themes` is what `/decks/recommendations` and `/decks/cuts` take as `focus`.
 
 `branch` (default `main`) is a git-like label — `main` / `deckbox` / `moxfield` / `archidekt` — this version lands on; `message` is an optional free-text note. See "Deck version branches" below.
 
@@ -522,6 +524,8 @@ curl -fsS -X POST localhost:8000/decks/upload -F 'file=@my-deck.txt' -F 'name=Bi
 ### `GET /decks`
 
 Deck library, newest-touched first. `?q=` filters on name, `?page=` / `?limit=` paginate (limit caps at 200). Rows carry the current version number, its card counts and the effective commander and companion, but **not** the decklist body — browsing a library should not ship every deck in full.
+
+`?card=<oracle_id>` lists only the decks holding that card.
 
 `?folder=` filters to one folder path, and `?include_subfolders=true` widens that to everything beneath it. Passing the parameter **empty** (`?folder=`) lists only unfiled decks — that is a different request from omitting it, which applies no folder filter at all.
 
