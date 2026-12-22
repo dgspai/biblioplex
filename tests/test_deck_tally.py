@@ -28,3 +28,25 @@ def test_targets_follow_the_commanders_found_in_the_deck() -> None:
     pair = _tally(main, rows, [], main[:2])
     assert (pair.land_target, pair.targets["plan"]) == (40, 16)  # the bigger commander counts
     assert _tally(main, rows, []).land_target == 37
+
+
+def test_the_curve_counts_what_a_spell_costs_with_this_commander() -> None:
+    rows = [_row(1, "Aminatou", 4), _row(2, "Omniscience", 10), _row(3, "Bear", 2)]
+    rows[0].row.oracle_search = (
+        "Each enchantment card in your hand has miracle. "
+        "Its miracle cost is equal to its mana cost reduced by {4}."
+    )
+    rows[1].row.type_line, rows[1].row.mana_cost = "Enchantment", "{7}{U}{U}{U}"
+    main = [DeckEntry(qty=1, name=r.input_name) for r in rows]
+    curve = _tally(main, rows, [], main[:1]).curve
+    assert (curve["6"], curve["7+"]) == (1, 0)
+    assert _tally(main, rows, []).curve["7+"] == 1
+
+
+def test_the_land_target_follows_printed_costs() -> None:
+    rows = [_row(1, "Aminatou", 4), _row(2, "Shrine", 5)]
+    rows[0].row.oracle_search = "Enchantment spells you cast cost {4} less to cast."
+    rows[1].row.type_line, rows[1].row.mana_cost = "Enchantment", "{4}{W}"
+    main = [DeckEntry(qty=1, name="Aminatou"), DeckEntry(qty=40, name="Shrine")]
+    t = _tally(main, rows, [], main[:1])
+    assert t.curve["1"] == 40 and t.land_target == 39

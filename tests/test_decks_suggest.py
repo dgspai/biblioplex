@@ -275,7 +275,7 @@ async def test_underfilled_slots_return_suggestions(app: FastAPI) -> None:
     # /suggest decorates with predicted_labels + label_scores like other endpoints.
     assert ramp_list[0]["predicted_labels"] == ["ramp"]
     assert ramp_list[0]["label_scores"] == {"ramp": 0.95}
-    assert body["targets"] == {**TARGETS, "plan": 99 - 34 - 42}
+    assert body["targets"] == {**TARGETS, "plan": 99 - 37 - 42}
 
 
 async def test_filled_slots_absent_from_suggestions(app: FastAPI) -> None:

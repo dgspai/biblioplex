@@ -31,7 +31,7 @@ class _FakeResult:
 
 def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
-                           type_line="Artifact", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
+                           type_line="Artifact", mana_cost="{3}", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
                            favorite=favorite)
 
 

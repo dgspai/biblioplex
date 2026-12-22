@@ -351,3 +351,10 @@ def test_cards_that_trigger_the_commander_outrank_ones_that_do_not() -> None:
     )
     assert [r["name"] for r in res["ranked"]] == ["Night's Whisper", "Deep Analysis"]
     assert res["ranked"][0]["vs"][0]["why"] == "triggers commander"
+
+
+def test_a_discounted_card_is_judged_at_its_real_cost() -> None:
+    cards = [_card("Shrine", cmc=6, cost=2.0), _card("Bear", cmc=2)]
+    out = _run(cards, curve_deltas={"2": 1, "6+": 3})
+    assert _reason(out, "Shrine", "curve") == {"code": "curve", "text": "costs 2", "weight": 1}
+    assert _reason(out, "Bear", "curve") == {"code": "curve", "text": "MV 2", "weight": 1}

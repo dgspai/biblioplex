@@ -97,6 +97,8 @@ _DECK_ROW_COLUMNS = (
     "produced_mana",
     # Cut ranking: popular staples resist the cut (decklist/cuts.py).
     "edhrec_rank",
+    # Commander discounts (decklist/commander_cost.py).
+    "oracle_search",
 )
 
 

@@ -221,7 +221,7 @@ async def decklist_recommendations(
         )
         slim = sa.select(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
-            CARDS.c.cmc, CARDS.c.type_line, CARDS.c.edhrec_rank,
+            CARDS.c.cmc, CARDS.c.mana_cost, CARDS.c.type_line, CARDS.c.edhrec_rank,
             CARDS.c.id.in_(staples).label("staple"),
             _IS_FAVORITE.label("favorite"),
         ).where(
@@ -241,7 +241,7 @@ async def decklist_recommendations(
             candidates.append(Candidate(
                 id=str(r.id), name=r.name,
                 labels=["land"] if "Land" in front else list(r.predicted_labels or []),
-                cmc=r.cmc, edhrec_rank=r.edhrec_rank,
+                cmc=t.cost(front, r.cmc, r.mana_cost), edhrec_rank=r.edhrec_rank,
                 synergy=syn, likeness=sim, tags=tags, seeds=seeds, staple=bool(r.staple),
                 favorite=bool(r.favorite),
                 themes=themes.get(str(r.oracle_id), []), combos=finish.get(str(r.oracle_id), 0),

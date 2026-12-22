@@ -210,6 +210,7 @@ async def decklist_cuts(
                 "labels": list(row.predicted_labels or []),
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
+                "cost": t.cost(row.type_line or "", row.cmc, row.mana_cost),
                 "type_line": row.type_line,
                 "land_profile": row.land_profile,
                 "produced_mana": getattr(row, "produced_mana", None),
