@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.46.0 (2026-12-22)
+
+### Features
+
+- **build**: Persistent themes, target bracket, one-tap cut, and playtest fixes
+  ([#79](https://github.com/dgspai/biblioplex/pull/79),
+  [`fcdeef8`](https://github.com/dgspai/biblioplex/commit/fcdeef80cf0f0a165121de6dfc05cdc9504d10a8))
+
+
 ## v0.45.3 (2026-12-21)
 
 ### Bug Fixes
