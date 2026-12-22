@@ -22,12 +22,18 @@ from types import SimpleNamespace
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import text
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, literal, select, text, union_all
 
 from biblioplex.decklist.partners import can_pair
+from biblioplex.decklist.themes import COMMANDER_TAGS_SQL, commander_tags, theme_ideas
+from biblioplex.dsl.cards_table import CARDS
+from biblioplex.dsl.compiler import compile_ast, compile_theme
+from biblioplex.dsl.parser import parse
 from biblioplex.errors import ErrorEnvelope
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.projection import ProjectionError, parse_projection, project
+from biblioplex.routers.decks._common import _resolve_commanders, _union_ci
 
 _ERROR_RESPONSE: dict[str, Any] = {
     "model": ErrorEnvelope,
@@ -225,5 +231,46 @@ async def commander_partners(
         project(dict(r["raw"]), paths) if paths else dict(r["raw"])
         for r in pool
         if can_pair(a, SimpleNamespace(**{k: r[k] for k in ("name", "type_line", "oracle_search")}))
+    ]
+    return {"object": "list", "data": data, "has_more": False}
+
+
+@router.get(
+    "/themes",
+    summary="Deck themes a commander suggests",
+    description=(
+        "Card types the commander names, `draw on any turn` when it counts draws, then its "
+        "oracle tags, rarest first, near-identical tags folded into one. `owned` and `total` "
+        "count the Commander-legal cards in its colours. Pass a `theme` to `focus` on "
+        "`/decks/recommendations` or `/decks/cuts`, or search it with `theme:\"...\"`."
+    ),
+    responses={422: _ERROR_RESPONSE},
+)
+async def commander_themes(
+    name: str = Query(..., description="Commander name; join two partners with ` // `."),
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
+    async with engine.connect() as conn:  # type: ignore[attr-defined]
+        found = await _resolve_commanders(conn, name)
+        if isinstance(found, JSONResponse):
+            return found
+        rows = await conn.execute(
+            text(COMMANDER_TAGS_SQL), {"cmds": [str(c.oracle_id) for c in found]}
+        )
+        ideas = theme_ideas([c.oracle_search for c in found], commander_tags(rows.all()))
+        if not ideas:
+            return {"object": "list", "data": [], "has_more": False}
+        ci = "".join(_union_ci(found)).lower() or "c"
+        legal = compile_ast(parse(f"f:commander id<={ci}"), CARDS)
+        owned = compile_ast(parse("is:owned"), CARDS)
+        # One count per theme: each hashes its own tag instead of probing it card by card.
+        counts = (await conn.execute(union_all(*(
+            select(literal(i), func.count(literal(1)).filter(owned), func.count(literal(1)))
+            .where(legal, compile_theme(t, CARDS))
+            for i, t in enumerate(ideas)
+        )))).all()
+    data = [
+        {"theme": ideas[i], "owned": have, "total": total}
+        for i, have, total in sorted(tuple(c) for c in counts) if total
     ]
     return {"object": "list", "data": data, "has_more": False}

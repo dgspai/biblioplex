@@ -2,7 +2,7 @@
 
 ## Install on an AI agent (MCP)
 
-Biblioplex exposes its HTTP API as Model Context Protocol tools at `/mcp` (streamable HTTP transport, via `fastapi-mcp`): every route except `POST /admin/refresh` and `GET /health/live`, which is 85 tools. **22 of them write data**, including `delete_deck`, `clear_inventory_collection` and `clear_wishlist_collection`, so an MCP client can change or wipe your collection and deck library. One command to wire it into Claude Code against a running stack:
+Biblioplex exposes its HTTP API as Model Context Protocol tools at `/mcp` (streamable HTTP transport, via `fastapi-mcp`): every route except `POST /admin/refresh` and `GET /health/live`, which is 86 tools. **22 of them write data**, including `delete_deck`, `clear_inventory_collection` and `clear_wishlist_collection`, so an MCP client can change or wipe your collection and deck library. One command to wire it into Claude Code against a running stack:
 
 ```bash
 claude mcp add --transport http biblioplex http://localhost:8000/mcp
@@ -42,13 +42,13 @@ The tool contract (for contributors): every new endpoint's function name = its O
 
 ## Tools
 
-85 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
+86 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
 
 By group:
 
 - **Cards and search (21):** `search_cards`, `validate_search`, `autocomplete_cards`, `get_card_by_name`, `get_card_by_id`, `random_card`, `lookup_collection`, `get_similar_cards`, `get_substitutes`, `get_card_tags`, `get_card_explain`, `get_card_related`, `get_card_printings`, `get_card_combos`, `tag_counts`, `resolve_pt`, `list_tags`, `list_keywords`, `list_sets`, `list_types`, `identity_tag_counts`
 - **Labels (2, write):** `set_card_labels`, `clear_card_labels`
-- **Combos and commanders (4):** `search_combos`, `get_combo`, `suggest_commanders`, `commander_partners`
+- **Combos and commanders (5):** `search_combos`, `get_combo`, `suggest_commanders`, `commander_partners`, `commander_themes`
 - **Stateless decklist analysis (18):** `analyze_decklist`, `suggest_decklist`, `decklist_bracket`, `decklist_combos`, `decklist_cuts`, `decklist_recommendations`, `decklist_near_combos`, `decklist_manabase`, `decklist_legality`, `decklist_upgrade`, `decklist_mulligan`, `goldfish_decklist`, `price_decklist`, `synergy_decklist`, `sideboard_suggest_decklist`, `compare_decklists`, `diff_decklists`, `export_decklist`
 - **Deck library (19):** `create_deck`, `upload_deck`, `list_decks`, `get_deck`, `update_deck`, `delete_deck`, `evaluate_stored_deck`, `list_deck_cards`, `get_deck_completion_plan`, `list_deck_folders`, `rename_deck_folder`, `add_deck_version`, `list_deck_versions`, `get_deck_version`, `download_deck_version`, `restore_deck_version`, `list_deck_branches`, `fork_deck`, `set_deck_head`
 - **Collection (17):** `sync_deckbox_inventory`, `upload_deckbox_inventory`, `list_inventory_cards`, `get_inventory_summary_stats`, `list_owned_oracle_ids`, `upsert_inventory_card`, `clear_inventory_collection`, `sync_wishlist_csv`, `upload_wishlist_csv`, `list_wishlist_cards`, `get_wishlist_summary_stats`, `list_wanted_oracle_ids`, `upsert_wishlist_card`, `clear_wishlist_collection`, `list_favorite_oracle_ids`, `add_favorite_card`, `remove_favorite_card`
@@ -83,67 +83,68 @@ Full list, in `tools/list` order:
 | 22 | `get_combo` | GET `/combos/{combo_id}` | no | Single Commander Spellbook combo |
 | 23 | `suggest_commanders` | GET `/commanders/suggest` | no | Suggest commanders by oracle tags + color identity |
 | 24 | `commander_partners` | GET `/commanders/partners` | no | Cards that can pair with a commander (Partner, Background, Doctor's companion) |
-| 25 | `list_tags` | GET `/tags` | no | List oracle-tag slugs with hit counts |
-| 26 | `list_keywords` | GET `/keywords` | no | List Scryfall keyword strings with hit counts |
-| 27 | `list_sets` | GET `/sets` | no | List Scryfall set codes with release dates and hit counts |
-| 28 | `list_types` | GET `/types` | no | List type-line words with hit counts |
-| 29 | `analyze_decklist` | POST `/decks/analyze` | no (read-only compute) | Analyze a decklist against the template slot targets |
-| 30 | `compare_decklists` | POST `/decks/compare` | no (read-only compute) | Compare two decklists — added, removed, changed, and slot deltas |
-| 31 | `diff_decklists` | POST `/decks/diff` | no (read-only compute) | Line-level diff between two decklists |
-| 32 | `export_decklist` | POST `/decks/export` | no (read-only compute) | Format a decklist in Arena / MTGO / plain-text style |
-| 33 | `price_decklist` | POST `/decks/price` | no (read-only compute) | Sum a decklist's cheapest-printing USD prices with breakdowns |
-| 34 | `suggest_decklist` | POST `/decks/suggest` | no (read-only compute) | Suggest fills for underfilled slot targets |
-| 35 | `sideboard_suggest_decklist` | POST `/decks/sideboard-suggest` | no (read-only compute) | Suggest sideboard cards for common meta-hate slots |
-| 36 | `decklist_combos` | POST `/decks/combos` | no (read-only compute) | Commander Spellbook combos present in a decklist |
-| 37 | `decklist_cuts` | POST `/decks/cuts` | no (read-only compute) | Cut suggestions for a deck over 100 |
-| 38 | `decklist_recommendations` | POST `/decks/recommendations` | no (read-only compute) | Cards that fit the deck, scored 0-100, in sections; favorites first |
-| 39 | `decklist_near_combos` | POST `/decks/near-combos` | no (read-only compute) | Combos the deck is N cards away from completing |
-| 40 | `synergy_decklist` | POST `/decks/synergy` | no (read-only compute) | Pairwise card co-occurrence signal (shared tags + combos) |
-| 41 | `decklist_mulligan` | POST `/decks/mulligan` | no (read-only compute) | Sample opening hands and report keep-rate heuristics |
-| 42 | `goldfish_decklist` | POST `/decks/goldfish` | no (read-only compute) | Deterministic goldfish (solitaire) sim over N turns |
-| 43 | `decklist_bracket` | POST `/decks/bracket` | no (read-only compute) | Estimate the WOTC Commander bracket 1–5 for a decklist |
-| 44 | `decklist_upgrade` | POST `/decks/upgrade` | no (read-only compute) | Propose per-card swap upgrades ranked by EDHrec-rank delta |
-| 45 | `decklist_manabase` | POST `/decks/manabase` | no (read-only compute) | Recommend a mana base for a commander |
-| 46 | `decklist_legality` | POST `/decks/legality` | no (read-only compute) | Check a decklist against a format's legality + build rules |
-| 47 | `create_deck` | POST `/decks` | **yes** | Store a new deck from pasted text |
-| 48 | `list_decks` | GET `/decks` | no | List stored decks |
-| 49 | `upload_deck` | POST `/decks/upload` | **yes** | Store a new deck from an uploaded export file |
-| 50 | `get_deck_completion_plan` | GET `/decks/completion-plan` | no | What to buy next to finish whole decks |
-| 51 | `list_deck_folders` | GET `/decks/folders` | no | List deck folders with their counts |
-| 52 | `rename_deck_folder` | POST `/decks/folders/rename` | **yes** | Rename or move a folder subtree |
-| 53 | `get_deck` | GET `/decks/{deck_id}` | no | Fetch one stored deck with its current decklist |
-| 54 | `update_deck` | PATCH `/decks/{deck_id}` | **yes** | Update a stored deck's metadata and/or decklist |
-| 55 | `delete_deck` | DELETE `/decks/{deck_id}` | **yes** | Delete a stored deck and its whole history |
-| 56 | `evaluate_stored_deck` | GET `/decks/{deck_id}/evaluate` | no | Evaluate a stored deck against the EDH template |
-| 57 | `add_deck_version` | POST `/decks/{deck_id}/versions` | **yes** | Import a new version onto an existing deck |
-| 58 | `list_deck_versions` | GET `/decks/{deck_id}/versions` | no | List a deck's version history |
-| 59 | `list_deck_cards` | GET `/decks/{deck_id}/cards` | no | List a deck's cards as table rows with ownership |
-| 60 | `list_deck_branches` | GET `/decks/{deck_id}/branches` | no | Compare every synced branch's head against the deck's HEAD |
-| 61 | `get_deck_version` | GET `/decks/{deck_id}/versions/{version}` | no | Fetch one past version's decklist |
-| 62 | `download_deck_version` | GET `/decks/{deck_id}/versions/{version}/download` | no | Download a past version as a file |
-| 63 | `restore_deck_version` | POST `/decks/{deck_id}/versions/{version}/restore` | **yes** | Restore a past version |
-| 64 | `fork_deck` | POST `/decks/{deck_id}/fork` | **yes** | Fork a deck into a new, independent deck |
-| 65 | `set_deck_head` | POST `/decks/{deck_id}/head` | **yes** | Promote a version to head, or clear the pin |
-| 66 | `sync_deckbox_inventory` | POST `/inventory/sync/deckbox` | **yes** | Sync collection inventory from Deckbox URL or CSV text |
-| 67 | `upload_deckbox_inventory` | POST `/inventory/sync/upload` | **yes** | Sync collection inventory from an uploaded Deckbox CSV file |
-| 68 | `list_inventory_cards` | GET `/inventory` | no | List owned inventory cards with pagination and search |
-| 69 | `clear_inventory_collection` | DELETE `/inventory` | **yes** | Clear entire inventory collection |
-| 70 | `get_inventory_summary_stats` | GET `/inventory/summary` | no | Get summary metrics of current inventory |
-| 71 | `list_owned_oracle_ids` | GET `/inventory/oracle-ids` | no | Flat list of every owned oracle id |
-| 72 | `upsert_inventory_card` | POST `/inventory/cards` | **yes** | Set the owned quantity of a single card |
-| 73 | `sync_wishlist_csv` | POST `/wishlist/sync` | **yes** | Sync the wishlist from Deckbox CSV text |
-| 74 | `upload_wishlist_csv` | POST `/wishlist/sync/upload` | **yes** | Sync the wishlist from an uploaded Deckbox CSV file |
-| 75 | `list_wishlist_cards` | GET `/wishlist` | no | List wanted cards with pagination and search |
-| 76 | `clear_wishlist_collection` | DELETE `/wishlist` | **yes** | Clear the entire wishlist |
-| 77 | `get_wishlist_summary_stats` | GET `/wishlist/summary` | no | Get summary metrics of the wishlist |
-| 78 | `list_wanted_oracle_ids` | GET `/wishlist/oracle-ids` | no | Flat list of every wanted oracle id |
-| 79 | `upsert_wishlist_card` | POST `/wishlist/cards` | **yes** | Set the wanted quantity of a single card |
-| 80 | `list_favorite_oracle_ids` | GET `/favorites/oracle-ids` | no | Flat list of every favorite oracle id |
-| 81 | `add_favorite_card` | PUT `/favorites/{oracle_id}` | **yes** | Mark a card as a favorite |
-| 82 | `remove_favorite_card` | DELETE `/favorites/{oracle_id}` | **yes** | Unmark a favorite card |
-| 83 | `list_uploads_history` | GET `/uploads` | no | List previously imported CSV files |
-| 84 | `download_upload` | GET `/uploads/{upload_id}/download` | no | Download a previously imported CSV verbatim |
-| 85 | `delete_upload_row` | DELETE `/uploads/{upload_id}` | **yes** | Delete one stored import |
+| 25 | `commander_themes` | GET `/commanders/themes` | no | Deck themes a commander suggests, ready for `focus` |
+| 26 | `list_tags` | GET `/tags` | no | List oracle-tag slugs with hit counts |
+| 27 | `list_keywords` | GET `/keywords` | no | List Scryfall keyword strings with hit counts |
+| 28 | `list_sets` | GET `/sets` | no | List Scryfall set codes with release dates and hit counts |
+| 29 | `list_types` | GET `/types` | no | List type-line words with hit counts |
+| 30 | `analyze_decklist` | POST `/decks/analyze` | no (read-only compute) | Analyze a decklist against the template slot targets |
+| 31 | `compare_decklists` | POST `/decks/compare` | no (read-only compute) | Compare two decklists — added, removed, changed, and slot deltas |
+| 32 | `diff_decklists` | POST `/decks/diff` | no (read-only compute) | Line-level diff between two decklists |
+| 33 | `export_decklist` | POST `/decks/export` | no (read-only compute) | Format a decklist in Arena / MTGO / plain-text style |
+| 34 | `price_decklist` | POST `/decks/price` | no (read-only compute) | Sum a decklist's cheapest-printing USD prices with breakdowns |
+| 35 | `suggest_decklist` | POST `/decks/suggest` | no (read-only compute) | Suggest fills for underfilled slot targets |
+| 36 | `sideboard_suggest_decklist` | POST `/decks/sideboard-suggest` | no (read-only compute) | Suggest sideboard cards for common meta-hate slots |
+| 37 | `decklist_combos` | POST `/decks/combos` | no (read-only compute) | Commander Spellbook combos present in a decklist |
+| 38 | `decklist_cuts` | POST `/decks/cuts` | no (read-only compute) | Cut suggestions for a deck over 100 |
+| 39 | `decklist_recommendations` | POST `/decks/recommendations` | no (read-only compute) | Cards that fit the deck, scored 0-100, in sections; favorites first |
+| 40 | `decklist_near_combos` | POST `/decks/near-combos` | no (read-only compute) | Combos the deck is N cards away from completing |
+| 41 | `synergy_decklist` | POST `/decks/synergy` | no (read-only compute) | Pairwise card co-occurrence signal (shared tags + combos) |
+| 42 | `decklist_mulligan` | POST `/decks/mulligan` | no (read-only compute) | Sample opening hands and report keep-rate heuristics |
+| 43 | `goldfish_decklist` | POST `/decks/goldfish` | no (read-only compute) | Deterministic goldfish (solitaire) sim over N turns |
+| 44 | `decklist_bracket` | POST `/decks/bracket` | no (read-only compute) | Estimate the WOTC Commander bracket 1–5 for a decklist |
+| 45 | `decklist_upgrade` | POST `/decks/upgrade` | no (read-only compute) | Propose per-card swap upgrades ranked by EDHrec-rank delta |
+| 46 | `decklist_manabase` | POST `/decks/manabase` | no (read-only compute) | Recommend a mana base for a commander |
+| 47 | `decklist_legality` | POST `/decks/legality` | no (read-only compute) | Check a decklist against a format's legality + build rules |
+| 48 | `create_deck` | POST `/decks` | **yes** | Store a new deck from pasted text |
+| 49 | `list_decks` | GET `/decks` | no | List stored decks |
+| 50 | `upload_deck` | POST `/decks/upload` | **yes** | Store a new deck from an uploaded export file |
+| 51 | `get_deck_completion_plan` | GET `/decks/completion-plan` | no | What to buy next to finish whole decks |
+| 52 | `list_deck_folders` | GET `/decks/folders` | no | List deck folders with their counts |
+| 53 | `rename_deck_folder` | POST `/decks/folders/rename` | **yes** | Rename or move a folder subtree |
+| 54 | `get_deck` | GET `/decks/{deck_id}` | no | Fetch one stored deck with its current decklist |
+| 55 | `update_deck` | PATCH `/decks/{deck_id}` | **yes** | Update a stored deck's metadata and/or decklist |
+| 56 | `delete_deck` | DELETE `/decks/{deck_id}` | **yes** | Delete a stored deck and its whole history |
+| 57 | `evaluate_stored_deck` | GET `/decks/{deck_id}/evaluate` | no | Evaluate a stored deck against the EDH template |
+| 58 | `add_deck_version` | POST `/decks/{deck_id}/versions` | **yes** | Import a new version onto an existing deck |
+| 59 | `list_deck_versions` | GET `/decks/{deck_id}/versions` | no | List a deck's version history |
+| 60 | `list_deck_cards` | GET `/decks/{deck_id}/cards` | no | List a deck's cards as table rows with ownership |
+| 61 | `list_deck_branches` | GET `/decks/{deck_id}/branches` | no | Compare every synced branch's head against the deck's HEAD |
+| 62 | `get_deck_version` | GET `/decks/{deck_id}/versions/{version}` | no | Fetch one past version's decklist |
+| 63 | `download_deck_version` | GET `/decks/{deck_id}/versions/{version}/download` | no | Download a past version as a file |
+| 64 | `restore_deck_version` | POST `/decks/{deck_id}/versions/{version}/restore` | **yes** | Restore a past version |
+| 65 | `fork_deck` | POST `/decks/{deck_id}/fork` | **yes** | Fork a deck into a new, independent deck |
+| 66 | `set_deck_head` | POST `/decks/{deck_id}/head` | **yes** | Promote a version to head, or clear the pin |
+| 67 | `sync_deckbox_inventory` | POST `/inventory/sync/deckbox` | **yes** | Sync collection inventory from Deckbox URL or CSV text |
+| 68 | `upload_deckbox_inventory` | POST `/inventory/sync/upload` | **yes** | Sync collection inventory from an uploaded Deckbox CSV file |
+| 69 | `list_inventory_cards` | GET `/inventory` | no | List owned inventory cards with pagination and search |
+| 70 | `clear_inventory_collection` | DELETE `/inventory` | **yes** | Clear entire inventory collection |
+| 71 | `get_inventory_summary_stats` | GET `/inventory/summary` | no | Get summary metrics of current inventory |
+| 72 | `list_owned_oracle_ids` | GET `/inventory/oracle-ids` | no | Flat list of every owned oracle id |
+| 73 | `upsert_inventory_card` | POST `/inventory/cards` | **yes** | Set the owned quantity of a single card |
+| 74 | `sync_wishlist_csv` | POST `/wishlist/sync` | **yes** | Sync the wishlist from Deckbox CSV text |
+| 75 | `upload_wishlist_csv` | POST `/wishlist/sync/upload` | **yes** | Sync the wishlist from an uploaded Deckbox CSV file |
+| 76 | `list_wishlist_cards` | GET `/wishlist` | no | List wanted cards with pagination and search |
+| 77 | `clear_wishlist_collection` | DELETE `/wishlist` | **yes** | Clear the entire wishlist |
+| 78 | `get_wishlist_summary_stats` | GET `/wishlist/summary` | no | Get summary metrics of the wishlist |
+| 79 | `list_wanted_oracle_ids` | GET `/wishlist/oracle-ids` | no | Flat list of every wanted oracle id |
+| 80 | `upsert_wishlist_card` | POST `/wishlist/cards` | **yes** | Set the wanted quantity of a single card |
+| 81 | `list_favorite_oracle_ids` | GET `/favorites/oracle-ids` | no | Flat list of every favorite oracle id |
+| 82 | `add_favorite_card` | PUT `/favorites/{oracle_id}` | **yes** | Mark a card as a favorite |
+| 83 | `remove_favorite_card` | DELETE `/favorites/{oracle_id}` | **yes** | Unmark a favorite card |
+| 84 | `list_uploads_history` | GET `/uploads` | no | List previously imported CSV files |
+| 85 | `download_upload` | GET `/uploads/{upload_id}/download` | no | Download a previously imported CSV verbatim |
+| 86 | `delete_upload_row` | DELETE `/uploads/{upload_id}` | **yes** | Delete one stored import |
 
 ## Example prompts
 

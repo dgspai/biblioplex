@@ -28,7 +28,7 @@ class Candidate:
     labels: Sequence[str]
     cmc: float | None
     edhrec_rank: int | None
-    synergy: float  # shared-tag weight relative to the commander's own
+    synergy: float  # shared-tag weight as a share of the commander's own
     likeness: float  # summed similarity to the deck's spells
     tags: Sequence[str] = field(default_factory=list)  # shared tags, rarest first
     seeds: Sequence[str] = field(default_factory=list)  # deck spells it is near, nearest first
@@ -65,7 +65,7 @@ def _with_trigger(c: Candidate) -> Candidate:
         return replace(c, synergy=c.synergy + TRIGGER_BOOST)
     if c.triggers is None:
         return c
-    tags = [t for t in c.tags if "cast trigger" not in t]
+    tags = [t for t in c.tags if "cast-trigger" not in t]
     return replace(c, tags=tags, synergy=c.synergy if tags else 0.0)
 
 

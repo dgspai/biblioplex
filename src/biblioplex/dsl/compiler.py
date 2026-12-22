@@ -109,6 +109,12 @@ _GAME_KEYS = frozenset({"game"})
 # Scryfall publishes alongside `otag:`. `atag:` (illustration tags) is
 # still rejected — we don't ingest illustration tags yet.
 _OTAG_KEYS = frozenset({"otag", "function"})
+# A deck theme: a card type, off-turn draw, or else an oracle tag.
+_THEME_KEYS = frozenset({"theme"})
+THEME_TYPES = frozenset({
+    "artifact", "battle", "creature", "enchantment", "instant", "land", "planeswalker", "sorcery",
+})
+THEME_DRAW = "draw on any turn"
 # D14.2 — Commander Spellbook combos side table. `combo:has` matches any
 # combo membership; `combo:<slug>` matches a specific combo id.
 _COMBO_KEYS = frozenset({"combo"})
@@ -207,6 +213,7 @@ ALL_KNOWN_KEYS: frozenset[str] = (
     | _LAYOUT_KEYS
     | _GAME_KEYS
     | _OTAG_KEYS
+    | _THEME_KEYS
     | _COMBO_KEYS
     | _PRED_KEYS
     | _LAND_KEYS
@@ -378,7 +385,9 @@ def _compile_kv(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
     if key in _GAME_KEYS:
         return _compile_game(node, cards)
     if key in _OTAG_KEYS:
-        return _compile_otag(node, cards)
+        return _compile_otag(node.value, cards)
+    if key in _THEME_KEYS:
+        return compile_theme(node.value, cards)
     if key in _COMBO_KEYS:
         return _compile_combo(node, cards)
     if key in _PRED_KEYS:
@@ -720,14 +729,14 @@ def _compile_legality(
     return cards.c.legalities.op("->>")(key) == status
 
 
-def _compile_otag(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
+def _compile_otag(tag: str, cards: sa.Table) -> sa.ColumnElement[bool]:
     """`otag:X` / `function:X` — Scryfall oracle tag (Tagger).
 
     EXISTS against the ``oracle_tags`` side table on ``oracle_id`` /
     lowercased slug. Hierarchy is pre-flattened at ingest, so the lookup
     is a flat indexed equality — no recursive CTE per query.
     """
-    value = node.value.strip().lower()
+    value = tag.strip().lower()
     # Older hyphenated slugs (`man-land`) are stored spaced or joined (`manland`).
     slugs = sorted({value, value.replace("-", " "), value.replace("-", "")})
     ot = sa.table(
@@ -739,6 +748,36 @@ def _compile_otag(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
         sa.select(sa.literal(1))
         .select_from(ot)
         .where(sa.and_(ot.c.oracle_id == cards.c.oracle_id, ot.c.tag.in_(slugs)))
+    )
+
+
+# Drawing at instant speed from an ability, or from a trigger on other players' turns.
+_ABILITY_DRAW_RE = (
+    r"(\{[^}\n]+\}|\msacrifice|\mdiscard|\mtap)[^:\n]*:[^\n]*\mdraws?\M"
+)
+_OFF_TURN_DRAW_RE = (
+    r"(\mat the beginning of each (player's |opponent's )?(upkeep|draw step|end step)"
+    r"|\mwhenever (an opponent|a player))[^\n]*(\mdraw\M|player draws)"
+)
+_SORCERY_SPEED_RE = r"activate (this ability )?only (as a sorcery|during your turn)"
+
+
+def compile_theme(theme: str, cards: sa.Table) -> sa.ColumnElement[bool]:
+    """`theme:X` — the one definition of a deck theme for search, scoring and cuts."""
+    value = theme.strip().lower()
+    if value in THEME_TYPES:
+        return _type_has(cards, value)
+    if value != THEME_DRAW:
+        return _compile_otag(value, cards)
+    text = cards.c.oracle_search
+    return sa.and_(
+        _compile_otag("draw", cards),
+        sa.or_(
+            _type_has(cards, "instant"),
+            cards.c.keywords.any("Flash"),
+            sa.and_(text.op("~*")(_ABILITY_DRAW_RE), sa.not_(text.op("~*")(_SORCERY_SPEED_RE))),
+            text.op("~*")(_OFF_TURN_DRAW_RE),
+        ),
     )
 
 

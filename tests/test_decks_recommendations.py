@@ -32,12 +32,15 @@ class _FakeResult:
 def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
                            type_line="Artifact", mana_cost="{3}", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
-                           favorite=favorite)
+                           favorite=favorite, theme_0=name == "Sol Ring")
 
 
 SLIM = [_slim(50, "Skirk Prospector"), _slim(51, "Goblin Recruiter"), _slim(52, "Sol Ring", 1),
         _slim(53, "Lightning Greaves", favorite=True)]
-SYNERGY = [SimpleNamespace(oracle_id=UUID(int=1050), score=4.0, best=5.0, tags=["goblin synergy"])]
+SYNERGY = [
+    SimpleNamespace(tag="goblin synergy", weight=4.0, oids=[str(UUID(int=1050))]),
+    SimpleNamespace(tag="other", weight=1.0, oids=[str(UUID(int=9))]),
+]
 LIKE = [SimpleNamespace(id=UUID(int=51), sim=3.2, seeds=["Goblin Matron", "Krenko, Mob Boss"])]
 
 
@@ -54,10 +57,9 @@ class _FakeConn:
         if "unnest(" in sql and ":ords" in sql:
             return _FakeResult(self._deck_rows)
         if "color_identity" in sql and "LOWER(name)" in sql:
-            return _FakeResult([SimpleNamespace(color_identity=["R"])])
+            return _FakeResult([SimpleNamespace(oracle_id=UUID(int=1001), color_identity=["R"])])
         routes = (
-            ("synergy", "vocab", SYNERGY),
-            ("themes", ":focus", [SimpleNamespace(oracle_id=UUID(int=1052), tags=["synergy-treasure"])]),
+            ("synergy", "AS oids", SYNERGY),
             ("finish", "FROM combos", self._finish),
             ("like", "<=>", LIKE),
             ("max_rank", "max(edhrec_rank)", [SimpleNamespace(m=1000)]),

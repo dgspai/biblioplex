@@ -1,0 +1,45 @@
+"""Commander tags folded into groups that count once, and the themes offered from them."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from biblioplex.decklist.themes import commander_tags, theme_ideas
+
+
+def _row(tag: str, weight: float, oids: str) -> SimpleNamespace:
+    return SimpleNamespace(tag=tag, weight=weight, oids=list(oids))
+
+
+# Every surveil card also mills and peeks; enchantment payoffs stand alone.
+TAGS = commander_tags([
+    _row("mill", 1.0, "abcdefgh"),
+    _row("peek-library", 2.0, "abcde"),
+    _row("spy library", 2.0, "abcde"),
+    _row("surveil", 4.0, "ab"),
+    _row("synergy-enchantment", 4.0, "xyz"),
+    _row("face-commander", 9.0, "ax"),
+])
+
+
+def test_near_identical_tags_count_once() -> None:
+    assert TAGS.synergy("a") == TAGS.synergy("x") == 0.5
+    assert TAGS.hits("a") == ["surveil"]
+
+
+def test_a_card_with_only_the_broad_tag_gets_its_smaller_weight() -> None:
+    assert TAGS.synergy("h") == 1 / 8
+    assert TAGS.hits("c") == ["spy library"]  # the readable twin of peek-library
+    assert TAGS.hits("nope") == [] and TAGS.synergy("nope") == 0
+
+
+def test_no_tags_is_no_synergy() -> None:
+    assert commander_tags([]).synergy("a") == 0
+
+
+def test_ideas_are_types_then_off_turn_draw_then_one_per_group() -> None:
+    miracle = "Each enchantment card in your hand has miracle."
+    assert theme_ideas([miracle, None], TAGS) == [
+        "enchantment", "draw on any turn", "surveil", "synergy-enchantment",
+    ]
+    assert theme_ideas(["Whenever you cast a noncreature spell, draw."], TAGS, limit=1) == ["surveil"]

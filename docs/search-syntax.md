@@ -29,6 +29,8 @@ In `o:`, `~` stands for the card itself: its name, either face, a legend's short
 
 `otag:` / `function:` use Scryfall Tagger slugs; older hyphenated forms (`man-land`) also find the stored `manland`. Look slugs up with `GET /tags?prefix=...` rather than guessing: for example the board-wipe slugs are `boardwipe` and `sweeper-one-sided`, not `board-wipe`.
 
+`theme:"..."` is a deck theme as the builder uses it: a card type (`theme:enchantment`), `theme:"draw on any turn"` (cards that can draw outside your own turn), or else the same as `otag:`.
+
 ### Tested examples
 
 Result counts were measured on 2026-10-03 with the default `game:paper f:commander` filter, a capped combo ingest (about 2,000 combos) and a small demo collection, so your numbers will differ.
