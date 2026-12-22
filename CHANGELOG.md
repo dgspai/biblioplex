@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.47.0 (2026-12-22)
+
+### Features
+
+- **decks**: Save the deck plan, truer roles and costs, and a simpler phone builder
+  ([#80](https://github.com/dgspai/biblioplex/pull/80),
+  [`0bf392d`](https://github.com/dgspai/biblioplex/commit/0bf392d1f0ccf9de81cecbeedf38875eae0ef58f))
+
+### Additional Release Information
+
+- **decks**: Before upgrading, run `ALTER TABLE decks ADD COLUMN IF NOT EXISTS themes text[] NOT
+  NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS target_bracket smallint CHECK (target_bracket BETWEEN
+  1 AND 5);`
+
+- New role labels and prices appear after the next refresh. Roles you edited yourself are kept.
+
+
 ## v0.46.0 (2026-12-22)
 
 ### Features
