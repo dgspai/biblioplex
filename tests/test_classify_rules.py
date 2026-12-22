@@ -632,3 +632,68 @@ def test_damage_to_each_creature_is_still_a_wipe() -> None:
         "It deals 3 damage to each other creature.",
     ):
         assert classify_by_rules({"oracle_text": text, "type_line": "Sorcery"})["mass_disrupt"] > 0
+
+
+def test_r42_group_draw_and_opponent_draw_triggers_are_card_advantage() -> None:
+    for text in (
+        "At the beginning of each player's draw step, if this artifact is untapped, that player "
+        "draws an additional card.",
+        "Whenever an opponent draws a card, you may pay {1}. If you do, draw a card.",
+        "Flash\nFlying\nWhenever an opponent draws their second card each turn, you draw a card.",
+        "Flash\nWhenever an opponent searches their library, you gain 1 life and draw a card.",
+    ):
+        assert _labels(text) == {"card_advantage"}, text
+
+
+def test_r42_opponent_draw_triggers_that_pay_something_else_are_not() -> None:
+    assert _labels(
+        "Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, "
+        "you create a Treasure token."
+    ) == {"ramp"}
+    assert _labels("Whenever an opponent draws a card, that player loses 1 life.") == {"plan"}
+
+
+def test_r43_oblivion_ring_wording_is_targeted() -> None:
+    for text in (
+        "When this enchantment enters, exile another target nonland permanent.",
+        "When this enchantment enters, for each opponent, exile up to one target nonland "
+        "permanent that player controls until this enchantment leaves the battlefield.",
+    ):
+        assert _labels(text) == {"targeted_disrupt"}, text
+
+
+def test_r43_blinking_your_own_permanent_is_not_removal() -> None:
+    assert _labels(
+        "When this creature enters, you may exile another target permanent you control, then "
+        "return that card to the battlefield under its owner's control."
+    ) == {"plan"}
+
+
+def test_r43_auras_that_strip_a_permanent_are_targeted_and_never_ramp() -> None:
+    assert _labels(
+        "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and "
+        "toughness 0/1 and has indestructible, and it loses all other abilities, card types, and "
+        "creature types."
+    ) == {"targeted_disrupt"}
+    assert _labels(
+        "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with "
+        "\"{T}: Add {C}\" and loses all other card types and abilities."
+    ) == {"targeted_disrupt"}
+    assert _labels('Enchant land\nEnchanted land has "{T}: Add two mana of any one color."') == {"ramp"}
+
+
+def test_r42_any_repeating_draw_is_an_engine_loot_is_not() -> None:
+    for text in (
+        "Whenever one or more other creatures die, draw a card.",
+        "{3}, {T}, Pay life equal to the number of colors in your commanders' color identity: "
+        "Draw a card.",
+        "{3}{U}: Draw a card.",
+        "Tap two untapped artifacts you control: Draw a card.",
+    ):
+        assert _labels(text) == {"card_advantage"}, text
+    for text in (
+        "Whenever you gain life, draw a card, then discard a card.",
+        "{2}, Sacrifice this artifact: Draw a card.",
+        "Whenever you draw a card, this creature gets +1/+1 until end of turn.",
+    ):
+        assert "card_advantage" not in _labels(text), text
