@@ -99,7 +99,7 @@ def _select_expr(column: str) -> str:
     contributes its value verbatim. Two exceptions:
 
     * ``price_usd`` (D1.9): replaced by ``MIN(...) OVER (PARTITION BY
-      oracle_id)`` so the kept printing carries the cheapest price across
+      oracle_id)``, tournament-legal printings only, so the kept printing carries the cheapest price across
       all printings of the same oracle (independent of which printing
       DISTINCT ON picks). Window functions run before DISTINCT ON dedup.
     * ``games`` (§5.1): sourced from the ``oracle_games`` CTE's union, not
@@ -107,7 +107,11 @@ def _select_expr(column: str) -> str:
       ``games_eff`` (the cards-table name).
     """
     if column == "price_usd":
-        return "MIN(price_usd) OVER (PARTITION BY oracle_id) AS price_usd"
+        # Memorabilia (30th Anniversary, Collectors' Edition, gold borders) is not a playable copy.
+        return (
+            "MIN(price_usd) FILTER (WHERE raw->>'set_type' IS DISTINCT FROM 'memorabilia') "
+            "OVER (PARTITION BY oracle_id) AS price_usd"
+        )
     if column == "games":
         return "COALESCE(og.games_union, '{}'::text[]) AS games_eff"
     return column

@@ -44,7 +44,7 @@ def test_collapse_sql_insert_includes_new_columns() -> None:
 def test_collapse_sql_contains_min_window_for_price_usd() -> None:
     """`price_usd` is replaced by a windowed MIN over the oracle partition."""
     sql = COLLAPSE_SQL
-    assert "MIN(price_usd) OVER" in sql
+    assert "MIN(price_usd) FILTER (WHERE raw->>'set_type' IS DISTINCT FROM 'memorabilia') OVER" in sql
     assert "PARTITION BY oracle_id" in sql
     assert "AS price_usd" in sql
 
