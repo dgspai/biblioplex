@@ -64,7 +64,7 @@ curl -fsS http://localhost:8000/cards/56ebc372-aabd-4174-a943-c7bf59e5028d
 
 ### `GET /commanders/suggest?tags=<slug,slug>&colors=<ci>`
 
-Commander discovery. Filter `is_commander = true`; optional `colors` (WUBRG string) enforces CI-subset; optional comma-separated `tags` require every Scryfall Tagger slug to be present. Ordered by `edhrec_rank ASC NULLS LAST`. Unknown tag slugs silently return zero rows (agents commonly guess slugs).
+Commander discovery. Filter `is_commander = true`; optional `colors` (WUBRG string, or `C` for colourless only) enforces CI-subset; optional comma-separated `tags` require every Scryfall Tagger slug to be present. Ordered by `edhrec_rank ASC NULLS LAST`. Unknown tag slugs silently return zero rows (agents commonly guess slugs).
 
 ```bash
 curl -fsS 'http://localhost:8000/commanders/suggest?colors=RG&limit=10'
@@ -85,7 +85,7 @@ Errors: unknown `name` → `404 not_found`.
 
 ### `GET /commanders/themes?name=<card>`
 
-Deck themes a commander suggests: the card types it names, `draw on any turn` when it counts draws, then its oracle tags, rarest first, with near-identical tags (surveil, mill, peek) folded into one. `owned` and `total` count the Commander-legal cards in its colours. Join two partners with ` // `.
+Deck themes a commander suggests: the card types it names, `draw on any turn` when it counts draws, then its oracle tags, rarest first, with near-identical tags (surveil, mill, peek) folded into one. A theme more than 75% of the spells in its colours carry (artifacts for a colourless commander) is left out: it tells no cards apart. `owned` and `total` count the Commander-legal cards in its colours. Join two partners with ` // `.
 
 ```bash
 curl -fsS 'http://localhost:8000/commanders/themes?name=Aminatou,%20Veil%20Piercer'
@@ -923,7 +923,7 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 | fit | 30 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
 | popularity | 15 | EDHREC rank, log scale |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes: oracle tags (`GET /tags?q=`), card types (`enchantment`) or `draw on any turn`. Fit uses what a spell costs with this commander's own discount. A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes: oracle tags (`GET /tags?q=`), card types (`enchantment`) or `draw on any turn`; one that more than 75% of the playable spells carry lifts nothing. Fit uses what a spell costs with this commander's own discount. A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. A card that does nothing in this deck scores 0 and its `reason` says why: `makes no mana here` (Command Tower with a colourless commander) or `finds no land here` (a fetchland for colours the commander lacks). `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \

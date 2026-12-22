@@ -22,6 +22,9 @@ class _FakeResult:
     def all(self) -> list[Any]:
         return self._rows
 
+    def one(self) -> Any:
+        return self._rows[0]
+
     def one_or_none(self) -> Any:
         return self._rows[0] if self._rows else None
 
@@ -40,6 +43,7 @@ class _FakeConn:
         theme: dict[str, float] | None = None,
     ) -> None:
         self._rows = rows
+        self.carriers = [5, 5, 5]  # of a 100-card pool, per theme
         self._owned = owned
         self._combos = combos
         self._focus = focus or {}
@@ -55,6 +59,8 @@ class _FakeConn:
             return _FakeResult(self._rows)
         if "color_identity" in sql and "LOWER(name)" in sql:
             return _FakeResult([SimpleNamespace(color_identity=[])])
+        if "theme_pool" in sql:
+            return _FakeResult([(100, *self.carriers[: sql.count("FILTER")])])
         if "FROM inventory" in sql:
             return _FakeResult(
                 [SimpleNamespace(oracle_id=o, owned=n) for o, n in self._owned.items()]
@@ -122,6 +128,7 @@ def _row(
     type_line: str = "Artifact Creature",
     labels: list[str] | None = None,
     produced: list[str] | None = None,
+    text: str = "",
 ) -> Any:
     return SimpleNamespace(
         ord=n,
@@ -142,6 +149,7 @@ def _row(
         price_usd=None,
         land_profile=None,
         produced_mana=produced,
+        oracle_search=text,
         edhrec_rank=None,
     )
 
@@ -174,7 +182,8 @@ async def test_cuts_flags_ranks_and_skips_commander(app: FastAPI) -> None:
     rows = [
         _row(1, "Karn, Legacy Reforged", type_line="Legendary Artifact Creature"),
         _row(2, "Junk Diver"),
-        _row(3, "Command Tower", type_line="Land", produced=["W", "U", "B", "R", "G"]),
+        _row(3, "Command Tower", type_line="Land", produced=["W", "U", "B", "R", "G"],
+             text="{T}: Add one mana of any color in your commander's color identity."),
         _row(4, "Walking Ballista", labels=["plan"]),
         _row(5, "Bare Bones", labels=["plan"]),
     ]
@@ -211,6 +220,11 @@ async def test_cuts_focus_tags_mark_cards_on_theme(app: FastAPI) -> None:
     assert r.json()["themes"] == {"artifact synergy": ["Bare Bones"], "voting": []}
     bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
     assert "focus" in {x["code"] for x in bare["reasons"]}
+    conn.carriers = [95, 5]  # most of the pool carries it: still listed, no longer a reason
+    r = await _post(app, conn, deck, focus=["artifact synergy", "voting"])
+    assert r.json()["themes"]["artifact synergy"] == ["Bare Bones"]
+    bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
+    assert "focus" not in {x["code"] for x in bare["reasons"]}
 
 
 @pytest.mark.asyncio

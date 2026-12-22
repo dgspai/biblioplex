@@ -29,7 +29,6 @@ def _run(cards: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
         "counts": {},
         "targets": TARGETS,
         "curve_deltas": CURVE_OK,
-        "commander_ci": [],
         "violations": [],
         "combo_names": set(),
         "missing": set(),
@@ -70,16 +69,12 @@ def test_deck_size_violation_is_not_a_flag() -> None:
 
 
 def test_land_making_no_usable_mana_is_flagged() -> None:
-    tower = _card("Command Tower", is_land=True, produced_mana=["W", "U", "B", "R", "G"])
-    wastes = _card("Wastes", is_land=True, produced_mana=["C"])
-    out = _run([tower, wastes], commander_ci=[])
-    assert [f["name"] for f in out["flags"]] == ["Command Tower"]
-    assert out["flags"][0]["reason"] == "no_usable_mana"
-
-
-def test_land_check_skipped_without_commander() -> None:
-    tower = _card("Command Tower", is_land=True, produced_mana=["W", "U"])
-    assert _run([tower], commander_ci=None)["flags"] == []
+    out = _run([_card("Command Tower", is_land=True, dead="no_usable_mana"),
+                _card("Glimmervoid", is_land=True, dead="")])
+    assert out["flags"] == [{
+        "name": "Command Tower", "reason": "no_usable_mana",
+        "detail": "makes no mana here", "cut": 1,
+    }]
 
 
 def test_slots_list_every_target_role_with_their_cards() -> None:

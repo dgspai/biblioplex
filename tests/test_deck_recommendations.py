@@ -145,3 +145,21 @@ def test_cast_trigger_boosts_matches_and_demotes_trigger_tag_only_misses() -> No
     got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
     assert got["commander"] == [("id-miss-other", "typal ninja"), ("id-hit", "triggers commander")]
     assert not got["similar"] and not got["staples"]
+
+
+def test_a_dead_card_scores_zero_and_says_why() -> None:
+    out = _rank([
+        _cand("signet", synergy=1.0, edhrec_rank=1, tags=["mana"], dead="makes no mana here"),
+        _cand("weak", synergy=0.01),
+    ])
+    cards = next(s["cards"] for s in out if s["key"] == "commander")
+    assert [(c["id"], c["reason"]) for c in cards] == [
+        ("id-weak", ""), ("id-signet", "makes no mana here"),
+    ]
+    assert cards[1]["score"] == 0
+
+
+def test_a_card_type_is_never_the_reason() -> None:
+    [card] = [c for s in _rank([_cand("x", themes=["artifact"], tags=["cost-reducer"])]) for c in s["cards"]]
+    assert card["reason"] == "cost reducer"
+    assert tags_reason(["artifact"]) == ""

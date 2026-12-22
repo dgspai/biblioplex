@@ -33,7 +33,7 @@ from biblioplex.dsl.parser import parse
 from biblioplex.errors import ErrorEnvelope
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.projection import ProjectionError, parse_projection, project
-from biblioplex.routers.decks._common import _resolve_commanders, _union_ci
+from biblioplex.routers.decks._common import _resolve_commanders, _telling_themes, _union_ci
 
 _ERROR_RESPONSE: dict[str, Any] = {
     "model": ErrorEnvelope,
@@ -57,14 +57,14 @@ _WUBRG_SET = frozenset("WUBRG")
 
 
 def _parse_ci(raw: str) -> list[str] | None:
-    """Normalize a WUBRG string to canonical upper-case letters.
+    """Normalize a WUBRG string to canonical upper-case letters; `C` adds no colour.
 
-    Any non-WUBRG char → `None` (422 at the router). Case-insensitive
+    Any other char → `None` (422 at the router). Case-insensitive
     on input. Empty input is a legitimate no-op signal for the caller
     (translated to "no CI filter" upstream), not an error.
     """
     letters: list[str] = []
-    for ch in raw.upper():
+    for ch in raw.upper().replace("C", ""):
         if ch not in _WUBRG_SET:
             return None
         if ch not in letters:
@@ -99,7 +99,7 @@ async def suggest_commanders(
         default=None,
         description=(
             "WUBRG string; matches commanders whose `color_identity` fits "
-            "within these colors (subset). Case-insensitive."
+            "within these colors (subset). `C` alone: colourless only. Case-insensitive."
         ),
         examples=["WUB", "RG"],
     ),
@@ -240,7 +240,8 @@ async def commander_partners(
     summary="Deck themes a commander suggests",
     description=(
         "Card types the commander names, `draw on any turn` when it counts draws, then its "
-        "oracle tags, rarest first, near-identical tags folded into one. `owned` and `total` "
+        "oracle tags, rarest first, near-identical tags folded into one; a theme most of the "
+        "pool carries is left out. `owned` and `total` "
         "count the Commander-legal cards in its colours. Pass a `theme` to `focus` on "
         "`/decks/recommendations` or `/decks/cuts`, or search it with `theme:\"...\"`."
     ),
@@ -258,6 +259,7 @@ async def commander_themes(
             text(COMMANDER_TAGS_SQL), {"cmds": [str(c.oracle_id) for c in found]}
         )
         ideas = theme_ideas([c.oracle_search for c in found], commander_tags(rows.all()))
+        ideas = await _telling_themes(conn, ideas, _union_ci(found))
         if not ideas:
             return {"object": "list", "data": [], "has_more": False}
         ci = "".join(_union_ci(found)).lower() or "c"

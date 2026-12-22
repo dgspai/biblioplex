@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from biblioplex.decklist.themes import commander_tags, theme_ideas
+from biblioplex.decklist.themes import commander_tags, telling, theme_ideas
 
 
 def _row(tag: str, weight: float, oids: str) -> SimpleNamespace:
@@ -43,3 +43,13 @@ def test_ideas_are_types_then_off_turn_draw_then_one_per_group() -> None:
         "enchantment", "draw on any turn", "surveil", "synergy-enchantment",
     ]
     assert theme_ideas(["Whenever you cast a noncreature spell, draw."], TAGS, limit=1) == ["surveil"]
+
+
+def test_ideas_read_plural_card_types() -> None:
+    assert theme_ideas(["Artifacts you control have ward."], TAGS, limit=1) == ["artifact"]
+    assert theme_ideas(["Copy instants and sorceries."], TAGS, limit=2) == ["instant", "sorcery"]
+
+
+def test_a_theme_on_most_of_the_pool_tells_no_cards_apart() -> None:
+    assert telling({"artifact": 93, "creature": 52, "surveil": 0}, 100) == ["creature", "surveil"]
+    assert telling({"artifact": 0}, 0) == ["artifact"]
