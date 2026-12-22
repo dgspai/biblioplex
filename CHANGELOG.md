@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.48.2 (2026-12-22)
+
+### Bug Fixes
+
+- **decks**: Rocks that read your own colours make no mana in a colourless deck
+  ([#83](https://github.com/dgspai/biblioplex/pull/83),
+  [`2560376`](https://github.com/dgspai/biblioplex/commit/25603766ead7fb92549175ab872e42a1f521d97b))
+
+
 ## v0.48.1 (2026-12-22)
 
 ### Bug Fixes
