@@ -33,27 +33,17 @@ function _landRamps(c) {
   if (/add \{[wubrgc]\} for each/.test(o)) return true;                       // mana per permanent (Cabal Coffers)
   return false;
 }
-// Deck focus: _buildOtagSel is the PRIORITISED themes (persist across
-// steps, bias every search); _buildFocusPool is the candidate chip pool —
-// the commander's tags plus tags of cards added in step 1; _buildFocusNew
-// flags freshly-surfaced tags (from a just-added card) so they stand out
-// as suggestions. _buildCmdTags/_For cache the commander's own tags.
+// The deck's themes (oracle tags) live in _build.themes: they lift matching cards in
+// Top score and Cut on every step. Tapping one also filters the current step: the
+// sets below, cleared on step change. A second tap excludes.
 let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
-// Second tap on a chip excludes it (its cards are hidden); picks clear on step change.
 let _buildOtagNot = new Set();
 let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
-let _buildFocusPool = new Set();
-let _buildFocusNew = new Set();
-let _buildCmdTags = [];
-let _buildCmdTagsFor = null;
-// {tag: count of deck cards carrying it} — shown on each theme chip.
-let _buildTagCounts = {};
-// {tag: owned / all legal cards in the commander's identity}; cached with _buildCmdTags.
-let _buildOwnedTagCounts = {};
-let _buildTotalTagCounts = {};
+let _buildThemeCards = {};  // {theme: names of the deck cards carrying it}, from /decks/cuts
+let _buildIdeas = { for: null, tags: [], owned: {}, total: {} };  // the commander's own tags, as theme ideas
 let _buildBracket = null;  // POST /decks/bracket payload: WOTC 1-5 estimate + its signals
 let _buildActiveSlot = null;  // review step: slot whose cards are lit in the decklist
 // nameLower -> {type_line, cmc, mana_cost, id}; feeds the decklist sidebar.
@@ -161,7 +151,7 @@ async function _buildAdd(name) {
 }
 function _resetFocus() {
   _buildOtagSel = new Set(); _buildTypeSel = new Set(); _buildOtagNot = new Set(); _buildTypeNot = new Set();
-  _buildFocusPool = new Set(); _buildFocusNew = new Set(); _buildCmdTagsFor = null;
+  _build.themes = [];
 }
 function _clearFocusSel() {
   for (const s of [_buildOtagSel, _buildTypeSel, _buildOtagNot, _buildTypeNot]) s.clear();
@@ -173,6 +163,12 @@ function _cycleSel(inc, exc, k) {
 }
 const _selClass = (inc, exc, k) => inc.has(k) ? " selected" : exc.has(k) ? " not" : "";
 // In _fChips' form: excluded values carry a leading "-".
+const _themes = () => _build.themes || [];
+// Does a deck card pass the theme chips tapped on this step?
+function _themeMatch(name) {
+  const has = (t) => (_buildThemeCards[t] || []).includes(name);
+  return (!_buildOtagSel.size || [..._buildOtagSel].some(has)) && ![..._buildOtagNot].some(has);
+}
 const _buildSel = (inc, exc) => [...inc, ...[...exc].map((k) => `-${k}`)];
 
 function _resetBuild() {
@@ -461,8 +457,13 @@ function _scheduleBuildAnalyze() {
   if (_buildAnalyzeTimer) clearTimeout(_buildAnalyzeTimer);
   _buildAnalyzeTimer = setTimeout(_buildAnalyze, 250);
 }
+async function _fetchCuts() {
+  const cuts = await _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: _themes() });
+  _buildThemeCards = cuts.themes || {};
+  return cuts;
+}
 async function _buildAnalyze() {
-  const cuts = _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }).catch(() => null);
+  const cutsReq = _fetchCuts().catch(() => null);
   try {
     _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
   } catch (_e) { _buildAnalysis = null; }
@@ -473,29 +474,15 @@ async function _buildAnalyze() {
     const b = await _buildPost("/decks/bracket", { decklist: _buildDecklist() });
     _buildBracket = b;
   } catch (_e) { _buildBracket = null; }
-  _buildHealth = _healthMap(await cuts);
+  _buildHealth = _healthMap(await cutsReq);
   _renderBuildScoreboard();
   _refreshLandGoals();
   // Refresh only the review step's analysis-driven summary (colour balance,
   // unresolved, ownership) when a later analyze lands — cheap and it avoids
   // re-firing the step's heavy goldfish/combos fetch.
   if (_build.step === _REVIEW_STEP) _renderReviewSummary();
-  await _refreshTagCounts();
+  _renderThemes();
   await _renderDeckPanel();
-}
-
-// How many deck cards carry each tag — one aggregate query — then refresh
-// the theme chips so each shows its deck count.
-async function _refreshTagCounts() {
-  const names = [...Object.keys(_build.deck), ..._buildCmdNames()];
-  if (!names.length) { _buildTagCounts = {}; }
-  else {
-    try {
-      const res = await _buildPost("/cards/tag-counts", { names });
-      _buildTagCounts = res.counts || {};
-    } catch (_e) { _buildTagCounts = {}; }
-  }
-  await _renderThemeChips();
 }
 
 // Fetch type_line/cmc for any deck cards not yet cached (one collection
@@ -721,6 +708,8 @@ async function _renderDeckPanel() {
   const { entries, byName } = await _deckEntries(names);
   const focus = _panelFocusSlots();
   const fills = (e) => _cardFillsSlots(e.name.toLowerCase(), focus, byName);
+  const themed = _buildOtagSel.size || _buildOtagNot.size;
+  const mark = themed ? (e) => (_themeMatch(e.name) ? "hit" : "dim") : null;
 
   let html = head(_buildCount());
   if (_build.step === _REVIEW_STEP && _buildActiveSlot) {
@@ -729,11 +718,11 @@ async function _renderDeckPanel() {
     const rest = entries.filter((e) => !fills(e));
     const lbl = escapeHtml(_buildActiveSlot.replace(/_/g, " "));
     const qsum = (list) => list.reduce((s, e) => s + (e.qty || 1), 0);
-    html += `<div class="build-dl-section"><div class="build-dl-section-title">${lbl} · ${qsum(inSlot)}</div>${_dlTypeGroups(inSlot, null)}</div>`
-      + `<div class="build-dl-section build-dl-section-rest"><div class="build-dl-section-title">everything else · ${qsum(rest)}</div>${_dlTypeGroups(rest, null)}</div>`;
+    html += `<div class="build-dl-section"><div class="build-dl-section-title">${lbl} · ${qsum(inSlot)}</div>${_dlTypeGroups(inSlot, mark)}</div>`
+      + `<div class="build-dl-section build-dl-section-rest"><div class="build-dl-section-title">everything else · ${qsum(rest)}</div>${_dlTypeGroups(rest, mark)}</div>`;
   } else {
-    // Build steps: dim what the current step's slot doesn't touch.
-    html += _dlTypeGroups(entries, focus ? (e) => (fills(e) ? "hit" : "dim") : null);
+    // Build steps: dim what the tapped themes, or the step's slot, don't touch.
+    html += _dlTypeGroups(entries, mark || (focus ? (e) => (fills(e) ? "hit" : "dim") : null));
   }
   el.innerHTML = html;
 }
@@ -851,7 +840,7 @@ function _buildSearchPanelHtml(slotPred, open, sort = _buildPrefs.bsSort) {
   const summary = open ? "Recommendations" : "Search cards to add";
   return `<details class="build-search"${open ? " open" : ""}><summary>${summary}</summary>
     <div class="build-search-body" data-slot="${escapeHtml(slotPred || "")}">
-      <div id="buildThemes" class="build-themes"></div>
+${slotPred === "t:land" ? "" : `<div id="buildTypeChips" class="build-themes"></div>`}
       <div class="build-search-q">
         <input type="text" id="bsQ" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="name, or DSL — e.g. o:&quot;draw a card&quot; cmc&lt;=2">
         <button type="button" class="icon-btn" data-filter-for="bsQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
@@ -913,7 +902,7 @@ async function _runBuildSearch() {
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
   // Included themes/types are OR-ed; each excluded one is AND-ed out.
-  const themes = slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
+  const themes = _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
   const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
@@ -932,7 +921,9 @@ async function _runBuildSearch() {
   try {
     if (sort === "top") {
       // Scored server-side against the whole deck; cards already in it never come back.
-      const top = await _buildPost("/decks/recommendations", { decklist: _buildDecklist(), q: parts.join(" ") || null });
+      const top = await _buildPost("/decks/recommendations", {
+        decklist: _buildDecklist(), q: parts.join(" ") || null, focus: _themes(), bracket: _build.bracket || null,
+      });
       if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);
@@ -1071,6 +1062,7 @@ function _renderBuild() {
       <div class="build-main">
         <div id="buildDrift" class="build-drift"${_buildDriftDeck ? "" : " hidden"}>${_buildDriftHtml()}</div>
         <div id="buildScoreboard" class="build-scoreboard"></div>
+        <div id="buildThemes" class="build-themes" role="group" aria-label="Deck themes"></div>
         <div class="build-step">
           <h2>${escapeHtml(cur)}</h2>
           <div id="buildStepBody"><p class="empty">Loading…</p></div>
@@ -1084,6 +1076,7 @@ function _renderBuild() {
       <aside class="build-decklist" id="buildDeckList" aria-label="Decklist"></aside>
     </div>`;
   _renderBuildScoreboard();
+  _renderThemes();
   _renderBuildStep();
   // Always re-analyze on a step render so the sticky scoreboard reflects
   // the true current deck, even after a debounced add that hadn't landed
@@ -1106,9 +1099,7 @@ async function _renderBuildStep() {
     else if (step === _TOP_STEP) await _renderBuildTopStep(body);
     else if (step === _CUT_STEP) await _renderBuildCutStep(body);
     else if (step === _REVIEW_STEP) await _renderBuildStep7(body);
-    // Fill the commander theme chips in whichever step just rendered a
-    // search panel (no-op on the review step).
-    await _renderThemeChips();
+    _renderTypeChips();
   } catch (err) {
     body.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
   }
@@ -1143,7 +1134,7 @@ function _renderBuildStep1(body) {
       <textarea id="buildPaste" rows="8" placeholder="1 Sol Ring&#10;1 Cultivate&#10;…"></textarea>
       <button type="button" id="buildLoadPaste">Load list</button>
     </details>
-    ${_build.commander ? `<div id="buildCmdText"></div><h3>Deck focus</h3>${_buildSearchPanelHtml(null, true)}` : ""}`;
+    ${_build.commander ? `<div id="buildCmdText"></div>${_buildSearchPanelHtml(null, true)}` : ""}`;
   // Top commanders for the fragment (is:commander, EDHREC-ranked), so
   // "Radagast" surfaces even when far down the colours-based suggest list.
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
@@ -1190,104 +1181,81 @@ async function _renderPartnerField() {
   }, () => {});
 }
 
-// The commander's theme chips, shown in the search panel on every step so
-// any slot search can be pushed toward the commander's themes. Tags are
-// cached per commander; selection resets when the step changes.
-async function _renderThemeChips() {
+const _themeLabel = (t) => escapeHtml(t.replace(/-/g, " "));
+function _themeChip(t) {
+  const v = escapeHtml(t);
+  return `<span class="chip build-theme${_selClass(_buildOtagSel, _buildOtagNot, t)}"><button type="button" data-build-otag="${v}">${_themeLabel(t)} <span class="chip-count">${(_buildThemeCards[t] || []).length}</span></button><button type="button" data-build-theme-rm="${v}" aria-label="Remove ${_themeLabel(t)}">×</button></span>`;
+}
+// One row on every step. The box is written once, so re-renders never wipe typing.
+function _renderThemes() {
   const el = $("#buildThemes");
   if (!el) return;
-  // Lands don't carry commander themes; on the land step they only hide results.
-  if (!_build.commander || _build.step === _LAND_STEP) { el.innerHTML = ""; return; }
-  const cmdKey = _buildCmdNames().join(" // ");
-  if (_buildCmdTagsFor !== cmdKey) {
+  if (!el.querySelector("#buildThemeChips")) {
+    el.innerHTML = `<span id="buildThemeChips" class="build-themes"></span>
+      <input type="search" id="buildThemeQ" list="buildThemeList" placeholder="Find a theme" aria-label="Find a theme" spellcheck="false" autocapitalize="off" autocomplete="off">
+      <datalist id="buildThemeList"></datalist>`;
+  }
+  $("#buildThemeChips").innerHTML = _themes().map(_themeChip).join("");
+}
+async function _setThemes(themes) {
+  _build.themes = themes;
+  for (const s of [_buildOtagSel, _buildOtagNot]) for (const t of s) if (!themes.includes(t)) s.delete(t);
+  _saveBuild();
+  _renderThemes();
+  _renderThemeIdeas();
+  if (_build.step === _CUT_STEP) await _renderBuildStep();
+  else await _runBuildSearch();
+  _scheduleBuildAnalyze();
+}
+async function _addTheme(tag) {
+  if (!_themes().includes(tag)) await _setThemes([..._themes(), tag]);
+}
+
+// A tag on this many cards in the deck's colours (draw, evasion, alliteration) is no theme.
+const _THEME_MAX_CARDS = 1500;
+const _THEME_IDEAS = 12;
+const _FOCUS_META_TAGS = /^(intervening-if-clause|group-slug|multiplayer|modal|cda.*|per-(player|opponent)|delayed.*|draft-signpost|named-choice|namesake-spell|multi-character-card|meme|say hello.*|.*type.errat.*|(red|blue|black|white|green)-effect|(funny|fun)[ -]ruling|staple-with.*|dnd.*|.*-commander|cycle(-.*)?)$/;
+// Tags on the same cards (drain-life, life drain) show once, as the most readable name.
+const _tagReadability = (t) => t.length - 10 * (t.split("-").length - 1);
+function _themeIdeas() {
+  const { tags, owned, total } = _buildIdeas;
+  const best = new Map();
+  for (const t of tags) {
+    if (_FOCUS_META_TAGS.test(t) || !total[t] || total[t] > _THEME_MAX_CARDS) continue;
+    const k = `${owned[t] || 0}/${total[t]}`;
+    if (!best.has(k) || _tagReadability(t) > _tagReadability(best.get(k))) best.set(k, t);
+  }
+  return [...best.values()].filter((t) => !_themes().includes(t))
+    .sort((a, b) => total[a] - total[b]).slice(0, _THEME_IDEAS);
+}
+// Commander step: the commander's rarest tags, one tap from being the deck's themes.
+async function _renderThemeIdeas() {
+  if (!$("#buildThemeIdeas") || !_build.commander) return;
+  const key = _buildCmdNames().join(" // ");
+  if (_buildIdeas.for !== key) {
     await _ensureCmdCard();
-    const ci = (_buildCI() || []).join("");
     const cards = [_buildCmdCard, _buildPartnerCard].filter(Boolean);
-    const [counts, ...tags] = cards.length ? await Promise.all([
-      api(`/cards/identity-tag-counts?identity=${ci}`).catch(() => ({})),
+    if (!cards.length) return;
+    const [counts, ...tags] = await Promise.all([
+      api(`/cards/identity-tag-counts?identity=${(_buildCI() || []).join("")}`).catch(() => ({})),
       ...cards.map((c) => api(`/cards/${c.id}/tags`).catch(() => ({ data: [] }))),
-    ]) : [{}];
-    _buildCmdTags = [...new Set(tags.flatMap((t) => t.data || []))];
-    _buildOwnedTagCounts = counts.owned || {};
-    _buildTotalTagCounts = counts.total || {};
-    _buildCmdTagsFor = cmdKey;
-    // Reseed the candidate pool for the new commander (keeps any already
-    // prioritised tags visible even if they came from a card).
-    _buildFocusPool = new Set([..._buildCmdTags, ..._buildOtagSel, ..._buildOtagNot]);
-    _buildFocusNew = new Set();
+    ]);
+    _buildIdeas = { for: key, tags: [...new Set(tags.flatMap((t) => t.data || []))], owned: counts.owned || {}, total: counts.total || {} };
   }
-  // A step re-render during the awaits above replaced this panel.
-  if (!el.isConnected) return;
-  // Most-represented themes first — surfaces what the deck is built around.
-  const pool = _focusPool().sort((a, b) =>
-    (_buildTagCounts[b] || 0) - (_buildTagCounts[a] || 0) || a.localeCompare(b));
-  // The search box is written once per panel; later re-renders (e.g. a
-  // card added in step 1 surfaces new tags) only replace the chips, so
-  // they never wipe what is being typed.
-  if (!el.querySelector("#buildFocusChips")) {
-    el.innerHTML = `<span class="help">Focus</span>
-      <input type="search" id="buildFocusQ" list="buildFocusList" class="build-focus-q" placeholder="Find a theme" aria-label="Find a theme" spellcheck="false" autocomplete="off">
-      <datalist id="buildFocusList"></datalist>
-      <span id="buildFocusChips" class="build-themes"></span>
-      <span class="help">Type</span><span id="buildTypeChips" class="build-themes"></span>`;
-  }
-  // The land step already filters t:land, so a type row there only conflicts.
-  const typeRow = el.querySelector("#buildTypeChips");
-  const slot = ($(".build-search-body") || { dataset: {} }).dataset.slot || "";
-  typeRow.hidden = typeRow.previousElementSibling.hidden = slot.startsWith("t:");
+  const el = $("#buildThemeIdeas");
+  if (el) el.innerHTML = _themeIdeas().map((t) =>
+    `<button type="button" class="chip" data-build-theme-add="${escapeHtml(t)}">+ ${_themeLabel(t)} <span class="chip-count">${_buildIdeas.owned[t] || 0} owned</span></button>`).join("");
+}
+
+// Card types on this step's results; counts are the cards of that type in the deck.
+function _renderTypeChips() {
+  const el = $("#buildTypeChips");
+  if (!el) return;
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
-  typeRow.innerHTML = _BUILD_TYPES.map((t) => {
+  el.innerHTML = _BUILD_TYPES.map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
     return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
-  el.querySelector("#buildFocusChips").innerHTML = pool.map((t) => {
-    const cls = _selClass(_buildOtagSel, _buildOtagNot, t) + (_buildFocusNew.has(t) ? " new" : "");
-    const own = _buildOwnedTagCounts[t] || 0;
-    return `<button type="button" class="chip build-otag${cls}" data-build-otag="${escapeHtml(t)}">${escapeHtml(t)} <span class="chip-count">${own}</span></button>`;
-  }).join("");
-  _filterFocusChips();
-}
-
-// Tags on the same cards (drain-life, life drain) show once, as the most readable
-// name; structural tags aren't themes. Selected chips always stay.
-const _FOCUS_META_TAGS = /^(triggered-ability|unique-type-line|intervening-if-clause|group-slug|face-commander|cycle(-.*)?)$/;
-const _tagReadability = (t) => t.length - 10 * (t.split("-").length - 1);
-function _focusPool() {
-  const keyOf = (t) => {
-    const total = _buildTotalTagCounts[t] || 0;
-    return total >= 20 ? `${_buildOwnedTagCounts[t] || 0}/${total}` : t;
-  };
-  const best = new Map();
-  for (const t of [..._buildOtagSel, ..._buildOtagNot]) best.set(keyOf(t), t);
-  const locked = new Set(best.keys());
-  for (const t of _buildFocusPool) {
-    const k = keyOf(t);
-    if (locked.has(k) || _FOCUS_META_TAGS.test(t)) continue;
-    if (!best.has(k) || _tagReadability(t) > _tagReadability(best.get(k))) best.set(k, t);
-  }
-  return [...best.values()];
-}
-
-// Narrow the shown Focus chips to the typed text. Selected chips always
-// stay visible so the active themes are never hidden by a search.
-function _filterFocusChips() {
-  const q = (($("#buildFocusQ") || {}).value || "").trim().toLowerCase();
-  for (const chip of document.querySelectorAll("#buildFocusChips [data-build-otag]")) {
-    chip.hidden = !!q && !chip.matches(".selected, .not") && !chip.dataset.buildOtag.toLowerCase().includes(q);
-  }
-}
-
-// Merge a just-added card's oracle tags into the focus pool (step 1), so
-// its themes become suggestions the user can prioritise — e.g. adding
-// Mycosynth Golem surfaces "affinity" / "artifact" chips.
-async function _addFocusFromCard(id) {
-  if (!id) return;
-  const t = await api(`/cards/${id}/tags`).catch(() => ({ data: [] }));
-  let added = false;
-  for (const tag of (t.data || [])) {
-    if (!_buildFocusPool.has(tag)) { _buildFocusPool.add(tag); _buildFocusNew.add(tag); added = true; }
-  }
-  if (added) await _renderThemeChips();
 }
 
 async function _renderBuildStepSlots(body, slots) {
@@ -1500,9 +1468,10 @@ async function _renderBuildTopStep(body) {
 async function _renderBuildCutStep(body) {
   const over = _buildCount() > 100;
   const [cuts, { entries }] = await Promise.all([
-    over ? _buildPost("/decks/cuts", { decklist: _buildDecklist(), focus: [..._buildOtagSel] }) : null,
+    over ? _fetchCuts() : null,
     _deckEntries(Object.keys(_build.deck)),
   ]);
+  if (cuts) cuts.ranked = cuts.ranked.filter((c) => _themeMatch(c.name));
   body.innerHTML = `${over ? _cutPanelHtml(cuts, _buildCutInc, _buildCutNot) : ""}
     <h3 class="build-decklist-head">Deck${_dlSortSelect()}${_viewToggle("dlView")}</h3><div id="buildCutList">${_dlTypeGroups(entries, null)}</div>`;
 }
@@ -1835,37 +1804,24 @@ buildPaneEl.addEventListener("change", async (e) => {
 buildPaneEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.id === "bsQ") { e.preventDefault(); _runBuildSearch(); }
 });
-// Focus search: typing narrows the shown chips and suggests any other
-// oracle tag (prefix match on /tags). Picking a suggestion adds it to the
-// pool, selects it and re-runs the search, like clicking a chip.
-let _buildFocusAcTimer = null;
-buildPaneEl.addEventListener("input", async (e) => {
-  if (e.target.id !== "buildFocusQ") return;
+// Find a theme: any oracle tag, matched anywhere in its name. Picking one adds it.
+let _buildThemeTimer = null;
+buildPaneEl.addEventListener("input", (e) => {
+  if (e.target.id !== "buildThemeQ") return;
   const v = e.target.value.trim();
-  const picked = Array.from(($("#buildFocusList") || {}).options || []).some((o) => o.value === v);
-  if (picked) {
+  const list = $("#buildThemeList");
+  if (Array.from(list.options).some((o) => o.value === v)) {
     e.target.value = "";
-    $("#buildFocusList").innerHTML = "";
-    _buildFocusPool.add(v);
-    _buildOtagNot.delete(v);
-    _buildOtagSel.add(v);
-    _buildFocusNew.delete(v);
-    await _renderThemeChips();
-    await _runBuildSearch();
+    list.innerHTML = "";
+    _addTheme(v);
     return;
   }
-  _filterFocusChips();
-  if (_buildFocusAcTimer) clearTimeout(_buildFocusAcTimer);
+  clearTimeout(_buildThemeTimer);
   if (v.length < 2) return;
-  _buildFocusAcTimer = setTimeout(async () => {
-    try {
-      const res = await api(`/tags?prefix=${encodeURIComponent(v)}&limit=15`);
-      const dl = $("#buildFocusList");
-      if (dl) {
-        dl.innerHTML = (res.data || [])
-          .map((t) => `<option value="${escapeHtml(t.slug)}" label="${t.count} cards"></option>`).join("");
-      }
-    } catch (_e) { /* no suggestions */ }
+  _buildThemeTimer = setTimeout(async () => {
+    const res = await api(`/tags?q=${encodeURIComponent(v)}&limit=15`).catch(() => ({}));
+    list.innerHTML = (res.data || [])
+      .map((t) => `<option value="${escapeHtml(t.slug)}" label="${plural(t.count, "card")}"></option>`).join("");
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
@@ -1909,14 +1865,11 @@ buildPaneEl.addEventListener("click", async (e) => {
   const add = e.target.closest("[data-build-add]");
   if (add) {
     const nm = add.dataset.buildAdd;
-    const rowId = add.closest("[data-id]") && add.closest("[data-id]").dataset.id;
     if (!(await _buildAdd(nm))) return;
     const row = add.closest("[data-id]");
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
     add.outerHTML = _addBtn(nm, _buildMaxed(nm), !!add.closest(".build-stack-card"));
-    // Step 1: pull the added card's themes into the focus pool as suggestions.
-    if (_build.step === 1) await _addFocusFromCard(rowId);
     return;
   }
   const rm = e.target.closest("[data-build-remove]");
@@ -2027,7 +1980,6 @@ buildPaneEl.addEventListener("click", async (e) => {
     }
     _build.partner = name; _buildPartnerCard = null;
     _pullCommanderFromDeck();
-    _buildCmdTagsFor = null;
     _saveBuild();
     _scheduleBuildAnalyze(); _renderBuildStep(); return;
   }
@@ -2089,13 +2041,16 @@ buildPaneEl.addEventListener("click", async (e) => {
     return;
   }
 
+const themeAdd = e.target.closest("[data-build-theme-add]");
+  if (themeAdd) { await _addTheme(themeAdd.dataset.buildThemeAdd); return; }
+  const themeRm = e.target.closest("[data-build-theme-rm]");
+  if (themeRm) { await _setThemes(_themes().filter((t) => t !== themeRm.dataset.buildThemeRm)); return; }
   const otag = e.target.closest("[data-build-otag]");
   if (otag) {
-    const tag = otag.dataset.buildOtag;
-    _buildFocusNew.delete(tag);
-    otag.className = `chip build-otag${_cycleSel(_buildOtagSel, _buildOtagNot, tag)}`;
-    _filterFocusChips();
-    await _runBuildSearch();
+    otag.parentElement.className = `chip build-theme${_cycleSel(_buildOtagSel, _buildOtagNot, otag.dataset.buildOtag)}`;
+    await _renderDeckPanel();
+    if (_build.step === _CUT_STEP) await _renderBuildStep();
+    else await _runBuildSearch();
     return;
   }
 

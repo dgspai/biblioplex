@@ -1253,16 +1253,21 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-search-body #bsQ { width: 100%; margin-bottom: 0.5rem; box-sizing: border-box; }
 .build-search-opts { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.85em; margin-bottom: 0.5rem; }
 .build-search-opts label { display: inline-flex; align-items: center; gap: 0.25rem; }
-/* Commander theme chips inside the search panel (multi-select). */
+/* Deck themes (every step) and type chips. */
 .build-themes { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-bottom: 0.5rem; }
-#buildFocusChips { margin-bottom: 0; }
-.build-focus-q { flex: 0 1 180px; min-width: 120px; }
+#buildThemeChips { display: contents; }
+#buildThemeQ { flex: 0 1 180px; min-width: 120px; }
+.build-theme { display: inline-flex; padding: 0; }
+.build-theme button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 4px 4px 4px 10px; min-height: 30px; }
+.build-theme [data-build-theme-rm] { padding: 4px 10px 4px 6px; opacity: 0.7; }
+.build-theme.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+@media (max-width: 680px) {
+  #buildTypeChips { flex-wrap: nowrap; overflow-x: auto; }
+  #buildTypeChips .chip { flex: none; }
+}
 .build-otag.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-/* A theme just surfaced from an added card — suggested, not yet prioritised. */
 .build-otag .chip-count { opacity: 0.75; font-variant-numeric: tabular-nums; font-size: 0.9em; }
 .build-otag.selected .chip-count { opacity: 0.9; }
-.build-otag.new { border-style: dashed; border-color: var(--warn); color: var(--warn); }
-.build-otag.new.selected { border-style: solid; color: var(--accent-fg); }
 
 /* Buy-next form: inline like .inv-sync-row instead of stretching full width. */
 #deckPlanForm { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

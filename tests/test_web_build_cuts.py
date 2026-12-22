@@ -186,13 +186,6 @@ def test_cut_list_sort_reorders_the_suggestions(tmp_path: Path) -> None:
     assert by_price.index('data-build-cut="Card 1"') < by_price.index('data-build-cut="Card 0"')
 
 
-def test_cuts_request_carries_the_focus_themes() -> None:
-    calls = [i for i in range(len(BUILD)) if BUILD.startswith('"/decks/cuts"', i)]
-    assert calls
-    for i in calls:
-        assert "focus: [..._buildOtagSel]" in BUILD[i : i + 120]
-
-
 def test_deck_row_remove_is_visible_without_hover() -> None:
     css = (ROOT / "web" / "style.css").read_text()
     i = css.index("@media (hover: none)")

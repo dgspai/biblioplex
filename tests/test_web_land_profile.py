@@ -131,12 +131,6 @@ def test_scoreboard_land_tile_uses_the_land_target() -> None:
     assert "land: _buildLandTarget()" in board
 
 
-def test_land_step_ignores_commander_themes() -> None:
-    search = _fn(BUILD, "_runBuildSearch")
-    assert 'slotPred !== "t:land" && _fChips(_buildSel(_buildOtagSel' in search
-    assert "_LAND_STEP" in _fn(BUILD, "_renderThemeChips")
-
-
 def test_stack_buttons_are_tappable() -> None:
     rule = CSS[CSS.index(".build-stack-qty, .build-stack-ctl button {") :][:300]
     assert "min-height: 28px" in rule and "min-width: 28px" in rule
