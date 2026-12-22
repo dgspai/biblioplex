@@ -99,8 +99,8 @@ def _select_expr(column: str) -> str:
     contributes its value verbatim. Two exceptions:
 
     * ``price_usd`` (D1.9): replaced by ``MIN(...) OVER (PARTITION BY
-      oracle_id)``, tournament-legal printings only, so the kept printing carries the cheapest price across
-      all printings of the same oracle (independent of which printing
+      oracle_id)``, playable printings only, so the kept printing carries the cheapest
+      price across all printings of the same oracle (independent of which printing
       DISTINCT ON picks). Window functions run before DISTINCT ON dedup.
     * ``games`` (§5.1): sourced from the ``oracle_games`` CTE's union, not
       from the kept printing's per-printing array. Projected as
