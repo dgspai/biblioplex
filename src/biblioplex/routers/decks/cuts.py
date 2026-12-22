@@ -97,8 +97,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     description=(
         "Free cuts (extra copies, colour-identity breaks, illegal cards, "
         "lands that make no mana the commander allows), every role slot "
-        "with its count, target and cards, and nonland cards ranked "
-        "most-cuttable first with weighted reasons (slot surplus, curve, "
+        "with its count, target and cards, and cards ranked (lands only past "
+        "the land target) most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
         "tags, EDHREC popularity, ownership). Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
@@ -209,6 +209,7 @@ async def decklist_cuts(
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
                 "type_line": row.type_line,
+                "land_profile": row.land_profile,
                 "produced_mana": getattr(row, "produced_mana", None),
                 "edhrec_rank": getattr(row, "edhrec_rank", None),
             }
@@ -228,6 +229,7 @@ async def decklist_cuts(
         focus_tags=focus_tags,
         similar=similar,
         theme_dist=theme_dist,
+        land_target=t.land_target,
         trigger=cast_trigger(getattr(c, "oracle_search", None) for c in commanders),
     )
     result["unresolved"] = unresolved

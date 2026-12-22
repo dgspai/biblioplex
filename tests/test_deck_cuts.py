@@ -104,6 +104,20 @@ def test_lands_are_not_ranked() -> None:
     assert [r["name"] for r in out["ranked"]] == ["Sol Ring"]
 
 
+def test_lands_join_the_ranking_only_past_the_land_target() -> None:
+    lands = [
+        _card("Guildgate", is_land=True, produced_mana=["C"], land_profile={"etb": "tapped"}),
+        _card("Wastes", is_land=True, qty=2, produced_mana=["C"], land_profile={"etb": "untapped"}),
+    ]
+    out = _run(lands, land_target=2)
+    assert [r["name"] for r in out["ranked"]] == ["Guildgate", "Wastes"]
+    assert [r["text"] for r in out["ranked"][0]["reasons"]] == ["extra land", "enters tapped"]
+    assert out["slots"][-1] == {
+        "slot": "land", "count": 3, "target": 2, "cards": ["Guildgate", "Wastes"]
+    }
+    assert _run(lands, land_target=3)["ranked"] == []
+
+
 def test_surplus_slot_pushes_toward_cut() -> None:
     cards = [_card("A", ["ramp"]), _card("B", ["card_advantage"])]
     out = _run(cards, counts={"ramp": 15, "card_advantage": 12})
