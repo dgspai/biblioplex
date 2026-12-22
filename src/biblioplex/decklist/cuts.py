@@ -6,7 +6,7 @@ A positive score pushes a card toward the cut; reasons carry their weight.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from .cast_trigger import CardTest
@@ -106,7 +106,7 @@ def _reasons(
     combo_names: set[str],
     missing: set[str],
     commander_tags: dict[str, int],
-    focus_tags: dict[str, int],
+    focus_tags: Collection[str],
     near: set[str],
     far: set[str],
     trigger: CardTest | None,
@@ -224,7 +224,7 @@ def suggest_cuts(
     missing: set[str],
     commander_tags: dict[str, int],
     total: int,
-    focus_tags: dict[str, int] | None = None,
+    focus_tags: Collection[str] = (),
     similar: dict[tuple[str, str], tuple[float, bool]] | None = None,
     theme_dist: dict[str, float] | None = None,
     trigger: CardTest | None = None,
@@ -268,7 +268,7 @@ def suggest_cuts(
             combo_names,
             missing,
             commander_tags,
-            focus_tags or {},
+            focus_tags,
             near,
             far,
             trigger,

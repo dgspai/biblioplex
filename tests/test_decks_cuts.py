@@ -35,7 +35,7 @@ class _FakeConn:
         *,
         owned: dict[str, int],
         combos: list[list[str]],
-        focus: dict[str, int] | None = None,
+        focus: dict[str, str] | None = None,
         similar: list[tuple[str, str, float, bool]] | None = None,
         theme: dict[str, float] | None = None,
     ) -> None:
@@ -73,7 +73,7 @@ class _FakeConn:
             self.tag_params.append(params)
             if "focus" in (params or {}):
                 return _FakeResult(
-                    [SimpleNamespace(oracle_id=UUID(o), n=n) for o, n in self._focus.items()]
+                    [SimpleNamespace(oracle_id=UUID(o), tag=t) for o, t in self._focus.items()]
                 )
             return _FakeResult([])
         return _FakeResult([])
@@ -206,13 +206,14 @@ async def test_cuts_focus_tags_mark_cards_on_theme(app: FastAPI) -> None:
         _row(4, "Walking Ballista", labels=["plan"]),
         _row(5, "Bare Bones", labels=["plan"]),
     ]
-    conn = _FakeConn(rows, owned={}, combos=[], focus={str(UUID(int=1005)): 1})
+    conn = _FakeConn(rows, owned={}, combos=[], focus={str(UUID(int=1005)): "artifact synergy"})
     deck = "Commander\n1 Karn, Legacy Reforged\n\nDeck\n1 Walking Ballista\n1 Bare Bones\n"
-    r = await _post(app, conn, deck, focus=["artifact synergy"])
+    r = await _post(app, conn, deck, focus=["artifact synergy", "voting"])
     assert r.status_code == 200
+    assert r.json()["themes"] == {"artifact synergy": ["Bare Bones"], "voting": []}
     bare = next(c for c in r.json()["ranked"] if c["name"] == "Bare Bones")
     assert "focus" in {x["code"] for x in bare["reasons"]}
-    assert any(p.get("focus") == ["artifact synergy"] for p in conn.tag_params)
+    assert any(p.get("focus") == ["artifact synergy", "voting"] for p in conn.tag_params)
 
 
 @pytest.mark.asyncio
