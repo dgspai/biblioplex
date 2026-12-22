@@ -43,7 +43,8 @@ def test_colour_identity_is_the_union_of_both_commanders() -> None:
 
 
 def test_save_sends_the_pair_joined_like_effective_commander() -> None:
-    assert JS.count('commander: _buildCmdNames().join(" // ") || null') == 2
+    assert JS.count("_buildDeckBody(name)") == 3  # defined once, used by both saves
+    assert JS.count('commander: _buildCmdNames().join(" // ") || null') == 1
 
 
 def test_loading_a_saved_deck_keeps_the_companion_out_of_the_command_zone() -> None:

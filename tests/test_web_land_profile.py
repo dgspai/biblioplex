@@ -27,7 +27,7 @@ def test_card_detail_shows_land_tags() -> None:
 def test_build_rows_fetch_and_show_land_profile() -> None:
     assert "land_profile" in BUILD[BUILD.index("const _BUILD_LIST_PROJ") :][:200]
     rows = _fn(BUILD, "_buildCardRows")
-    assert rows.count("landTags(") >= 2  # list and stack views
+    assert rows.count("_cardTags(c)") == 2 and "landTags(" in _fn(BUILD, "_cardTags")  # list and stack views
 
 
 def test_land_step_reuses_the_recommendations_panel() -> None:
@@ -63,7 +63,7 @@ def test_deck_stats_show_manabase() -> None:
 
 
 def test_rows_with_role_tags_do_not_repeat_roles_as_land_chips() -> None:
-    assert "landTags(c.land_profile, false)" in _fn(BUILD, "_buildCardRows")
+    assert "landTags(c.land_profile, false)" in _fn(BUILD, "_cardTags")
 
 
 def test_land_step_groups_lands_by_colours_like_card_types() -> None:

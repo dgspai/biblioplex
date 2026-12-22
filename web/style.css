@@ -1206,6 +1206,9 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 /* The shadow paints over #buildPane's 1rem top padding, which content would
    otherwise scroll through; z-index clears the curve's z-index:2 target lines. */
 .build-scoreboard { position: sticky; top: 0; background: var(--bg); box-shadow: 0 -1rem 0 var(--bg); padding: 0.4rem 0; z-index: 3; border-bottom: 1px solid var(--border); margin-bottom: 0.8rem; }
+.build-score-line { display: none; }
+.build-score-line .role-tag { padding: 3px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.build-score-line .role-tag:not(.short) { opacity: 0.55; }
 .build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
 .build-slot-goals { font-weight: 600; margin: 0.2rem 0 0.6rem; text-transform: capitalize; }
@@ -1213,7 +1216,11 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
   .build-layout { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .build-sidenav { flex-direction: row; overflow-x: auto; width: auto; position: static; }
   .build-navstep { flex: none; }
-  .build-scoreboard { position: static; }
+  /* One line of totals that stays in view; a tap opens the boxes and the curve. */
+  .build-score-line { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 3px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .build-scoreboard:not(.open) > :not(.build-score-line) { display: none; }
+  .build-scoreboard.open { position: static; }
+  .build-combos details .build-combos { margin-left: var(--sp-3); }
 }
 .build-nav { display: flex; gap: 0.6rem; align-items: center; margin-top: 1.2rem; border-top: 1px solid var(--border); padding-top: 0.8rem; }
 .build-nav #buildReset { margin-left: auto; }
@@ -1231,6 +1238,9 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-cards li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border); }
 .build-card-name { font-weight: 600; }
 .build-cards .help { flex: 1 1 8rem; min-width: 0; }
+/* The button column never wraps under a long name. */
+.build-card-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
+.build-card-ctl { flex: none; align-self: center; display: flex; flex-direction: column; gap: 4px; }
 .build-add, .build-rm { white-space: nowrap; }
 .build-rm { color: var(--fg-muted); }
 /* Step 6 radar: colour NEED (pips) vs HAVE (sources), overlaid. */
@@ -1282,6 +1292,8 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .land-tag { font-size: 0.62rem; font-weight: 600; line-height: 1; padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; color: var(--fg-muted); background: var(--bg); }
 .land-tag.land-untapped { color: var(--accent); border-color: currentColor; }
 .detail-land { margin: 0 0 8px; }
+.detail-decks:empty { display: none; }
+.detail-decks { margin: 0 0 8px; font-size: var(--fs-sm); }
 .build-land-facets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 4px; }
 .build-land-sep { width: 1px; height: 18px; background: var(--border); }
 .build-land-facets .chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }

@@ -43,8 +43,10 @@ let _buildTypeSel = new Set();
 let _buildOtagNot = new Set();
 let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
+// Themes that are not oracle tags; the server's `theme:` search knows both.
+const _PLAIN_THEMES = ["draw on any turn", ..._BUILD_TYPES];
 let _buildThemeCards = {};  // {theme: names of the deck cards carrying it}, from /decks/cuts
-let _buildIdeas = { for: null, tags: [], owned: {}, total: {} };  // the commander's own tags, as theme ideas
+let _buildIdeas = { for: null, themes: [] };  // GET /commanders/themes for the current commanders
 let _buildBracket = null;  // POST /decks/bracket payload: WOTC 1-5 estimate + its signals
 let _buildActiveSlot = null;  // review step: slot whose cards are lit in the decklist
 // nameLower -> {type_line, cmc, mana_cost, id}; feeds the decklist sidebar.
@@ -119,6 +121,13 @@ function _buildDecklist() {
     for (const name of Object.keys(side)) lines.push(side[name] + " " + name);
   }
   return lines.join("\n");
+}
+// What a save sends, new deck or new version.
+function _buildDeckBody(name) {
+  return {
+    name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null,
+    themes: _themes(), target_bracket: _build.bracket || null, message: "build",
+  };
 }
 function _buildCount() {
   let n = _buildCmdNames().length;
@@ -213,7 +222,10 @@ function _buildDriftHtml() {
     <button type="button" class="btn btn--ghost btn--sm" data-build-drift="keep">${_build.sourceId ? "Keep mine" : "Dismiss"}</button>`;
 }
 async function _checkBuildDrift() {
-  _buildDriftDeck = await _buildDrift();
+  _showDrift(await _buildDrift());
+}
+function _showDrift(deck) {
+  _buildDriftDeck = deck;
   const el = $("#buildDrift");
   if (el) { el.innerHTML = _buildDriftHtml(); el.hidden = !_buildDriftDeck; }
 }
@@ -424,17 +436,20 @@ function _renderManaRadar(pips, sources) {
     return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="radar-grid"/>`;
   }).join("");
   const labels = axes.map((k, i) => {
-    const [x, y] = pt(i, 1.22);
+    // Side labels grow outward, so the shape never covers them.
+    const side = Math.round(Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n));
+    const anchor = ["end", "middle", "start"][side + 1];
+    const [x, y] = pt(i, side ? 1.1 : 1.22);
     const sym = symbolMap["{" + k + "}"];
     const glyph = sym
-      ? `<image href="${sym.svg}" x="${(x - 7).toFixed(1)}" y="${(y - 15).toFixed(1)}" width="14" height="14"/>`
-      : `<text x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="middle" class="radar-lbl">${k}</text>`;
+      ? `<image href="${sym.svg}" x="${(x - 7 + side * 7).toFixed(1)}" y="${(y - 15).toFixed(1)}" width="14" height="14"/>`
+      : `<text x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="${anchor}" class="radar-lbl">${k}</text>`;
     // Labels show each colour's SHARE of its series; hover gives the counts.
     const tip = `${k} — need ${need[i]} (${pct(need[i], needSum)}%), have ${have[i]} (${pct(have[i], haveSum)}%)`;
-    return `<g><title>${escapeHtml(tip)}</title>${glyph}<text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" class="radar-val">${pct(need[i], needSum)}%/${pct(have[i], haveSum)}%</text></g>`;
+    return `<g><title>${escapeHtml(tip)}</title>${glyph}<text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="${anchor}" class="radar-val">${pct(need[i], needSum)}%/${pct(have[i], haveSum)}%</text></g>`;
   }).join("");
   return `<div class="build-radar">
-    <svg viewBox="0 0 240 240" width="220" height="220" role="img" aria-label="Colour need versus sources radar">
+    <svg viewBox="-30 0 300 240" width="275" height="220" role="img" aria-label="Colour need versus sources radar">
       ${rings}${spokes}
       ${poly(have, haveMax, "radar-have")}
       ${poly(need, needMax, "radar-need")}
@@ -497,6 +512,7 @@ async function _buildAnalyze() {
   if (_build.step === _REVIEW_STEP) _renderReviewSummary();
   _renderThemes();
   await _renderDeckPanel();
+  _renderTypeChips();  // counts come from the metadata the panel just loaded
 }
 
 // Fetch type_line/cmc for any deck cards not yet cached (one collection
@@ -560,12 +576,15 @@ function _buildLandGoalsHtml() {
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
     .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k} ${have[k] || 0}/${mix[k]}</span>`)
     .join(" · ");
+  const cd = (_buildAnalysis && _buildAnalysis.curve_deltas) || {};
+  const over = Object.keys(cd).filter((k) => cd[k] > 0).map((k) => `MV${k} +${cd[k]}`).join(", ");
   // Tri/rainbow taplands earn their slot: shown in the count, not held against the cap.
   const tapped = (l.etb || {}).tapped || 0;
   const mdfc = l.mdfc ? ` <span class="help">(MDFCs ${fmt(l.mdfc)})</span>` : "";
   return `<p class="build-slot-goals">lands ${fmt(_buildLandsHave())} / ${_buildLandTarget()}${mdfc} · `
     + `<span class="${(l.taplands || 0) > _TAPLAND_CAP ? "land-short" : ""}">tapped ${tapped}</span></p>`
-    + `<p class="build-land-mix">${cats}</p>`;
+    + `<p class="build-land-mix">${cats}</p>`
+    + (over ? `<p class="help">Curve over at ${escapeHtml(over)}</p>` : "");
 }
 // Facets for the category furthest under target; untapped only when over the tapland cap.
 function _buildLandGapFacets() {
@@ -741,6 +760,7 @@ async function _renderDeckPanel() {
   el.innerHTML = html;
 }
 
+let _buildScoreOpen = false;  // phones only: one line of totals until tapped
 function _renderBuildScoreboard() {
   const el = $("#buildScoreboard");
   if (!el) return;
@@ -748,7 +768,14 @@ function _renderBuildScoreboard() {
   const a = _buildAnalysis;
   const lands = (a.counts && a.counts.land) || 0;
   const bracket = bracketHtml(_buildBracket, _buildCount(), _build.bracket);
+  const land = { have: lands, want: _buildLandTarget() };
+  const slot = (code, cls, n, want) =>
+    `<span class="role-tag ${cls}${n < want ? " short" : ""}">${code} ${n}/${want}</span>`;
+  const line = PRED_LABELS.map((l) => slot(_ROLE_CODE[l], `pred-${l}`, (a.counts || {})[l] || 0, (a.targets || {})[l] || 0)).join("")
+    + slot("LAND", "", land.have, land.want);
+  el.classList.toggle("open", _buildScoreOpen);
   el.innerHTML = `
+    <button type="button" class="build-score-line" data-build-score aria-expanded="${_buildScoreOpen}" aria-label="Deck totals"><strong>${_buildCount()}</strong>${line}</button>
     <div class="help deck-stats">${plural(_buildCount(), "card")} (incl. ${_build.partner ? "commanders" : "commander"}) · ${lands} lands / ${_buildLandTarget()}${_build.commander ? " · " + escapeHtml(_buildCmdNames().join(" + ")) : ""}${bracket ? " · " + bracket : ""}</div>
     ${_renderDeckSlots({
       ...a,
@@ -785,7 +812,7 @@ function _addBtn(name, inDeck, compact) {
   if (inDeck) {
     return compact
       ? `<button type="button" class="build-rm" data-build-remove="${n}" aria-label="Remove ${n}">✓</button>`
-      : `<button type="button" class="build-rm" data-build-remove="${n}">✓ in deck — remove</button>`;
+      : `<button type="button" class="build-rm" data-build-remove="${n}">✓ remove</button>`;
   }
   const have = _build.deck[name] ? ` (${_build.deck[name]})` : "";
   return compact
@@ -818,6 +845,12 @@ function _swapBtn(c, compact) {
   const prod = (c.produced_mana || []).filter((x) => "WUBRG".includes(x)).join("");
   return `<button type="button" class="build-add" data-build-swap="${escapeHtml(c.name)}" data-build-swap-produces="${prod}">${compact ? "⇄" : "⇄ swap"}</button>`;
 }
+// Lands count by type, so their tags say what they make, never a role.
+function _cardTags(c) {
+  return _isLandType((c.type_line || "").split(" // ")[0])
+    ? landTags(c.land_profile)
+    : _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false);
+}
 function _scoreChip(c) {
   return c.score == null ? "" : `<span class="build-score" aria-label="Score ${c.score} of 100">${c.score}</span>`;
 }
@@ -831,7 +864,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, imgs: _cardImgs(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _roleEdit(c.id, c.predicted_labels) + landTags(c.land_profile, false), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, imgs: _cardImgs(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _cardTags(c), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -842,9 +875,9 @@ function _buildCardRows(cards) {
     const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
     const meta = [cost, textMeta].filter(Boolean).join(" · ");
     return `<li data-id="${escapeHtml(c.id || "")}" data-preview="">
-      <span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_scoreChip(c)}${_roleEdit(c.id, c.predicted_labels)}${landTags(c.land_profile, false)}
-      <span class="help">${meta}</span>
-      ${control(c, false)}</li>`;
+      <div class="build-card-main"><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_scoreChip(c)}${_cardTags(c)}
+      <span class="help">${meta}</span></div>
+      <div class="build-card-ctl">${control(c, false)}</div></li>`;
   }).join("")}</ul>`;
 }
 
@@ -884,6 +917,16 @@ ${slotPred === "t:land" ? "" : `<div id="buildTypeChips" class="build-themes"></
 // Land-step facet chips: OR within a group, AND across groups.
 const _buildLandSel = new Set();
 const _buildLandNot = new Set();
+let _buildLandAuto = false;  // the picks are ours (biggest gap), not the user's
+function _clearLandFacets() { _buildLandSel.clear(); _buildLandNot.clear(); }
+// Searching for a land by name, or for any card, outranks the picks we made.
+function _dropAutoFacets() {
+  if (!_buildLandAuto) return;
+  _buildLandAuto = false;
+  _clearLandFacets();
+  const el = buildPaneEl.querySelector(".build-land-facets");
+  if (el) el.outerHTML = _landFacetChipsHtml();
+}
 const _landFacetChip = (f) => `<button type="button" class="chip${_selClass(_buildLandSel, _buildLandNot, f)}" data-land-facet="${f}"`
   + ` aria-pressed="${_buildLandSel.has(f) || _buildLandNot.has(f)}">${_LAND_LABEL[f] || f}</button>`;
 function _landFacetChipsHtml() {
@@ -927,7 +970,7 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
   if (slotPred && (!slotChk || slotChk.checked)) parts.push(slotPred);
   if (slotPred === "t:land") for (const f of _landFacetQuery()) parts.push(f);
   // Included themes/types are OR-ed; each excluded one is AND-ed out.
-  const themes = _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `otag:"${t}"`);
+  const themes = _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `theme:"${t}"`);
   const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
   if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
@@ -1070,10 +1113,10 @@ async function _loadSavedDeck(id, ask = true) {
   _build.step = 1;
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _resetFocus();
-  // Same commander ("Load it" on the banner): what was just chosen still applies.
-  if (before.cmd && before.cmd === _build.commander) {
-    _build.themes = before.themes; _build.bracket = before.bracket;
-  }
+  // A deck saved without a plan keeps what was just chosen for the same commander.
+  const same = before.cmd && before.cmd === _build.commander ? before : { themes: [], bracket: null };
+  _build.themes = (meta.themes || []).length ? meta.themes : same.themes;
+  _build.bracket = meta.target_bracket || same.bracket;
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
@@ -1301,40 +1344,18 @@ async function _addTheme(tag) {
   if (!_themes().includes(tag)) await _setThemes([..._themes(), tag]);
 }
 
-// A tag on this many cards in the deck's colours (draw, evasion, alliteration) is no theme.
-const _THEME_MAX_CARDS = 1500;
-const _THEME_IDEAS = 12;
-const _FOCUS_META_TAGS = /^(intervening-if-clause|group-slug|multiplayer|modal|cda.*|per-(player|opponent)|delayed.*|draft-signpost|named-choice|namesake-spell|multi-character-card|meme|say hello.*|.*type.errat.*|(red|blue|black|white|green)-effect|(funny|fun)[ -]ruling|staple-with.*|dnd.*|.*-commander|cycle(-.*)?)$/;
-// Tags on the same cards (drain-life, life drain) show once, as the most readable name.
-const _tagReadability = (t) => t.length - 10 * (t.split("-").length - 1);
-function _themeIdeas() {
-  const { tags, owned, total } = _buildIdeas;
-  const best = new Map();
-  for (const t of tags) {
-    if (_FOCUS_META_TAGS.test(t) || !total[t] || total[t] > _THEME_MAX_CARDS) continue;
-    const k = `${owned[t] || 0}/${total[t]}`;
-    if (!best.has(k) || _tagReadability(t) > _tagReadability(best.get(k))) best.set(k, t);
-  }
-  return [...best.values()].filter((t) => !_themes().includes(t))
-    .sort((a, b) => total[a] - total[b]).slice(0, _THEME_IDEAS);
-}
-// Commander step: the commander's rarest tags, one tap from being the deck's themes.
+// Commander step: themes the commander suggests, one tap from being the deck's themes.
 async function _renderThemeIdeas() {
   if (!$("#buildThemeIdeas") || !_build.commander) return;
   const key = _buildCmdNames().join(" // ");
   if (_buildIdeas.for !== key) {
-    await _ensureCmdCard();
-    const cards = [_buildCmdCard, _buildPartnerCard].filter(Boolean);
-    if (!cards.length) return;
-    const [counts, ...tags] = await Promise.all([
-      api(`/cards/identity-tag-counts?identity=${(_buildCI() || []).join("")}`).catch(() => ({})),
-      ...cards.map((c) => api(`/cards/${c.id}/tags`).catch(() => ({ data: [] }))),
-    ]);
-    _buildIdeas = { for: key, tags: [...new Set(tags.flatMap((t) => t.data || []))], owned: counts.owned || {}, total: counts.total || {} };
+    const res = await api(`/commanders/themes?name=${encodeURIComponent(key)}`).catch(() => null);
+    if (!res) return;
+    _buildIdeas = { for: key, themes: res.data };
   }
   const el = $("#buildThemeIdeas");
-  if (el) el.innerHTML = _themeIdeas().map((t) =>
-    `<button type="button" class="chip" data-build-theme-add="${escapeHtml(t)}">+ ${_themeLabel(t)} <span class="chip-count">${_buildIdeas.owned[t] || 0} owned</span></button>`).join("");
+  if (el) el.innerHTML = _buildIdeas.themes.filter((i) => !_themes().includes(i.theme)).map((i) =>
+    `<button type="button" class="chip" data-build-theme-add="${escapeHtml(i.theme)}">+ ${_themeLabel(i.theme)} <span class="chip-count">${i.owned} owned</span></button>`).join("");
 }
 
 // Card types on this step's results; counts are the cards of that type in the deck.
@@ -1363,30 +1384,19 @@ async function _renderBuildStep6(body, entering) {
   // Land count / curve / manabase come from analysis — refresh it first so
   // the goal line is never stale (e.g. right after a bulk basics fill).
   await Promise.all([_buildAnalyze(), _ensureCmdCard()]);
-  const a = _buildAnalysis;
   if (entering) {
-    _buildLandSel.clear(); _buildLandNot.clear();
+    _clearLandFacets();
     for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
+    _buildLandAuto = true;
   }
-  const cd = (a && a.curve_deltas) || {};
-  const curveNotes = Object.keys(cd).filter((k) => cd[k] > 0)
-    .map((k) => `MV${k} +${cd[k]}`).join(", ");
-
-  // Two mini charts: colored pips the deck NEEDS vs mana sources it HAS.
-  // Await the symbology fetch so the {W}/{U}/… labels render as glyphs.
-  await symbolsReady;
-  const pips = (a && a.pips) || {};
-  const sources = await _buildManaSources();
-  const chartsHtml = _renderManaRadar(pips, sources);
-
   body.innerHTML = `
-    <div id="buildLandGoals">${_buildLandGoalsHtml()}</div>${curveNotes ? `<p class="help">Curve over at ${escapeHtml(curveNotes)}</p>` : ""}
-    ${chartsHtml}
+    <div id="buildLandGoals">${_buildLandGoalsHtml()}</div>
+    <div id="buildRadar"></div>
     <span id="buildFill">${_fillBasicsHtml()}</span>
     <div id="buildSwapNote" class="help"></div>
     ${_landFacetChipsHtml()}
     ${_buildSearchPanelHtml("t:land", true)}`;
-  await _runBuildSearch();
+  await Promise.all([_renderLandRadar(), _runBuildSearch()]);
 }
 
 // Basics to add: the land gap, but no more basics than the mix wants.
@@ -1407,6 +1417,13 @@ function _refreshLandGoals() {
   if (goals) goals.innerHTML = _buildLandGoalsHtml();
   const fill = $("#buildFill");
   if (fill) fill.innerHTML = _fillBasicsHtml();
+  if ($("#buildRadar")) _renderLandRadar();
+}
+async function _renderLandRadar() {
+  await symbolsReady;
+  const html = _renderManaRadar((_buildAnalysis && _buildAnalysis.pips) || {}, await _buildManaSources());
+  const el = $("#buildRadar");
+  if (el) el.innerHTML = html;
 }
 
 // Combos in the deck, then one card away: missing card owned (+ add) or to buy.
@@ -1430,9 +1447,10 @@ function _renderComboPanel(present, near) {
     && (c.gap || []).every((g) => g.owned)
     && _comboGapReqs(c).every((r) => (r.owned || 0) >= r.missing));
   const buy = near.filter((c) => !owned.includes(c));
+  const needOf = (c) => (c.gap || []).map((g) => escapeHtml(g.name)).concat(_comboGapReqs(c).map(_comboReqLabel)).join(", ");
   const nearRow = (c, add) => {
     const gap = (c.gap || []).map((g) => g.name);
-    const need = gap.map(escapeHtml).concat(_comboGapReqs(c).map(_comboReqLabel)).join(", ");
+    const need = needOf(c);
     const have = (c.in_deck || []).join(", ");
     const title = `<strong>${need}</strong>${have ? ` + ${escapeHtml(have)}` : ""}`;
     return _comboLink(c, title, add ? gap.map((n) => _addBtn(n, !!_build.deck[n])).join("") : "");
@@ -1441,15 +1459,25 @@ function _renderComboPanel(present, near) {
   const presentTitle = (c) => (c.cards || []).map(escapeHtml).concat((c.requires || []).map((r) =>
     (r.in_deck || []).length ? escapeHtml(r.in_deck.slice(0, r.quantity).join(" + ")) : _comboReqLabel(r))).join(" + ");
   const ul = (rows) => `<ul class="build-combos">${rows.join("")}</ul>`;
-  const group = (label, rows) => {
+  // Combos wanting the same card are one decision: the first shows, the rest fold under it.
+  const byNeed = (combos, add) => {
+    const sets = new Map();
+    for (const c of combos) {
+      const key = needOf(c);
+      sets.set(key, [...(sets.get(key) || []), c]);
+    }
+    return [...sets].map(([need, [first, ...more]]) => nearRow(first, add) + (more.length
+      ? `<li><details class="build-combos-more"><summary>${more.length} more with ${need}</summary>${ul(more.map((c) => nearRow(c, false)))}</details></li>` : ""));
+  };
+  const group = (label, total, rows) => {
     if (!rows.length) return "";
     const rest = rows.slice(shown);
-    return `<h4 class="build-combos-h">${label} · ${rows.length}</h4>${ul(rows.slice(0, shown))}`
+    return `<h4 class="build-combos-h">${label} · ${total}</h4>${ul(rows.slice(0, shown))}`
       + (rest.length ? `<details class="build-combos-more"><summary>${rest.length} more</summary>${ul(rest)}</details>` : "");
   };
-  const html = group("In the deck", present.map((c) => _comboLink(c, presentTitle(c))))
-    + group("From your collection", owned.map((c) => nearRow(c, true)))
-    + group("Missing cards", buy.map((c) => nearRow(c, false)));
+  const html = group("In the deck", present.length, present.map((c) => _comboLink(c, presentTitle(c))))
+    + group("From your collection", owned.length, byNeed(owned, true))
+    + group("Missing cards", buy.length, byNeed(buy, false));
   return html ? `<h3>Combos</h3>${html}` : "";
 }
 
@@ -1934,6 +1962,7 @@ buildPaneEl.addEventListener("change", async (e) => {
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   _saveBuildPrefs();
+  if (id === "bsSlot") _dropAutoFacets();
   if (id.startsWith("bs")) await _runBuildSearch();
 });
 // One delegated listener for the whole wizard.
@@ -1948,6 +1977,7 @@ let _buildThemeTimer = null;
 let _buildSearchTimer = null;
 buildPaneEl.addEventListener("input", (e) => {
   if (e.target.id === "bsQ") {
+    _dropAutoFacets();
     clearTimeout(_buildSearchTimer);
     _buildSearchTimer = setTimeout(_runBuildSearch, 400);
   }
@@ -1964,8 +1994,8 @@ buildPaneEl.addEventListener("input", (e) => {
   if (v.length < 2) return;
   _buildThemeTimer = setTimeout(async () => {
     const res = await api(`/tags?q=${encodeURIComponent(v)}&limit=15`).catch(() => ({}));
-    list.innerHTML = (res.data || [])
-      .map((t) => `<option value="${escapeHtml(t.slug)}" label="${plural(t.count, "card")}"></option>`).join("");
+    list.innerHTML = _PLAIN_THEMES.filter((t) => t.includes(v.toLowerCase())).map((t) => `<option value="${t}"></option>`).join("")
+      + (res.data || []).map((t) => `<option value="${escapeHtml(t.slug)}" label="${plural(t.count, "card")}"></option>`).join("");
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
@@ -1977,6 +2007,7 @@ buildPaneEl.addEventListener("click", async (e) => {
   const facet = e.target.closest("[data-land-facet]");
   if (facet) {
     const f = facet.dataset.landFacet;
+    _buildLandAuto = false;
     facet.outerHTML = (_cycleSel(_buildLandSel, _buildLandNot, f), _landFacetChip(f));
     await _runBuildSearch();
     return;
@@ -2090,6 +2121,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     return;
   }
 
+  if (e.target.closest("[data-build-score]")) { _buildScoreOpen = !_buildScoreOpen; _renderBuildScoreboard(); return; }
   // Step 8 review — clicking a scoreboard slot lights its cards in the decklist.
   const slot = e.target.closest("[data-build-slot]");
   if (slot) { _highlightDeckSlot(slot.dataset.buildSlot); return; }
@@ -2140,9 +2172,8 @@ buildPaneEl.addEventListener("click", async (e) => {
     const d = _buildDriftDeck;
     if (drift.dataset.buildDrift === "load") { await _loadSavedDeck(d.id, false); return; }
     if (_build.sourceId) _build.sourceVersion = d.version; else _build.driftSeen = d.id;
-    _buildDriftDeck = null;
+    _showDrift(null);
     _saveBuild();
-    $("#buildDrift").hidden = true;
     return;
   }
   if (e.target.closest("#buildLoadDeckBtn")) {
@@ -2200,9 +2231,9 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
     const dup = !_build.sourceId && await _buildDrift();
     if (dup && !window.confirm(`"${dup.name}" already has this commander. Save another deck anyway?`)) return;
     try {
-      const deck = await _buildPost("/decks", { name, decklist: _buildDecklist(), format: "commander", commander: _buildCmdNames().join(" // ") || null, message: "build" });
+      const deck = await _buildPost("/decks", { ..._buildDeckBody(name), format: "commander" });
       _build.sourceId = deck.id; _build.sourceName = deck.name; _build.sourceVersion = deck.version;
-      _buildDriftDeck = null;
+      _showDrift(null);
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
       st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>.`;
@@ -2216,9 +2247,9 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
     if (newer && !window.confirm(`"${newer.name}" has v${newer.version}, saved after this draft. Save over it anyway?`)) return;
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
-        { name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null, message: "build" });
+        _buildDeckBody(name));
       _build.sourceName = deck.name; _build.sourceVersion = deck.version;
-      _buildDriftDeck = null;
+      _showDrift(null);
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>.`;
     } catch (err) { st.textContent = "Save failed: " + (err.message || "error"); }

@@ -33,7 +33,8 @@ def test_sourced_build_offers_save_new_version_and_save_as_new() -> None:
 def test_save_new_version_patches_the_source_deck() -> None:
     handler = BUILD[BUILD.index('e.target.closest("#buildSaveVersion")') :][:800]
     assert '"PATCH"' in handler
-    assert "_build.sourceId" in handler and "decklist: _buildDecklist()" in handler
+    assert "_build.sourceId" in handler and "_buildDeckBody(name)" in handler
+    assert "decklist: _buildDecklist()" in _fn(BUILD, "_buildDeckBody")
 
 
 def test_save_as_new_deck_retargets_later_saves() -> None:
@@ -50,7 +51,8 @@ def test_save_row_sits_above_the_review_summary() -> None:
 def test_wizard_saves_are_labelled_build_in_version_history() -> None:
     """Version history showed "paste" for a deck the wizard built."""
     handlers = BUILD[BUILD.index('closest("#buildSaveDeck")') :]
-    assert handlers.count('message: "build"') == 2
+    assert handlers.count("_buildDeckBody(name)") == 2
+    assert 'message: "build"' in _fn(BUILD, "_buildDeckBody")
 
 
 def test_saved_message_opens_the_deck() -> None:

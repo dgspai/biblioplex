@@ -437,7 +437,7 @@ async def upload_deck(
     err = _decklist_error(decklist)
     if err:
         return _scryfall_error(422, "bad_request", err)
-    urls = {
+    urls: dict[str, Any] = {
         "deckbox_url": deckbox_url,
         "moxfield_url": moxfield_url,
         "archidekt_url": archidekt_url,

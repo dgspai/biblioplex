@@ -28,17 +28,15 @@ def _run(tmp_path: Path, expr: str, **state: object) -> object:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
-    names = ("_themes", "_themeLabel", "_THEME_MAX_CARDS", "_THEME_IDEAS", "_FOCUS_META_TAGS",
-             "_tagReadability", "_selClass")
+    names = ("_themes", "_themeLabel", "_selClass")
     js = (
         f"const _build = {{themes: {json.dumps(state.get('themes', []))}}};\n"
         f"const _buildThemeCards = {json.dumps(state.get('cards', {}))};\n"
-        f"const _buildIdeas = {json.dumps(state.get('ideas', {}))};\n"
         f"const _buildOtagSel = new Set({json.dumps(state.get('inc', []))});\n"
         f"const _buildOtagNot = new Set({json.dumps(state.get('exc', []))});\n"
         + _fn("escapeHtml", CORE)
         + "".join(map(_const, names))
-        + _fn("_themeMatch") + _fn("_themeChip") + _fn("_themeIdeas")
+        + _fn("_themeMatch") + _fn("_themeChip")
         + f"console.log(JSON.stringify({expr}));"
     )
     script = tmp_path / "t.js"
@@ -48,13 +46,16 @@ def _run(tmp_path: Path, expr: str, **state: object) -> object:
     return json.loads(proc.stdout)
 
 
-def test_ideas_skip_junk_and_generic_tags_and_lead_with_the_rarest(tmp_path: Path) -> None:
-    total = {"draw": 4617, "alliteration": 4580, "funny ruling": 18, "dnd": 40, "alt-commander": 166,
-             "voting": 37, "repeatable-treasures": 223, "drain-life": 50, "life drain": 50, "gone": 0}
-    ideas = {"tags": list(total), "owned": {}, "total": total}
-    got = _run(tmp_path, "_themeIdeas()", ideas=ideas)
-    assert got == ["voting", "life drain", "repeatable-treasures"]  # synonyms show once
-    assert _run(tmp_path, "_themeIdeas()", ideas=ideas, themes=["voting"]) == got[1:]
+def test_ideas_come_from_the_server() -> None:
+    ideas = _fn("_renderThemeIdeas")
+    assert "/commanders/themes?name=" in ideas and "data-build-theme-add" in ideas
+    assert "!_themes().includes(i.theme)" in ideas
+
+
+def test_card_types_and_off_turn_draw_can_be_found_as_themes() -> None:
+    assert '_PLAIN_THEMES = ["draw on any turn", ..._BUILD_TYPES]' in BUILD
+    assert "_PLAIN_THEMES.filter(" in BUILD
+    assert '(t) => `theme:"${t}"`' in _fn("_runBuildSearch")
 
 
 def test_chip_counts_deck_cards_and_can_be_removed(tmp_path: Path) -> None:
@@ -104,8 +105,10 @@ def test_a_tapped_theme_filters_the_cut_list_and_the_deck_panel() -> None:
     assert "_themeMatch(e.name)" in _fn("_renderDeckPanel")
 
 
-def test_loading_a_saved_deck_of_the_same_commander_keeps_themes_and_target() -> None:
+def test_a_saved_deck_brings_its_plan_and_one_without_keeps_the_drafts() -> None:
     load = _fn("_loadSavedDeck")
-    keep = load.index("before.cmd === _build.commander")
-    assert load.index("_resetFocus()") < keep
-    assert "_build.themes = before.themes; _build.bracket = before.bracket" in load[keep:]
+    assert load.index("_resetFocus()") < load.index("before.cmd === _build.commander")
+    assert "(meta.themes || []).length ? meta.themes : same.themes" in load
+    assert "meta.target_bracket || same.bracket" in load
+    body = _fn("_buildDeckBody")
+    assert "themes: _themes()" in body and "target_bracket: _build.bracket || null" in body
