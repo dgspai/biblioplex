@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import random
+from typing import Any
 
 import pytest
 
-from biblioplex.decklist.goldfish import run_goldfish
+from biblioplex.decklist.goldfish import mana_per_turn, run_goldfish
 
 
 def _pool(spells_cmc: list[int], lands: int) -> list[tuple[str, int | None, bool]]:
@@ -209,7 +210,32 @@ def test_ramp_adds_mana_from_the_turn_after_it_is_cast() -> None:
     pool = [("Forest", 0, True)] * 5 + [("Rock", 1, False)] * 5
     kw = {"sims": 40, "turns": 3, "hand_size": 7, "keep_land_min": 0, "keep_land_max": 7}
     flat = run_goldfish(pool, rng=random.Random(1), **kw)
-    ramped = run_goldfish(pool, rng=random.Random(1), ramp={"Rock"}, **kw)
+    ramped = run_goldfish(pool, rng=random.Random(1), ramp={"Rock": 1}, **kw)
     assert flat.avg_mana_by_turn == flat.avg_lands_in_play_by_turn
     assert ramped.avg_mana_by_turn[0] == ramped.avg_lands_in_play_by_turn[0]
     assert ramped.avg_mana_by_turn[1] == ramped.avg_lands_in_play_by_turn[1] + 1
+
+
+@pytest.mark.parametrize(("type_line", "text", "made"), [
+    ("Artifact", "{T}: Add {C}{C}{C}.", 3),
+    ("Artifact", "{T}: Add three mana of any one color.", 3),
+    ("Artifact", "{1}, {T}: Add {U}{B}.", 1),
+    ("Artifact", "{T}: Add {C}{C}.\n{2}, {T}, Sacrifice this artifact: Draw two cards.", 2),
+    ("Artifact", "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.", 1),
+    ("Artifact", "{T}, Sacrifice this artifact: Add {C}{C}{C}.", 1),
+    ("Artifact Creature", "{T}: Add {R} or {G}.", 1),
+    ("Instant", "Add {B}{B}{B}.", 1),
+    ("Sorcery", "Search your library for a basic land card.", 1),
+])
+def test_ramp_counts_the_mana_it_makes_each_turn(type_line: str, text: str, made: int) -> None:
+    assert mana_per_turn(type_line, text) == made
+
+
+def test_a_bigger_rock_adds_more_mana() -> None:
+    pool = [("Land", 0, True)] * 30 + [("Lotus", 1, False)] * 30
+    kw: dict[str, Any] = {"sims": 50, "turns": 3, "hand_size": 7}
+    one, three = (
+        run_goldfish(pool, rng=random.Random(1), ramp={"Lotus": n}, **kw).avg_mana_by_turn[2]
+        for n in (1, 3)
+    )
+    assert three > one + 1

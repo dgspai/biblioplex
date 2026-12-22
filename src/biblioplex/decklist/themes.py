@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 _CONTAINED = 0.95
+_TOO_COMMON = 0.75  # a theme on more of the card pool than this tells no cards apart
 
 # Rarer tags describe one card ("gives-miracle"); commoner ones describe nothing ("draw").
 COMMANDER_TAGS_SQL = (
@@ -74,15 +75,23 @@ def commander_tags(rows: Iterable[Any]) -> CommanderTags:
     return CommanderTags(head, {t: float(w) for t, (w, _) in kept.items()}, of)
 
 
-_TYPE_IDEAS = ("instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
+_TYPE_IDEAS = {
+    t: re.compile(rf"\b{t[:-1]}({t[-1]}s?|ies)\b")
+    for t in ("instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
+}
 _DRAW_COUNT_RE = re.compile(r"\bmiracle\b|\b(second|third) card\b|\bwhenever you draw\b", re.I)
 
 
 def theme_ideas(texts: Iterable[str | None], tags: CommanderTags, limit: int = 12) -> list[str]:
     """Themes to offer for a commander: card types it names, off-turn draw, then its tags."""
     text = "\n".join(t for t in texts if t).lower()
-    ideas = [t for t in _TYPE_IDEAS if re.search(rf"\b{t}\b", text)]
+    ideas = [t for t, named in _TYPE_IDEAS.items() if named.search(text)]
     if _DRAW_COUNT_RE.search(text):
         ideas.append("draw on any turn")
     heads: Mapping[str, None] = dict.fromkeys(tags.head.values())
     return [*ideas, *heads][:limit]
+
+
+def telling(carriers: Mapping[str, int], pool: int) -> list[str]:
+    """The themes that single cards out, given how many of the ``pool`` carry each."""
+    return [t for t, n in carriers.items() if n <= _TOO_COMMON * pool]

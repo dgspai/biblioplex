@@ -32,7 +32,8 @@ class _FakeResult:
 def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
                            type_line="Artifact", mana_cost="{3}", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
-                           favorite=favorite, theme_0=name == "Sol Ring")
+                           favorite=favorite, theme_0=name == "Sol Ring", oracle_search="",
+                           produced_mana=None)
 
 
 SLIM = [_slim(50, "Skirk Prospector"), _slim(51, "Goblin Recruiter"), _slim(52, "Sol Ring", 1),
@@ -51,6 +52,7 @@ class _FakeConn:
         self._deck_rows = deck_rows
         self._finish = [SimpleNamespace(oracle_id=UUID(int=1051), n=2)]
         self.sql: dict[str, str] = {}
+        self.carriers = 5  # of a 100-card pool, per theme
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
         sql = str(stmt)
@@ -58,6 +60,8 @@ class _FakeConn:
             return _FakeResult(self._deck_rows)
         if "color_identity" in sql and "LOWER(name)" in sql:
             return _FakeResult([SimpleNamespace(oracle_id=UUID(int=1001), color_identity=["R"])])
+        if "theme_pool" in sql:
+            return _FakeResult([(100, *[self.carriers] * sql.count("FILTER"))])
         routes = (
             ("synergy", "AS oids", SYNERGY),
             ("finish", "FROM combos", self._finish),
@@ -214,6 +218,9 @@ async def test_themes_and_combo_finishers_reach_the_score(app: FastAPI) -> None:
     cards = {c["name"]: c for c in r.json()["sections"][1]["cards"]}
     assert cards["Sol Ring"]["reason"] == "synergy treasure"
     assert cards["Goblin Recruiter"]["reason"] == "completes 2 combos"
+    conn.carriers = 95  # a theme most of the pool carries lifts nothing
+    r = await _post(app, conn, {"decklist": DECK, "focus": ["synergy-treasure"]})
+    assert "synergy treasure" not in {c["reason"] for s in r.json()["sections"] for c in s["cards"]}
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from biblioplex.decklist.cast_trigger import cast_trigger
+from biblioplex.decklist.dead_cards import DEAD_TEXT
 from biblioplex.decklist.recommendations import Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
@@ -26,9 +27,13 @@ from ._common import (
     DECKLIST_MAX_LEN,
     _commander_name,
     _curve_deltas,
+    _dead_code,
+    _has_wastes,
     _is_land,
     _resolve_commanders,
+    _spell_pool_q,
     _tally,
+    _telling_themes,
     _union_ci,
 )
 
@@ -102,12 +107,6 @@ class RecommendationsRequest(BaseModel):
 router = APIRouter(prefix="/decks", tags=["decks"])
 
 
-def _default_q(ci: list[str] | None) -> str:
-    if ci is None:
-        return "f:commander -t:land"
-    return f"f:commander id<={''.join(ci).lower() or 'c'} -t:land"
-
-
 @router.post(
     "/recommendations",
     summary="Cards that fit the deck, scored 0-100",
@@ -117,7 +116,9 @@ def _default_q(ci: list[str] | None) -> str:
         "tags counted once, rare ones weighted up, lifted by `focus` themes and by "
         "completing a combo) + 30 fit "
         "(fills slots and mana values under target) + 20 likeness (embedding similarity "
-        "to the deck's spells) + 15 popularity (EDHREC rank). "
+        "to the deck's spells) + 15 popularity (EDHREC rank). A theme most of the pool "
+        "carries lifts nothing. A card that makes no mana or finds no land in this deck "
+        "scores 0 and says so in `reason`. "
         "`score_parts` gives each part on 0-1. Cards are filed under their stronger "
         "signal: `commander`, `similar`, else `staples`; best first, with a "
         "short `reason`. `limit` is per section."
@@ -154,7 +155,7 @@ async def decklist_recommendations(
             cmd_oids = [str(c.oracle_id) for c in found]
             trigger = cast_trigger(getattr(c, "oracle_search", None) for c in found)
 
-        q = body.q if body.q and body.q.strip() else _default_q(ci)
+        q = body.q if body.q and body.q.strip() else _spell_pool_q(ci)
         default_filter = getattr(request.app.state, "search_default_filter", None)
         if default_filter:
             q = f"({q}) {default_filter}"
@@ -181,6 +182,8 @@ async def decklist_recommendations(
             for r in (await conn.execute(text(_LIKE_SQL), {"seed_oids": seed_oids})).all()
         }
         focus = [compile_theme(t, CARDS) for t in body.focus]
+        scored = set(await _telling_themes(conn, body.focus, ci))
+        has_wastes = _has_wastes(sections.main)
         finish: dict[str, int] = {}
         if body.bracket is None or body.bracket >= _COMBO_BRACKET:
             for r in (await conn.execute(text(_FINISH_SQL), {"deck_oids": deck_oids})).all():
@@ -197,6 +200,7 @@ async def decklist_recommendations(
         slim = sa.select(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
             CARDS.c.cmc, CARDS.c.mana_cost, CARDS.c.type_line, CARDS.c.edhrec_rank,
+            CARDS.c.oracle_search, CARDS.c.produced_mana,
             CARDS.c.id.in_(staples).label("staple"),
             _IS_FAVORITE.label("favorite"),
             *(clause.label(f"theme_{i}") for i, clause in enumerate(focus)),
@@ -221,9 +225,12 @@ async def decklist_recommendations(
                 synergy=tags.synergy(oid), likeness=sim, tags=tags.hits(oid), seeds=seeds,
                 staple=bool(r.staple),
                 favorite=bool(r.favorite),
-                themes=[t for i, t in enumerate(body.focus) if getattr(r, f"theme_{i}")],
+                themes=[
+                    t for i, t in enumerate(body.focus) if t in scored and getattr(r, f"theme_{i}")
+                ],
                 combos=finish.get(oid, 0),
                 triggers=trigger(r.type_line or "", r.cmc) if trigger else None,
+                dead=DEAD_TEXT.get(_dead_code(r, ci, has_wastes), ""),
             ))
         ranked = rank_sections(
             candidates, deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit

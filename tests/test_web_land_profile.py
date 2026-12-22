@@ -133,3 +133,19 @@ def test_scoreboard_land_tile_uses_the_land_target() -> None:
 def test_stack_buttons_are_tappable() -> None:
     rule = CSS[CSS.index(".build-stack-qty, .build-stack-ctl button {") :][:300]
     assert "min-height: 28px" in rule and "min-width: 28px" in rule
+
+
+def test_colourless_decks_get_no_colour_radar() -> None:
+    assert "if (_colourless()) return;" in _fn(BUILD, "_renderLandRadar")
+    assert "sources ? `" in _fn(BUILD, "_renderReviewSummary")
+
+
+def test_the_first_tap_on_a_pick_of_ours_clears_it() -> None:
+    tap = BUILD[BUILD.index('const facet = e.target.closest("[data-land-facet]")') :][:600]
+    assert "if (!_buildLandAuto || !_buildLandSel.delete(f)) _cycleSel(" in tap
+    assert tap.index("_cycleSel(") < tap.index("_buildLandAuto = false")
+
+
+def test_one_colour_lands_read_the_same_in_the_goal_and_the_chip() -> None:
+    assert 'k === "utility" ? "mono" : k' in _fn(BUILD, "_buildLandGoalsHtml")
+    assert 'utility: ["mono"]' in BUILD

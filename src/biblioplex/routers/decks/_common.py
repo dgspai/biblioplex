@@ -19,14 +19,19 @@ from typing import Any
 from uuid import UUID
 
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from biblioplex.classify.rules import LABELS
 from biblioplex.decklist.commander_cost import SpellCost, spell_cost
+from biblioplex.decklist.dead_cards import dead_code
 from biblioplex.decklist.evaluate import land_target, role_targets
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import DeckSections, parse_sections, subtract_entries
+from biblioplex.decklist.themes import telling
+from biblioplex.dsl.cards_table import CARDS
+from biblioplex.dsl.compiler import compile_ast, compile_theme
+from biblioplex.dsl.parser import parse
 from biblioplex.errors import ErrorEnvelope
 from biblioplex.errors import scryfall_error as _scryfall_error
 
@@ -125,6 +130,41 @@ def _is_land(row: Any) -> bool:
                 front_type = front.get("type_line") or ""
                 return bool(_LAND_TYPE_RE.search(front_type))
     return bool(_LAND_TYPE_RE.search(getattr(row, "type_line", None) or ""))
+
+
+def _spell_pool_q(ci: list[str] | None) -> str:
+    """Every spell a commander of this identity may play, as a search."""
+    if ci is None:
+        return "f:commander -t:land"
+    return f"f:commander id<={''.join(ci).lower() or 'c'} -t:land"
+
+
+async def _telling_themes(conn: Any, focus: Sequence[str], ci: list[str] | None) -> list[str]:
+    """The ``focus`` themes worth scoring: "artifact" says nothing in a colourless deck."""
+    if not focus:
+        return []
+    pool, *carriers = (await conn.execute(
+        select(
+            func.count().label("theme_pool"),
+            *(func.count().filter(compile_theme(t, CARDS)) for t in focus),
+        ).where(compile_ast(parse(_spell_pool_q(ci)), CARDS))
+    )).one()
+    return telling(dict(zip(focus, carriers, strict=True)), pool)
+
+
+def _dead_code(row: Any, ci: list[str] | None, has_wastes: bool) -> str:
+    return dead_code(
+        row.type_line or "",
+        getattr(row, "oracle_search", None) or "",
+        produced=getattr(row, "produced_mana", None),
+        labels=row.predicted_labels or [],
+        ci=ci,
+        has_wastes=has_wastes,
+    )
+
+
+def _has_wastes(entries: Sequence[DeckEntry]) -> bool:
+    return any(e.name.lower().endswith("wastes") and _BASIC_NAME.match(e.name) for e in entries)
 
 
 def _cmc_bucket(cmc: Any) -> str:

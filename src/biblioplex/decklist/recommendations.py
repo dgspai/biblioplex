@@ -10,6 +10,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from biblioplex.dsl.compiler import THEME_TYPES
+
 from .cuts import _curve_key
 
 # ponytail: hand-set weights (sum 100); tune against real builds if they mislead.
@@ -37,6 +39,7 @@ class Candidate:
     themes: Sequence[str] = field(default_factory=list)  # chosen deck themes it carries
     combos: int = 0  # combos it would complete with the deck
     triggers: bool | None = None  # sets off the commander's cast trigger; None: it has none
+    dead: str = ""  # why it does nothing in this deck; it scores 0
 
 
 def similar_reason(seed_names: Sequence[str]) -> str:
@@ -46,7 +49,8 @@ def similar_reason(seed_names: Sequence[str]) -> str:
 
 
 def tags_reason(tags_rarest_first: Sequence[str]) -> str:
-    return tags_rarest_first[0].replace("-", " ") if tags_rarest_first else ""
+    """The rarest tag; the type line beside it already names the card types."""
+    return next((t.replace("-", " ") for t in tags_rarest_first if t not in THEME_TYPES), "")
 
 
 def _combos_reason(n: int) -> str:
@@ -128,6 +132,8 @@ def rank_sections(
             continue
         if c.favorite:
             key = "favorites"
+        if c.dead:
+            score, reason = 0, c.dead
         card = {"id": c.id, "score": score, "score_parts": parts, "reason": reason}
         buckets[key].append((-score, c.edhrec_rank or math.inf, c.name, card))
     return [

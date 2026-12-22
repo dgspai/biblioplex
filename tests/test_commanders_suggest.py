@@ -196,3 +196,13 @@ async def test_suggest_projection_applied(app: FastAPI) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert set(body["data"][0].keys()) == {"name", "color_identity"}
+
+
+async def test_suggest_colourless_binds_an_empty_identity(app: FastAPI) -> None:
+    conn = FakeConn(rows=[_row(KRENKO)])
+    _override(app, conn)
+    async for c in client(app):
+        resp = await c.get("/commanders/suggest", params={"colors": "C"})
+    assert resp.status_code == 200
+    params = conn.executed[-1][1]
+    assert params is not None and params["ci"] == []

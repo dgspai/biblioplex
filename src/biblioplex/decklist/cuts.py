@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable
 from typing import Any
 
 from .cast_trigger import CardTest
+from .dead_cards import DEAD_TEXT
 from .legality import Violation
 
 _COMMANDER_DECK_SIZE = 100
@@ -67,7 +68,6 @@ def _curve_key(cmc: float | None) -> str | None:
 def _free_cuts(
     cards: list[dict[str, Any]],
     violations: Iterable[Violation],
-    commander_ci: list[str] | None,
 ) -> list[dict[str, Any]]:
     qty = {c["name"].lower(): c["qty"] for c in cards}
     flags = [
@@ -82,19 +82,12 @@ def _free_cuts(
         for v in violations
         if v.reason in _FREE_CUT_REASONS
     ]
-    if commander_ci is not None:
-        usable = set(commander_ci) | {"C"}
-        for c in cards:
-            made = set(c.get("produced_mana") or [])
-            if c["is_land"] and made and not made & usable:
-                flags.append(
-                    {
-                        "name": c["name"],
-                        "reason": "no_usable_mana",
-                        "detail": "makes no mana your commander allows",
-                        "cut": c["qty"],
-                    }
-                )
+    flagged = {f["name"] for f in flags}
+    flags += [
+        {"name": c["name"], "reason": dead, "detail": DEAD_TEXT[dead], "cut": c["qty"]}
+        for c in cards
+        if (dead := c.get("dead")) and c["name"] not in flagged
+    ]
     return flags
 
 
@@ -220,7 +213,6 @@ def suggest_cuts(
     counts: dict[str, int],
     targets: dict[str, int],
     curve_deltas: dict[str, int],
-    commander_ci: list[str] | None,
     violations: Iterable[Violation],
     combo_names: set[str],
     missing: set[str],
@@ -285,7 +277,7 @@ def suggest_cuts(
         "object": "deck_cuts",
         "total": total,
         "over": max(0, total - _COMMANDER_DECK_SIZE),
-        "flags": _free_cuts(cards, violations, commander_ci),
+        "flags": _free_cuts(cards, violations),
         "slots": slots,
         "ranked": ranked,
     }

@@ -96,7 +96,7 @@ function _saveBuild() {
 
 // Search-panel options, keyed by control id; remembered across sessions.
 const BUILD_PREFS_KEY = "bx.build.prefs.v1";
-const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsFav: false, bsSort: "top", dlView: "list", dlSort: "cmc", cutSort: "score", recView: "list" };
+const _BUILD_PREF_DEFAULTS = { bsLegal: true, bsSlot: true, bsHide: true, bsOwned: false, bsWish: false, bsFav: false, bsSort: "top", dlView: "list", dlSort: "cmc", cutSort: "score", recView: "list" };
 function _loadBuildPrefs() {
   try {
     const s = JSON.parse(localStorage.getItem(BUILD_PREFS_KEY)) || {};
@@ -552,7 +552,7 @@ const _LAND_MIX = {
 const _TAPLAND_CAP = 6;
 const _LAND_GAP_FACETS = {
   fetch: ["fetch"], dual: ["dual"], tri: ["tri"], rainbow: ["five"],
-  utility: ["mono", "utility"], colorless: ["colorless"],
+  utility: ["mono"], colorless: ["colorless"],
 };
 function _buildLandTarget() {
   return (_buildAnalysis && _buildAnalysis.land_target) || 37;
@@ -562,7 +562,9 @@ function _buildLandsHave() {
   const a = _buildAnalysis || {};
   return ((a.counts && a.counts.land) || 0) + ((a.lands && a.lands.mdfc) || 0);
 }
+const _colourless = () => !!_buildCmdCard && !(_buildCI() || []).length;
 function _buildLandMix() {
+  if (_colourless()) return { basic: 0 };  // any land pays its costs, so only the total matters
   const n = (_buildCI() || []).length;
   const mix = { ..._LAND_MIX[Math.min(5, Math.max(1, n))] };
   mix.basic += _buildLandTarget() - 37;
@@ -574,7 +576,7 @@ function _buildLandGoalsHtml() {
   const mix = _buildLandMix();
   const fmt = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
-    .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k} ${have[k] || 0}/${mix[k]}</span>`)
+    .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k === "utility" ? "mono" : k} ${have[k] || 0}/${mix[k]}</span>`)
     .join(" · ");
   const cd = (_buildAnalysis && _buildAnalysis.curve_deltas) || {};
   const over = Object.keys(cd).filter((k) => cd[k] > 0).map((k) => `MV${k} +${cd[k]}`).join(", ");
@@ -583,7 +585,7 @@ function _buildLandGoalsHtml() {
   const mdfc = l.mdfc ? ` <span class="help">(MDFCs ${fmt(l.mdfc)})</span>` : "";
   return `<p class="build-slot-goals">lands ${fmt(_buildLandsHave())} / ${_buildLandTarget()}${mdfc} · `
     + `<span class="${(l.taplands || 0) > _TAPLAND_CAP ? "land-short" : ""}">tapped ${tapped}</span></p>`
-    + `<p class="build-land-mix">${cats}</p>`
+    + (cats ? `<p class="build-land-mix">${cats}</p>` : "")
     + (over ? `<p class="help">Curve over at ${escapeHtml(over)}</p>` : "");
 }
 // Facets for the category furthest under target; untapped only when over the tapland cap.
@@ -903,6 +905,7 @@ ${slotPred === "t:land" ? "" : `<div id="buildTypeChips" class="build-themes"></
       <div class="build-search-opts">
         ${slotChk}
         <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned</label>
+        <label><input type="checkbox" id="bsWish"${on("bsWish")}> Wishlist</label>
         <label><input type="checkbox" id="bsFav"${on("bsFav")}> Favorites</label>
         <label><input type="checkbox" id="bsHide"${on("bsHide")}> Not in deck</label>
         <label><input type="checkbox" id="bsLegal"${on("bsLegal")}> Legal</label>
@@ -973,7 +976,8 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
   const themes = _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `theme:"${t}"`);
   const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
   for (const p of [themes, types]) if (p) parts.push(p);
-  if ($("#bsOwned") && $("#bsOwned").checked) parts.push("is:owned");
+  const from = [["#bsOwned", "is:owned"], ["#bsWish", "is:wanted"]].filter(([id]) => $(id) && $(id).checked).map(([, term]) => term);
+  if (from.length) parts.push(_fAny(from));
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
   if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
@@ -1224,10 +1228,8 @@ function _renderBuildStep1(body) {
       <button type="button" id="buildLoadPaste">Load list</button>
     </details>
     ${_build.commander ? _buildSearchPanelHtml(null, false) : ""}`;
-  // Top commanders for the fragment (is:commander, EDHREC-ranked), so
-  // "Radagast" surfaces even when far down the colours-based suggest list.
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
-    async (q) => (await api(`/cards/search?q=${encodeURIComponent("is:commander " + q)}&order=edhrec&limit=10&projection=name`)).data.map((c) => c.name),
+    async (q) => (await _commanderNames(q)).slice(0, 10),
     _setCommander);
   _renderThemes();
   _fillSavedDecks();
@@ -1252,14 +1254,25 @@ function _cmdError(html) {
   const el = $("#buildCmdError");
   if (el) el.innerHTML = html && `<p class="state-error" role="alert">${html}</p>`;
 }
+const _plainName = (s) => s.normalize("NFD").replace(/[\p{M}'’]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase();
+const _holdsWords = (name, q) => _plainName(q).split(/\s+/).every((w) => _plainName(name).includes(w));
+// Legal commanders for a typed name: names holding every word, then near spellings, each by EDHREC rank.
+async function _commanderNames(q) {
+  const names = (await api(`/cards/search?q=${encodeURIComponent("is:commander f:commander " + q)}&order=edhrec&projection=name`)).data.map((c) => c.name);
+  const holds = names.filter((n) => _holdsWords(n, q));
+  return [...holds, ...names.filter((n) => !holds.includes(n))];
+}
 // The one way to set the commander: resolve first (an unresolved name used to fail
 // steps later), then store the card's own name.
 async function _setCommander(name) {
   const v = name.trim();
   _cmdError("");
-  const card = v ? await api(`/cards/named?fuzzy=${encodeURIComponent(v)}`).catch(() => null) : null;
+  const names = v ? await _commanderNames(v).catch(() => []) : [];
+  // A near spelling is only offered: "Sol Ring" must not set whoever sounds like it.
+  const pick = names.find((n) => n.toLowerCase() === v.toLowerCase()) || names.find((n) => _holdsWords(n, v));
+  const card = pick ? await api(`/cards/named?exact=${encodeURIComponent(pick)}`).catch(() => null) : null;
   if (v && !card) {
-    _cmdError(`Couldn't find a card called “${escapeHtml(v)}”. Check the spelling, or pick one from the suggestions.`);
+    _cmdError(`Couldn't find a commander called “${escapeHtml(v)}”. Check the spelling, or pick one from the suggestions.`);
     return;
   }
   const next = card ? card.name : "";
@@ -1420,6 +1433,7 @@ function _refreshLandGoals() {
   if ($("#buildRadar")) _renderLandRadar();
 }
 async function _renderLandRadar() {
+  if (_colourless()) return;  // no colours to balance
   await symbolsReady;
   const html = _renderManaRadar((_buildAnalysis && _buildAnalysis.pips) || {}, await _buildManaSources());
   const el = $("#buildRadar");
@@ -1459,23 +1473,25 @@ function _renderComboPanel(present, near) {
   const presentTitle = (c) => (c.cards || []).map(escapeHtml).concat((c.requires || []).map((r) =>
     (r.in_deck || []).length ? escapeHtml(r.in_deck.slice(0, r.quantity).join(" + ")) : _comboReqLabel(r))).join(" + ");
   const ul = (rows) => `<ul class="build-combos">${rows.join("")}</ul>`;
-  // Combos wanting the same card are one decision: the first shows, the rest fold under it.
-  const byNeed = (combos, add) => {
+  // Combos sharing a key are one decision: the first shows, the rest fold under it.
+  const fold = (combos, keyOf, row, more) => {
     const sets = new Map();
     for (const c of combos) {
-      const key = needOf(c);
+      const key = keyOf(c);
       sets.set(key, [...(sets.get(key) || []), c]);
     }
-    return [...sets].map(([need, [first, ...more]]) => nearRow(first, add) + (more.length
-      ? `<li><details class="build-combos-more"><summary>${more.length} more with ${need}</summary>${ul(more.map((c) => nearRow(c, false)))}</details></li>` : ""));
+    return [...sets].map(([key, [first, ...rest]]) => row(first, true) + (rest.length
+      ? `<li><details class="build-combos-more"><summary>${rest.length} more with ${more || key}</summary>${ul(rest.map((c) => row(c, false)))}</details></li>` : ""));
   };
+  const byNeed = (combos, add) => fold(combos, needOf, (c, first) => nearRow(c, add && first));
   const group = (label, total, rows) => {
     if (!rows.length) return "";
     const rest = rows.slice(shown);
     return `<h4 class="build-combos-h">${label} · ${total}</h4>${ul(rows.slice(0, shown))}`
       + (rest.length ? `<details class="build-combos-more"><summary>${rest.length} more</summary>${ul(rest)}</details>` : "");
   };
-  const html = group("In the deck", present.length, present.map((c) => _comboLink(c, presentTitle(c))))
+  const html = group("In the deck", present.length,
+    fold(present, (c) => (c.results || []).join() || c.id, (c) => _comboLink(c, presentTitle(c)), "the same result"))
     + group("From your collection", owned.length, byNeed(owned, true))
     + group("Missing cards", buy.length, byNeed(buy, false));
   return html ? `<h3>Combos</h3>${html}` : "";
@@ -1497,7 +1513,7 @@ function _buildSaveRowHtml() {
 
 const _CUT_FLAG_LABEL = {
   over_max_copies: "extra copies", color_identity: "off colour",
-  not_legal: "not legal", no_usable_mana: "no usable mana",
+  not_legal: "not legal", no_usable_mana: "no usable mana", no_land_to_find: "finds no land",
 };
 // One signal per deck row: a rule break, else (over 100) the top cut reason
 // for just enough ranked cards to cover what the free cuts leave.
@@ -1767,13 +1783,13 @@ async function _renderReviewSummary() {
   const lands = (a.counts && a.counts.land) || 0;
   // Same inputs as step 6: await the glyph fetch, then the mana-source tally.
   await symbolsReady;
-  const sources = await _buildManaSources();
+  const sources = _colourless() ? null : await _buildManaSources();
   const el2 = $("#buildReviewSummary");
   if (!el2) return;  // navigated away while tallying sources
   el2.innerHTML = `
-    <div class="build-review-block"><h3>Colour balance</h3>
+    ${sources ? `<div class="build-review-block"><h3>Colour balance</h3>
       <p class="help">Mana base: <strong>${lands}</strong> / ${_buildLandTarget()} lands.</p>
-      ${_renderManaRadar(a.pips || {}, sources)}</div>
+      ${_renderManaRadar(a.pips || {}, sources)}</div>` : ""}
     ${unresolved}
     ${invBlock}`;
   _renderFinishCost(a.missing_cards);
@@ -2007,8 +2023,10 @@ buildPaneEl.addEventListener("click", async (e) => {
   const facet = e.target.closest("[data-land-facet]");
   if (facet) {
     const f = facet.dataset.landFacet;
+    // A pick of ours clears on the first tap; only the user's own go on to exclude.
+    if (!_buildLandAuto || !_buildLandSel.delete(f)) _cycleSel(_buildLandSel, _buildLandNot, f);
     _buildLandAuto = false;
-    facet.outerHTML = (_cycleSel(_buildLandSel, _buildLandNot, f), _landFacetChip(f));
+    facet.outerHTML = _landFacetChip(f);
     await _runBuildSearch();
     return;
   }

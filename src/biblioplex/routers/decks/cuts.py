@@ -26,10 +26,13 @@ from ._common import (
     _commander_name,
     _compute_deck_inventory_coverage,
     _curve_deltas,
+    _dead_code,
+    _has_wastes,
     _is_land,
     _legality_body_entries,
     _resolve_commanders,
     _tally,
+    _telling_themes,
     _union_ci,
 )
 from .combos import _COMBOS_SUBSET_SQL
@@ -74,7 +77,7 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     summary="Cut suggestions for a deck over 100",
     description=(
         "Free cuts (extra copies, colour-identity breaks, illegal cards, "
-        "lands that make no mana the commander allows), every role slot "
+        "cards that make no mana or find no land in this deck), every role slot "
         "with its count, target and cards, and cards ranked (lands only past "
         "the land target) most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
@@ -121,6 +124,7 @@ async def decklist_cuts(
         combo_names: set[str] = set()
         shared: dict[str, int] = {}
         themes: dict[str, list[str]] = {tag: [] for tag in body.focus}
+        scored = await _telling_themes(conn, body.focus, commander_ci)
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
         theme_dist: dict[str, float] = {}
         if deck_oids:
@@ -178,6 +182,7 @@ async def decklist_cuts(
         commanders=commanders,
     )
 
+    has_wastes = _has_wastes(entries)
     cards = []
     for key, qty in qty_by_lower.items():
         row = rows_by_lower.get(key)
@@ -193,7 +198,7 @@ async def decklist_cuts(
                 "cost": t.cost(row.type_line or "", row.cmc, row.mana_cost),
                 "type_line": row.type_line,
                 "land_profile": row.land_profile,
-                "produced_mana": getattr(row, "produced_mana", None),
+                "dead": _dead_code(row, commander_ci, has_wastes),
                 "edhrec_rank": getattr(row, "edhrec_rank", None),
             }
         )
@@ -203,13 +208,12 @@ async def decklist_cuts(
         counts=t.counts,
         targets=t.targets,
         curve_deltas=_curve_deltas(t.curve),
-        commander_ci=commander_ci,
         violations=verdict.violations,
         combo_names=combo_names,
         missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
         commander_tags=shared,
         total=sum(e.qty for e in entries),
-        focus_tags={n.lower() for names in themes.values() for n in names},
+        focus_tags={n.lower() for tag in scored for n in themes[tag]},
         similar=similar,
         theme_dist=theme_dist,
         land_target=t.land_target,

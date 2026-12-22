@@ -1,0 +1,48 @@
+"""Cards that do nothing in a deck: the one rule suggestions and Cut share. Pure."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Sequence
+
+DEAD_TEXT = {
+    "no_usable_mana": "makes no mana here",
+    "no_land_to_find": "finds no land here",
+}
+
+_IDENTITY_MANA = "in your commander's color identity"
+_SEARCH_RE = re.compile(r"search your library for ([^.]*?\bcards?\b(?: or [^.,]*\bcard\b)?)", re.I)
+_BASIC_RE = re.compile(r"(?:an?|up to \w+|\w+) basic land cards?", re.I)
+_COLOR_OF_TYPE = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R", "forest": "G"}
+# A body or an equipment still does its job when the search finds nothing.
+_OTHER_JOB_RE = re.compile(r"\b(creature|equipment|vehicle)\b", re.I)
+
+
+def _finds_a_land(target: str, ci: Collection[str], has_wastes: bool) -> bool:
+    if _BASIC_RE.fullmatch(target):
+        return bool(ci) or has_wastes
+    colors = {c for word, c in _COLOR_OF_TYPE.items() if re.search(rf"\b{word}\b", target, re.I)}
+    return not colors or bool(colors & set(ci))
+
+
+def dead_code(
+    type_line: str,
+    text: str,
+    *,
+    produced: Sequence[str] | None,
+    labels: Sequence[str],
+    ci: Collection[str] | None,
+    has_wastes: bool,
+) -> str:
+    """A ``DEAD_TEXT`` key, or "" for a card that works. ``ci`` None: no commander to judge by."""
+    if ci is None:
+        return ""
+    if not ci and _IDENTITY_MANA in text and produced and "C" not in produced:
+        return "no_usable_mana"
+    only_ramp = list(labels) == ["ramp"] and not _OTHER_JOB_RE.search(type_line)
+    if produced or not ("Land" in type_line or only_ramp):
+        return ""
+    targets = _SEARCH_RE.findall(text)
+    if targets and not any(_finds_a_land(t, ci, has_wastes) for t in targets):
+        return "no_land_to_find"
+    return ""

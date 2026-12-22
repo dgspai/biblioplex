@@ -34,6 +34,9 @@ class _Result:
     def all(self) -> list[Any]:
         return self._rows
 
+    def one(self) -> Any:
+        return self._rows[0]
+
     def one_or_none(self) -> Any:
         return self._rows[0] if self._rows else None
 
@@ -44,6 +47,8 @@ class _Conn:
             return _Result([AMINATOU] if params["name"] == AMINATOU.name else [])
         if "AS oids" in str(stmt):
             return _Result(TAGS)
+        if "theme_pool" in str(stmt):
+            return _Result([(100, 20, 1, 9)])
         return _Result([(2, 1, 9), (0, 5, 20), (1, 0, 0)])  # (idea, owned, total), any order
 
 

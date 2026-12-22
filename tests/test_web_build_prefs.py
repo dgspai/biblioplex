@@ -80,3 +80,11 @@ def test_changing_an_option_saves_it() -> None:
     assert "_BUILD_PREF_DEFAULTS" in body and "_saveBuildPrefs()" in body
     assert "_runBuildSearch()" in body  # applies at once; there is no Search button
     assert "bsGo" not in JS
+
+
+def test_wishlist_filters_on_its_own_and_widens_owned() -> None:
+    assert _load_prefs("{}")["bsWish"] is False
+    search = JS[JS.index("async function _runBuildSearch(") :]
+    assert '["#bsOwned", "is:owned"], ["#bsWish", "is:wanted"]' in search
+    assert "parts.push(_fAny(from))" in search
+    assert 'id="bsWish"' in JS
