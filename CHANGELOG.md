@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.48.1 (2026-12-22)
+
+### Bug Fixes
+
+- **decks**: Medallions for colours the deck lacks discount nothing
+  ([#82](https://github.com/dgspai/biblioplex/pull/82),
+  [`0fbddc9`](https://github.com/dgspai/biblioplex/commit/0fbddc9f1308966f18521667ccfc283a60099b80))
+
+
 ## v0.48.0 (2026-12-22)
 
 ### Features
