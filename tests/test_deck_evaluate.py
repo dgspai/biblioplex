@@ -203,6 +203,15 @@ def test_land_target_follows_curve_and_commander_mv() -> None:
     assert land_target({}) == 37
 
 
+def test_ramp_past_the_template_trims_a_big_commanders_lands() -> None:
+    from biblioplex.decklist.evaluate import land_target
+
+    mid = {"2": 20, "3": 20, "4": 10}
+    targets = [land_target(mid, commander_cmc=6, ramp=r) for r in (0, 12, 13, 14, 16, 20, 40)]
+    assert targets == [40, 40, 40, 39, 38, 36, 36]
+    assert land_target(mid, commander_cmc=3, ramp=30) == 37  # cheap commanders follow the curve
+
+
 def test_land_tip_uses_payload_land_target_and_mdfc() -> None:
     counts = {"ramp": 12, "card_advantage": 12, "targeted_disrupt": 12,
               "mass_disrupt": 6, "plan": 30, "land": 34}
@@ -215,7 +224,7 @@ def test_land_tip_uses_payload_land_target_and_mdfc() -> None:
     assert "low_lands" not in _codes(evaluate_deck(a))
     a["land_target"] = 38
     tip = next(t for t in evaluate_deck(a)["tips"] if t["code"] == "low_lands")
-    assert "38" in tip["message"]
+    assert tip["message"] == "Only 34 lands. Aim for 38."
     assert "mandate" not in tip["message"]
 
 

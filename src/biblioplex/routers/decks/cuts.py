@@ -134,13 +134,7 @@ async def decklist_cuts(
             commander_ci = _union_ci(found)
 
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
-        t = _tally(
-            entries,
-            resolved,
-            unresolved,
-            commanders=max(1, len(commanders)),
-            commander_cmc=max((float(getattr(r, "cmc", 0) or 0) for r in commanders), default=0),
-        )
+        t = _tally(entries, resolved, unresolved, sections.commander)
         _, missing_cards = await _compute_deck_inventory_coverage(conn, entries, resolved)
 
         rows_by_lower = {r.input_name.lower(): r.row for r in resolved}

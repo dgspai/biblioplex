@@ -16,13 +16,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
+from biblioplex.decklist.sections import parse_sections
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _decorate, _Engine, get_read_engine
 
 from ._common import (
     _ERROR_RESPONSE,
     DECKLIST_MAX_LEN,
-    _maindeck_entries,
     _resolve_commander_ci,
     _tally,
 )
@@ -81,7 +81,8 @@ async def suggest_decklist(
     if len(decklist) > DECKLIST_MAX_LEN:
         return _scryfall_error(422, "bad_request", "decklist too long")
 
-    entries = _maindeck_entries(decklist)
+    sections = parse_sections(decklist)
+    entries = sections.main
     names = [e.name for e in entries]
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
@@ -96,7 +97,7 @@ async def suggest_decklist(
                 return result
             commander_ci = result
 
-        t = _tally(entries, resolved_rows, unresolved_from_fetch)
+        t = _tally(entries, resolved_rows, unresolved_from_fetch, sections.commander)
 
         # D15.7: fold the per-slot loop into ONE query. `unnest(:labels)`
         # drives a LATERAL top-K over predicted_labels per underfilled

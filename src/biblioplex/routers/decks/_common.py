@@ -14,6 +14,7 @@ Anything used by exactly one endpoint module stays local to that module.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -204,7 +205,7 @@ class _Tally:
         self.cards_out = cards_out
         self.seen_ids = seen_ids
         self.unresolved = unresolved
-        self.land_target = land_target(curve, commander_cmc)
+        self.land_target = land_target(curve, commander_cmc, counts["ramp"])
         self.targets = role_targets(self.land_target, commanders)
         self.deltas = {lab: counts[lab] - target for lab, target in self.targets.items()}
 
@@ -213,10 +214,11 @@ def _tally(
     entries: list[Any],
     resolved_rows: list[Any],
     unresolved_from_fetch: list[str],
-    commanders: int = 1,
-    commander_cmc: float = 0,
+    commanders: Sequence[DeckEntry] = (),
 ) -> _Tally:
-    """Shared tally loop used by /analyze and /suggest.
+    """Shared tally loop for every endpoint that compares a deck to its targets.
+
+    ``commanders`` sets those targets: how many there are, and the highest MV.
 
     Returns a :class:`_Tally` bundling counts, curve, pips, per-card
     output list, the set of resolved ids (for /suggest to exclude
@@ -286,8 +288,12 @@ def _tally(
         cards_out=cards_out,
         seen_ids=seen_ids,
         unresolved=unresolved,
-        commanders=commanders,
-        commander_cmc=commander_cmc,
+        commanders=max(1, len(commanders)),
+        commander_cmc=max(
+            (float(row_by_lower[e.name.lower()].cmc or 0)
+             for e in commanders if e.name.lower() in row_by_lower),
+            default=0,
+        ),
     )
 
 
@@ -549,15 +555,7 @@ async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
     resolved_rows, unresolved_from_fetch = await resolve_and_fetch_deck_rows(
         conn, names
     )
-    rows = {r.input_name.lower(): r.row for r in resolved_rows}
-    cmd = rows.get(sections.commander[0].name.lower()) if sections.commander else None
-    t = _tally(
-        entries,
-        resolved_rows,
-        unresolved_from_fetch,
-        commanders=max(1, len(sections.commander)),
-        commander_cmc=float(getattr(cmd, "cmc", 0) or 0),
-    )
+    t = _tally(entries, resolved_rows, unresolved_from_fetch, sections.commander)
     inventory_summary, missing_cards = await _compute_deck_inventory_coverage(
         conn, entries, resolved_rows
     )
