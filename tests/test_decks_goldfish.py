@@ -203,3 +203,13 @@ async def test_goldfish_oversize_rejected(app: FastAPI, monkeypatch: pytest.Monk
             "/decks/goldfish", json={"decklist": "1 X\n" * (DECKLIST_MAX_LEN // 3)}
         )
     assert resp.status_code == 422
+
+
+def test_ramp_adds_mana_from_the_turn_after_it_is_cast() -> None:
+    pool = [("Forest", 0, True)] * 5 + [("Rock", 1, False)] * 5
+    kw = {"sims": 40, "turns": 3, "hand_size": 7, "keep_land_min": 0, "keep_land_max": 7}
+    flat = run_goldfish(pool, rng=random.Random(1), **kw)
+    ramped = run_goldfish(pool, rng=random.Random(1), ramp={"Rock"}, **kw)
+    assert flat.avg_mana_by_turn == flat.avg_lands_in_play_by_turn
+    assert ramped.avg_mana_by_turn[0] == ramped.avg_lands_in_play_by_turn[0]
+    assert ramped.avg_mana_by_turn[1] == ramped.avg_lands_in_play_by_turn[1] + 1

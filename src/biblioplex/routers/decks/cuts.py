@@ -7,13 +7,16 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.cuts import suggest_cuts
 from biblioplex.decklist.legality import check_legality
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
+from biblioplex.decklist.themes import COMMANDER_TAGS_SQL, commander_tags
+from biblioplex.dsl.cards_table import CARDS
+from biblioplex.dsl.compiler import compile_theme
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
 
@@ -30,23 +33,6 @@ from ._common import (
     _union_ci,
 )
 from .combos import _COMBOS_SUBSET_SQL
-
-# Trivia tags ("card-names", "cycle", "triggered-ability") sit on thousands of
-# cards and would make nearly every card "fit"; only distinctive ones count.
-_DISTINCTIVE_TAG_CARDS = 2000
-_COMMANDER_TAGS_SQL = (
-    "SELECT t.oracle_id, count(DISTINCT t.tag)::int AS n FROM oracle_tags t "
-    "JOIN oracle_tags c ON c.tag = t.tag AND c.oracle_id = ANY(CAST(:cmds AS uuid[])) "
-    "WHERE t.oracle_id = ANY(CAST(:deck_oids AS uuid[])) "
-    "AND (SELECT count(*) FROM oracle_tags x WHERE x.tag = c.tag) <= :max_tag_cards "
-    "AND NOT t.oracle_id = ANY(CAST(:cmds AS uuid[])) "
-    "GROUP BY t.oracle_id"
-)
-_FOCUS_TAGS_SQL = (
-    "SELECT DISTINCT tag, oracle_id FROM oracle_tags "
-    "WHERE tag = ANY(CAST(:focus AS text[])) "
-    "AND oracle_id = ANY(CAST(:deck_oids AS uuid[]))"
-)
 
 # Every nonland pair in the deck: embedding distance, and whether the rules
 # text matches with each card's own name blanked (a functional reprint).
@@ -66,24 +52,17 @@ _THEME_SQL = (
 )
 
 
-async def _tag_hits(
-    conn: Any, sql: str, params: dict[str, Any], name_by_oid: dict[str, str]
-) -> dict[str, int]:
-    """{lowered deck card name: tag hits} for an oracle_tags count query."""
-    rows = (await conn.execute(text(sql), params)).all()
-    return {
-        name_by_oid[str(r.oracle_id)]: r.n for r in rows if str(r.oracle_id) in name_by_oid
-    }
-
-
 class CutsRequest(BaseModel):
     """Body for ``POST /decks/cuts``."""
 
     decklist: str = Field(..., description="Plaintext decklist, one entry per line.")
     focus: list[str] = Field(
         default_factory=list,
-        description="Deck themes (oracle tags); deck cards carrying one rank as on theme.",
-        examples=[["cast from exile"]],
+        description=(
+            "Deck themes: oracle tags, card types (`enchantment`) or `draw on any turn`; "
+            "deck cards carrying one rank as on theme."
+        ),
+        examples=[["cast from exile", "enchantment"]],
     )
 
 
@@ -99,9 +78,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "with its count, target and cards, and cards ranked (lands only past "
         "the land target) most-cuttable first with weighted reasons (slot surplus, curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
-        "tags, EDHREC popularity, ownership). Each ranked card's `vs` names "
+        "themes, EDHREC popularity, ownership). Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
-        "`themes` lists the deck cards carrying each `focus` tag. "
+        "`themes` lists the deck cards carrying each `focus` theme. "
         "Cards whose text is nearest the commanders' read as on theme; plan "
         "cards farthest from it, as off theme."
     ),
@@ -140,7 +119,7 @@ async def decklist_cuts(
         rows_by_lower = {r.input_name.lower(): r.row for r in resolved}
         deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
         combo_names: set[str] = set()
-        commander_tags: dict[str, int] = {}
+        shared: dict[str, int] = {}
         themes: dict[str, list[str]] = {tag: [] for tag in body.focus}
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
         theme_dist: dict[str, float] = {}
@@ -156,17 +135,18 @@ async def decklist_cuts(
                 if e.name.lower() in rows_by_lower
             ]
             if cmds:
-                params = {
-                    "cmds": cmds,
-                    "deck_oids": deck_oids,
-                    "max_tag_cards": _DISTINCTIVE_TAG_CARDS,
-                }
-                commander_tags = await _tag_hits(conn, _COMMANDER_TAGS_SQL, params, name_by_oid)
+                tags = commander_tags(
+                    (await conn.execute(text(COMMANDER_TAGS_SQL), {"cmds": cmds})).all()
+                )
+                shared = {name: len(tags.hits(oid)) for oid, name in name_by_oid.items()}
             if body.focus:
-                params = {"focus": body.focus, "deck_oids": deck_oids}
-                display = {str(r.row.oracle_id): r.row.name for r in resolved}
-                for hit in (await conn.execute(text(_FOCUS_TAGS_SQL), params)).all():
-                    themes[hit.tag].append(display[str(hit.oracle_id)])
+                on_theme = select(
+                    CARDS.c.name, *(compile_theme(t, CARDS) for t in body.focus)
+                ).where(text("cards.oracle_id = ANY(CAST(:deck_oids AS uuid[]))"))
+                for name, *hits in (await conn.execute(on_theme, {"deck_oids": deck_oids})).all():
+                    for theme, hit in zip(body.focus, hits, strict=True):
+                        if hit:
+                            themes[theme].append(name)
             ids = sorted(
                 {
                     str(r.row.id)
@@ -210,6 +190,7 @@ async def decklist_cuts(
                 "labels": list(row.predicted_labels or []),
                 "is_land": _is_land(row),
                 "cmc": row.cmc,
+                "cost": t.cost(row.type_line or "", row.cmc, row.mana_cost),
                 "type_line": row.type_line,
                 "land_profile": row.land_profile,
                 "produced_mana": getattr(row, "produced_mana", None),
@@ -226,7 +207,7 @@ async def decklist_cuts(
         violations=verdict.violations,
         combo_names=combo_names,
         missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
-        commander_tags=commander_tags,
+        commander_tags=shared,
         total=sum(e.qty for e in entries),
         focus_tags={n.lower() for names in themes.values() for n in names},
         similar=similar,

@@ -31,15 +31,18 @@ _SLOT_LABELS: dict[str, str] = {
 }
 
 
+_SETTLED_DECK = 20  # nonland cards before the average MV says anything
+
+
 def land_target(curve: dict[str, int], commander_cmc: float = 0, ramp: int = 0) -> int:
-    """Avg nonland MV <2.5 → 34 lands, ≤3.5 → 37, else 39.
+    """Avg nonland MV <2.5 → 34 lands, ≤3.5 → 37, else 39; 37 until the deck takes shape.
 
     A 5+ MV commander → 40, less one per two ramp cards past the target, down to 36.
     """
     if commander_cmc >= 5:
         return max(36, 40 - max(0, ramp - TARGETS["ramp"]) // 2)
     n = sum(curve.values())
-    avg = sum(q * int(mv.rstrip("+")) for mv, q in curve.items()) / n if n else 3
+    avg = sum(q * int(mv.rstrip("+")) for mv, q in curve.items()) / n if n >= _SETTLED_DECK else 3
     return 34 if avg < 2.5 else 37 if avg <= 3.5 else 39
 
 

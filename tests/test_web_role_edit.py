@@ -32,7 +32,8 @@ def test_build_tags_are_tap_targets() -> None:
     edit = _fn(BUILD, "_roleEdit")
     assert "data-role-edit=" in edit and "data-roles=" in edit
     assert 'aria-label="Edit roles"' in edit
-    assert _fn(BUILD, "_buildCardRows").count("_roleEdit(c.id, c.predicted_labels)") == 2
+    assert _fn(BUILD, "_buildCardRows").count("_cardTags(c)") == 2  # stack + list
+    assert "_roleEdit(c.id, c.predicted_labels)" in _fn(BUILD, "_cardTags")
     assert "_roleEdit(" in _fn(BUILD, "_dlRow")
     assert "e.isLand" in _fn(BUILD, "_dlRow")  # lands count by type, not role
 

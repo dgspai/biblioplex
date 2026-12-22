@@ -17,6 +17,7 @@ async functions taking a connection, exactly like `inventory/service.py`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -86,6 +87,8 @@ MUTABLE_FIELDS = (
     # nullable-blanking convention `folder` already established) means
     # "follow every import", i.e. today's behaviour.
     "trunk_branch",
+    "themes",
+    "target_bracket",
 )
 
 # `head_version` / `head_pinned` are NOT in `MUTABLE_FIELDS` — they are
@@ -231,6 +234,8 @@ def _deck_payload(
         "archidekt_url": deck["archidekt_url"],
         "folder": deck["folder"],
         "trunk_branch": deck["trunk_branch"],
+        "themes": list(deck["themes"]),
+        "target_bracket": deck["target_bracket"],
         "head_pinned": bool(deck["head_pinned"]),
         "created_at": _iso(deck["created_at"]),
         "updated_at": _iso(deck["updated_at"]),
@@ -1238,6 +1243,8 @@ async def create_deck(
     moxfield_url: str | None = None,
     archidekt_url: str | None = None,
     folder: str | None = None,
+    themes: Sequence[str] = (),
+    target_bracket: int | None = None,
     filename: str | None = None,
     raw_content: bytes | None = None,
 ) -> dict[str, Any]:
@@ -1246,9 +1253,9 @@ async def create_deck(
         text(
             "INSERT INTO decks "  # noqa: S608
             "(name, format, commander, companion, notes, deckbox_url, "
-            " moxfield_url, archidekt_url, folder) "
+            " moxfield_url, archidekt_url, folder, themes, target_bracket) "
             "VALUES (:name, :format, :commander, :companion, :notes, "
-            " :deckbox_url, :moxfield_url, :archidekt_url, :folder) "
+            " :deckbox_url, :moxfield_url, :archidekt_url, :folder, :themes, :target_bracket) "
             f"RETURNING {_DECK_RETURNING}"
         ),
         {
@@ -1261,6 +1268,8 @@ async def create_deck(
             "moxfield_url": moxfield_url,
             "archidekt_url": archidekt_url,
             "folder": folder,
+            "themes": list(themes),
+            "target_bracket": target_bracket,
         },
     )
     deck = res.mappings().one()
@@ -1353,6 +1362,8 @@ async def fork_deck(
         commander=source_deck["commander"],
         companion=source_deck["companion"],
         folder=source_deck["folder"],
+        themes=source_deck["themes"],
+        target_bracket=source_deck["target_bracket"],
     )
 
 
@@ -1392,6 +1403,7 @@ async def list_decks(
     sort: str = "updated",
     direction: str | None = None,
     completion: str | None = None,
+    card: str | None = None,
 ) -> dict[str, Any]:
     """Newest-touched-first library listing.
 
@@ -1405,6 +1417,12 @@ async def list_decks(
     if q and q.strip():
         clauses.append("d.name ILIKE :q")
         params["q"] = f"%{q.strip()}%"
+    if card:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM deck_cards dc WHERE dc.deck_id = d.id "
+            "AND dc.oracle_id = CAST(:card AS uuid))"
+        )
+        params["card"] = card
     if unfiled:
         clauses.append("d.folder IS NULL")
     elif folder:
@@ -1788,7 +1806,8 @@ async def restore_version(
     if row is None:
         return None
     return await append_version(
-        conn, deck_id, row["decklist"], source="restore", branch=row["branch"]
+        conn, deck_id, row["decklist"], source="restore", branch=row["branch"],
+        message=f"Restored v{version}",
     )
 
 

@@ -30,26 +30,30 @@ def _kind_test(word: str) -> CardTest | None:
     return lambda tl, _: word in tl.lower()
 
 
-def _one(text: str) -> CardTest | None:
-    m = _TRIGGER_RE.search(text)
-    if m is None:
+def kinds_test(kinds: str, bound: str | None = None, side: str | None = None) -> CardTest | None:
+    """Nonland cards of any listed kind ("instant or sorcery"), within a mana value bound.
+
+    None when a kind needs more than the type line.
+    """
+    words = re.split(r"[\s,]+(?:and/or|and|or)\s+|\s*,\s*", kinds.strip())
+    tests = [_kind_test(w) for w in words if w]
+    if None in tests:
         return None
-    kinds = [_kind_test(w) for w in re.split(r"\s+or\s+", m[1].lower()) if w]
-    if None in kinds:
-        return None
-    bound = int(m[2]) if m[2] else None
-    greater = m[3] == "greater"
+    mv = int(bound) if bound else None
 
     def test(type_line: str, cmc: float | None) -> bool:
         if "land" in type_line.lower():
             return False
-        if bound is not None and not (
-            (cmc or 0) >= bound if greater else (cmc or 0) <= bound
-        ):
+        if mv is not None and not ((cmc or 0) >= mv if side == "greater" else (cmc or 0) <= mv):
             return False
-        return not kinds or any(k(type_line, cmc) for k in kinds if k)
+        return not tests or any(k(type_line, cmc) for k in tests if k)
 
     return test
+
+
+def _one(text: str) -> CardTest | None:
+    m = _TRIGGER_RE.search(text)
+    return kinds_test(m[1].lower(), m[2], m[3]) if m else None
 
 
 def cast_trigger(oracle_texts: Iterable[str | None]) -> CardTest | None:

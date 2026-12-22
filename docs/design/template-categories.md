@@ -156,7 +156,12 @@ are not CA. One-shot recursion of a single card is not CA.
   text is stripped before scoring: a basic-typed land's "({T}: Add {G}.)",
   Echo/Vanishing and Affinity reminders no longer fire rules. Kept by name:
   `Basic landcycling` and Powerstone makers → `ramp`; `investigate` and
-  Clue/Blood token makers → `card_advantage` (a draw for mana).
+  Clue/Blood token makers → `card_advantage` (a draw for mana).- **R42 — Any repeating draw is an engine.** A "whenever ..., draw a card"
+  trigger (Morbid Opportunist, Mind's Eye, Faerie Mastermind), a mana or tap
+  ability that draws without giving itself up (War Room, Spectral Sailor),
+  and group draw (Howling Mine) → CA, Rule 3. The draw must be yours:
+  Smothering Tithe is `ramp`, Underworld Dreams is `plan`. Loots stay R5'.
+
 
 ## 3. Targeted disruption
 
@@ -214,6 +219,11 @@ or resource. One card removed / countered / hated per cast.
 - **R40 — Neutralisers** — Pacifism-style auras ("can't attack or
   block", "doesn't untap") and permanent steal (Dominate; not "until end of
   turn") → `targeted-disrupt`.
+- **R43 — Exile and strip auras.** "Exile another target" and "exile up
+  to one target" (Oblivion Ring, Grasp of Fate) and auras that make a
+  permanent lose its abilities (Darksteel Mutation, Imprisoned in the Moon)
+  → `targeted-disrupt`. The land Imprisoned in the Moon makes is the
+  opponent's, so it is not `ramp`. Blinking your own permanent is not removal.
 
 ## 4. Mass disruption
 

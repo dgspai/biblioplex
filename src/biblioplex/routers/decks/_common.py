@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from biblioplex.classify.rules import LABELS
+from biblioplex.decklist.commander_cost import SpellCost, spell_cost
 from biblioplex.decklist.evaluate import land_target, role_targets
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
@@ -41,7 +42,7 @@ _ERROR_RESPONSE: dict[str, Any] = {
 }
 
 _COMMANDER_CI_SQL = (
-    "SELECT name, type_line, oracle_search, color_identity FROM cards "
+    "SELECT oracle_id, name, type_line, oracle_search, color_identity FROM cards "
     "WHERE LOWER(name) = LOWER(:name)"
 )
 
@@ -185,6 +186,7 @@ class _Tally:
         "deltas",
         "targets",
         "land_target",
+        "cost",
     )
 
     def __init__(
@@ -198,6 +200,8 @@ class _Tally:
         unresolved: list[str],
         commanders: int = 1,
         commander_cmc: float = 0,
+        printed_curve: dict[str, int],
+        cost: SpellCost,
     ) -> None:
         self.counts = counts
         self.curve = curve
@@ -205,7 +209,9 @@ class _Tally:
         self.cards_out = cards_out
         self.seen_ids = seen_ids
         self.unresolved = unresolved
-        self.land_target = land_target(curve, commander_cmc, counts["ramp"])
+        self.cost = cost
+        # A discount can miss (miracle needs the first draw), so lands follow the printed curve.
+        self.land_target = land_target(printed_curve, commander_cmc, counts["ramp"])
         self.targets = role_targets(self.land_target, commanders)
         self.deltas = {lab: counts[lab] - target for lab, target in self.targets.items()}
 
@@ -219,6 +225,7 @@ def _tally(
     """Shared tally loop for every endpoint that compares a deck to its targets.
 
     ``commanders`` sets those targets: how many there are, and the highest MV.
+    Their discounts set the curve: each spell counts at what it costs in this deck.
 
     Returns a :class:`_Tally` bundling counts, curve, pips, per-card
     output list, the set of resolved ids (for /suggest to exclude
@@ -232,6 +239,9 @@ def _tally(
     counts: dict[str, int] = {lab: 0 for lab in LABELS}
     counts["land"] = 0
     curve: dict[str, int] = {b: 0 for b in _CURVE_BUCKETS}
+    printed_curve = dict(curve)
+    leaders = [r for e in commanders if (r := row_by_lower.get(e.name.lower()))]
+    cost = spell_cost(getattr(r, "oracle_search", None) for r in leaders)
     pips: dict[str, int] = {c: 0 for c in _COLOR_KEYS}
     cards_out: list[dict[str, Any]] = []
     seen_ids: set[UUID] = set()
@@ -263,7 +273,8 @@ def _tally(
             for lab in labels:
                 if lab in counts:
                     counts[lab] += qty
-            curve[_cmc_bucket(row.cmc)] += qty
+            curve[_cmc_bucket(cost(row.type_line or "", row.cmc, row.mana_cost))] += qty
+            printed_curve[_cmc_bucket(row.cmc)] += qty
             for c, n in _count_pips(row.mana_cost).items():
                 pips[c] += n * qty
         out: dict[str, Any] = {
@@ -289,11 +300,9 @@ def _tally(
         seen_ids=seen_ids,
         unresolved=unresolved,
         commanders=max(1, len(commanders)),
-        commander_cmc=max(
-            (float(row_by_lower[e.name.lower()].cmc or 0)
-             for e in commanders if e.name.lower() in row_by_lower),
-            default=0,
-        ),
+        commander_cmc=max((float(r.cmc or 0) for r in leaders), default=0),
+        printed_curve=printed_curve,
+        cost=cost,
     )
 
 

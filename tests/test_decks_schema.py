@@ -27,7 +27,7 @@ def test_decks_table_declared(schema_text: str) -> None:
     ddl = _ddl_of(schema_text, "decks")
     for column in (
         "name", "format", "commander", "companion", "notes",
-        "created_at", "updated_at",
+        "themes", "target_bracket", "created_at", "updated_at",
     ):
         assert column in ddl, column
 

@@ -9,11 +9,12 @@ develop by turn N?
 Naive rules — everything an optimising human would call "wrong" is
 intentionally out of scope:
 
-* Mana = count of lands in play. We ignore mana COLORS entirely
+* Mana = lands in play, plus one from the turn after each ``ramp`` card is
+  cast (a ritual counts like a rock). We ignore mana COLORS entirely
   (colored-mana viability is a separate concern; goldfish is about the
   curve). A colorless "goldfish" is the traditional convention.
 * Land drop: play *any* land in hand; the greedy pick if multiple.
-* Cast: from hand each turn, in cmc DESC order, keep casting until no
+* Cast: from hand each turn, ramp first, then in cmc DESC order, keep casting until no
   card in hand has ``cmc <= mana_available`` remaining. This
   overestimates spells cast a bit (tap-out play).
 * Mulligan: London mulligan on ``keep_land_min <= lands <=
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import random
 import statistics
+from collections.abc import Collection
 from dataclasses import dataclass
 
 __all__ = ["GoldfishStats", "run_goldfish"]
@@ -69,6 +71,7 @@ def _one_sim(
     keep_land_min: int,
     keep_land_max: int,
     max_mulligans: int,
+    ramp: Collection[str],
 ) -> tuple[list[int], list[int], list[int], int, list[str]]:
     """Run one seeded solitaire sim.
 
@@ -94,7 +97,7 @@ def _one_sim(
     lands_in_play_by_turn: list[int] = []
     lines: list[str] = []
 
-    lands_in_play = 0
+    lands_in_play = ramp_in_play = 0
     for t in range(1, turns + 1):
         # Draw step (skip on turn 1 for player on the play — simplified
         # to always drawing; we don't model play/draw, and one card of
@@ -109,14 +112,14 @@ def _one_sim(
                 lands_in_play += 1
                 break
 
-        # Spell casts — greedy, biggest first.
-        mana_avail = lands_in_play
+        # Spell casts — greedy, ramp then biggest first.
+        mana = mana_avail = lands_in_play + ramp_in_play
         spells_cast = 0
-        # Sort by cmc DESC, ties broken by pool order (stable).
+        # Ties broken by pool order (stable).
         spell_idx = sorted(
             [i for i, (_n, c, is_land) in enumerate(hand)
              if not is_land and c is not None],
-            key=lambda i: hand[i][1] or 0,
+            key=lambda i: (hand[i][0] in ramp, hand[i][1] or 0),
             reverse=True,
         )
         removed: set[int] = set()
@@ -127,11 +130,12 @@ def _one_sim(
             if c <= mana_avail:
                 mana_avail -= c
                 spells_cast += 1
+                ramp_in_play += _n in ramp
                 removed.add(idx)
         if removed:
             hand = [c for i, c in enumerate(hand) if i not in removed]
 
-        mana_by_turn.append(lands_in_play)
+        mana_by_turn.append(mana)
         spells_by_turn.append(spells_cast)
         lands_in_play_by_turn.append(lands_in_play)
         lines.append(
@@ -151,6 +155,7 @@ def run_goldfish(
     keep_land_min: int = 2,
     keep_land_max: int = 5,
     max_mulligans: int = 3,
+    ramp: Collection[str] = (),
 ) -> GoldfishStats:
     """Run ``sims`` seeded goldfish runs; average per-turn stats.
 
@@ -191,6 +196,7 @@ def run_goldfish(
             keep_land_min=keep_land_min,
             keep_land_max=keep_land_max,
             max_mulligans=max_mulligans,
+            ramp=ramp,
         )
         total_mulligans += muls
         for i in range(turns):

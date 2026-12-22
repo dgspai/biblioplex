@@ -109,12 +109,23 @@ CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     (
         "ca:engine-trigger",
         re.compile(
-            r"(at the beginning of (your |each )?(upkeep|end step|draw step|combat)|"
+            r"(at the beginning of (your |each (player's |opponent's )?)?"
+            r"(upkeep|end step|draw step|combat)|"
             r"whenever .{0,120}(deals? combat damage|enters?( the battlefield)?|"
             r"casts? (a|an|their|your)|sacrifices? (a|an|another|one|two|\d+)|"
             r"you sacrifice|attacks?|cycles?)|"
             r"landfall|magecraft).{0,160}draw",
             re.I | re.S,
+        ),
+        0.9,
+    ),
+    (
+        "ca:whenever-draw",
+        # R42: any repeating trigger whose effect is you drawing; a loot is R5' plan.
+        re.compile(
+            r"\bwhenever [^\n]*?,[^\n]{0,200}\bdraw (a|an|one|that many) (additional )?cards?\b"
+            r"(?!, then discard|\. If you do, discard)",
+            re.I,
         ),
         0.9,
     ),
@@ -169,9 +180,10 @@ CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     ),
     (
         "ca:tap-draw",
-        # Sacrifice in the cost = one-shot; discard = R5' break-even loot.
+        # Sacrifice or exile in the cost = one-shot; discard = R5' break-even loot.
         re.compile(
-            r"\{t\}(?:(?!sacrifice|discard)[^:\n]){0,40}:[^\n]{0,120}draw a card(?!, then discard)",
+            r"(?:\{[^}\n]+\}|\btap \w+ untapped)(?:(?!sacrifice|discard|exile)[^:\n]){0,80}:"
+            r"[^\n]{0,120}draws? a card(?!, then discard)",
             re.I,
         ),
         0.85,
@@ -199,6 +211,27 @@ TARGETED_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
             re.I,
         ),
         1.0,
+    ),
+    (
+        "targeted:exile-other",
+        # R43: Oblivion Ring wording; blinking your own permanent is not removal.
+        re.compile(
+            r"exile (another |up to \w+ (other )?)target (nonland |nontoken )?"
+            r"(creature|planeswalker|permanent|artifact|enchantment)s?\b(?! card)"
+            r"(?![^.\n]{0,60}\byou (control|own)\b)",
+            re.I,
+        ),
+        1.0,
+    ),
+    (
+        "targeted:humble",
+        # R43: an aura that turns a permanent into nothing.
+        re.compile(
+            r"enchanted (creature|permanent|planeswalker)\b[^\n]{0,160}"
+            r"\bloses all\b[^.\n]{0,40}\babilities",
+            re.I,
+        ),
+        0.85,
     ),
     ("targeted:counter", re.compile(r"counter target", re.I), 0.95),
     (
@@ -395,7 +428,7 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "ca:wheel": "Discards hand, then draws seven",
     "ca:sac-feeder": "Sacrifice payoff draws multiple cards",
     "ca:play-from-top": "Plays cards from the top of your library",
-    "ca:tap-draw": "Tap ability that draws a card",
+    "ca:tap-draw": "Repeatable ability that draws a card",
     "ca:clue-maker": "Investigates or makes Clue/Blood tokens",
     "ramp:extra-land-drop": "Lets you play additional lands",
     "ramp:land-type-fetch": "Searches for a Forest/Plains/etc. card",
@@ -404,6 +437,7 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "ramp:basic-landcycling": "Basic landcycling fetches a land",
     "ramp:powerstone": "Creates Powerstone tokens",
     "ramp:land-big-mana": "Land that makes more than one mana",
+    "ca:whenever-draw": "Draws on a repeating trigger",
     "ca:cascade-engine": "Gives spells cascade, or discovers repeatedly",
     "ca:impulse-engine": "Recurring look-at-top, put one into hand",
     "ramp:land-onto-battlefield": "Puts extra land cards onto the battlefield",
@@ -417,6 +451,8 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "targeted:steal": "Gains permanent control of a target",
     "targeted:fight": "Fights or bites a target creature",
     "targeted:exile": "Exiles a single target",
+    "targeted:exile-other": "Exiles another or up to one target",
+    "targeted:humble": "Aura that strips a permanent of its abilities",
     "targeted:counter": "Counters a target spell",
     "targeted:edict": "Forces opponent to sacrifice",
     "targeted:bounce": "Returns a single target to hand",
@@ -454,6 +490,10 @@ def _score_face_ex(text: str) -> tuple[dict[str, float], dict[str, list[str]]]:
 
 
 _REMINDER = re.compile(r"\([^)\n]*\)")
+# "is a land with "{T}: Add {C}" and loses all ..." hands the opponent a mana ability.
+_STRIPPED_INTO = re.compile(
+    r'(\benchanted (?:creature|permanent)\b[^"\n]*)"[^"\n]*"(?=[^\n]*\bloses all\b)', re.I
+)
 
 # R41: a land is ramp only when it beats one-mana-per-land-drop.
 _LAND_RAMP_KEPT = frozenset({
@@ -493,7 +533,7 @@ def _unname(text: str, name: Any) -> str:
     """
     if isinstance(name, str) and name:
         text = text.replace(name, "~")
-    return _REMINDER.sub("", text)
+    return _STRIPPED_INTO.sub(r"\1", _REMINDER.sub("", text))
 
 
 def classify_by_rules_ex(

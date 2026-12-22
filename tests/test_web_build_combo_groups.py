@@ -63,7 +63,8 @@ def test_every_combo_opens_in_the_combos_tab(tmp_path: Path) -> None:
 
 
 def test_long_groups_count_everything_and_fold_after_three(tmp_path: Path) -> None:
-    html = _render(tmp_path, [], [{**NEAR[0], "id": f"o{i}"} for i in range(30)])
+    html = _render(tmp_path, [], [
+        {**NEAR[0], "id": f"o{i}", "gap": [{"name": f"Card {i}", "id": "x", "owned": True}]} for i in range(30)])
     assert "From your collection · 30" in html and "<summary>27 more</summary>" in html
     assert html.index("combo=o2") < html.index("<details") < html.index("combo=o3")
     assert "limit=100" in _fn(BUILD, "_nearCombos")
@@ -109,3 +110,11 @@ def test_owned_only_skips_combos_missing_unowned_cards() -> None:
     """With Owned only on, Recommendations still listed Ad Nauseam combos to buy."""
     body = _fn(BUILD, "_nearCombos")
     assert "_buildPrefs.bsOwned ? [] : _nearCombo(false)" in body
+
+
+def test_combos_missing_the_same_card_fold_into_one_row(tmp_path: Path) -> None:
+    same = [{**NEAR[0], "id": f"o{i}", "in_deck": [f"Piece {i}"]} for i in range(5)]
+    html = _render(tmp_path, [], same)
+    assert "From your collection · 5" in html
+    assert "<summary>4 more with Heliod, Sun-Crowned</summary>" in html
+    assert html.count("data-build-add=") == 1

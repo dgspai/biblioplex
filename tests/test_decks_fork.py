@@ -66,6 +66,8 @@ def _deck_row(**overrides: Any) -> dict[str, Any]:
         "archidekt_url": None,
         "folder": "Commander/Budget",
         "trunk_branch": "main",
+        "themes": ["enchantment"],
+        "target_bracket": 4,
         "head_version": 2,
         "head_pinned": True,
         "created_at": NOW,
@@ -282,3 +284,12 @@ async def test_router_404s_on_a_malformed_id_without_touching_the_db(app: FastAP
         resp = await c.post("/decks/not-a-uuid/fork", json={})
     assert resp.status_code == 404
     app.state.read_engine.begin.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_fork_keeps_themes_and_target_bracket() -> None:
+    conn = _conn(_result([_deck_row()]), _result([_version_row()]))
+    captured: dict[str, Any] = {}
+    with patch.object(deck_service, "create_deck", new=_fake_create_deck(captured)):
+        await deck_service.fork_deck(conn, DECK_ID, name=None)
+    assert (captured["themes"], captured["target_bracket"]) == (["enchantment"], 4)

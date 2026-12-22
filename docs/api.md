@@ -83,6 +83,17 @@ curl -fsS 'http://localhost:8000/commanders/partners?name=Tymna%20the%20Weaver&f
 
 Errors: unknown `name` → `404 not_found`.
 
+### `GET /commanders/themes?name=<card>`
+
+Deck themes a commander suggests: the card types it names, `draw on any turn` when it counts draws, then its oracle tags, rarest first, with near-identical tags (surveil, mill, peek) folded into one. `owned` and `total` count the Commander-legal cards in its colours. Join two partners with ` // `.
+
+```bash
+curl -fsS 'http://localhost:8000/commanders/themes?name=Aminatou,%20Veil%20Piercer'
+# {"object":"list","data":[{"theme":"enchantment","owned":228,"total":2227}, ...],"has_more":false}
+```
+
+Pass a theme to `focus` on `/decks/recommendations` or `/decks/cuts`, or search it with `theme:"..."`. Errors: unknown `name` → `422 commander_not_found`.
+
 ### `GET /cards/random?q=<optional dsl>`
 
 Random card, optionally satisfying a DSL filter. Not cached by design.
@@ -430,7 +441,9 @@ Removes one file from the history. Does not touch the inventory or wishlist rows
 
 ### `POST /decks`
 
-Stores a deck. Body `{decklist, name?, format?, commander?, companion?, notes?, deckbox_url?, moxfield_url?, archidekt_url?, branch?, message?}`.
+Stores a deck. Body `{decklist, name?, format?, commander?, companion?, notes?, deckbox_url?, moxfield_url?, archidekt_url?, themes?, target_bracket?, branch?, message?}`.
+
+`themes` (oracle tags, card types or `draw on any turn`) and `target_bracket` (1-5) are the builder's plan for the deck: they come back with the deck, forks keep them, and `themes` is what `/decks/recommendations` and `/decks/cuts` take as `focus`.
 
 `branch` (default `main`) is a git-like label — `main` / `deckbox` / `moxfield` / `archidekt` — this version lands on; `message` is an optional free-text note. See "Deck version branches" below.
 
@@ -511,6 +524,8 @@ curl -fsS -X POST localhost:8000/decks/upload -F 'file=@my-deck.txt' -F 'name=Bi
 ### `GET /decks`
 
 Deck library, newest-touched first. `?q=` filters on name, `?page=` / `?limit=` paginate (limit caps at 200). Rows carry the current version number, its card counts and the effective commander and companion, but **not** the decklist body — browsing a library should not ship every deck in full.
+
+`?card=<oracle_id>` lists only the decks holding that card.
 
 `?folder=` filters to one folder path, and `?include_subfolders=true` widens that to everything beneath it. Passing the parameter **empty** (`?folder=`) lists only unfiled decks — that is a different request from omitting it, which applies no folder filter at all.
 
@@ -903,12 +918,12 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 
 | Part | Weight | 0–1 measure |
 |---|---|---|
-| synergy | 35 | oracle tags shared with the commander, rare tags weighted up, relative to the commander's own total; +0.4 per `focus` theme the card carries, +0.5 if it completes a combo |
+| synergy | 35 | oracle tags shared with the commander, near-identical tags counted once, rare ones weighted up, relative to the commander's own total; +0.4 per `focus` theme the card carries, +0.5 if it completes a combo |
 | likeness | 20 | summed embedding similarity to the deck's spells (full at 4.0) |
 | fit | 30 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
 | popularity | 15 | EDHREC rank, log scale |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes (oracle tags, see `GET /tags?q=`). A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes: oracle tags (`GET /tags?q=`), card types (`enchantment`) or `draw on any turn`. Fit uses what a spell costs with this commander's own discount. A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \

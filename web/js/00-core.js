@@ -749,6 +749,7 @@ function renderDetail(card, faceIdx, target) {
       </div>
     </div>
     <p class="typeline">${escapeHtml(view.type_line || "")}</p>
+    <div class="detail-decks"></div>
     ${card.land_profile ? `<p class="detail-land">${landTags(card.land_profile)}</p>` : ""}
     ${_renderFaceImages(card, _detailFaceIdx)}
     <section class="printings" aria-label="Printings" hidden>
@@ -790,6 +791,17 @@ function renderDetail(card, faceIdx, target) {
   loadCombosInto(card.id, pane.querySelector(".combos-body"));
   loadRelatedInto(card.id, pane.querySelector(".chips-related .chips"));
   loadPrintingsInto(card.id, pane);
+  loadDecksInto(card.oracle_id, pane.querySelector(".detail-decks"));
+}
+
+// Saved decks already holding this card: a few inline, a long list folded.
+async function loadDecksInto(oracleId, el) {
+  if (!oracleId) return;
+  const decks = ((await api(`/decks?card=${encodeURIComponent(oracleId)}&sort=name&limit=200`).catch(() => null)) || {}).data || [];
+  if (!decks.length || !el.isConnected) return;
+  const links = decks.map((d) => `<a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">${escapeHtml(d.name)}</a>`).join(", ");
+  el.innerHTML = decks.length > 3
+    ? `<details><summary>In ${decks.length} decks</summary>${links}</details>` : `In ${links}`;
 }
 
 function _printingThumb(p, selected) {
