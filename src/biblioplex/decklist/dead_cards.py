@@ -14,7 +14,8 @@ DEAD_TEXT = {
 # Mana read off the deck's own colours: a colourless deck has none to read.
 _OWN_COLOR_MANA_RE = re.compile(
     r"in your commander's color identity|among legendary creatures and planeswalkers you control"
-    r"|devotion to that color|color of a card in your graveyard|for each colored mana symbol",
+    r"|devotion to that color|color of a card in your graveyard|for each colored mana symbol"
+    r"|any of the exiled card's colors",
     re.I,
 )
 _SEARCH_RE = re.compile(r"search your library for ([^.]*?\bcards?\b(?: or [^.,]*\bcard\b)?)", re.I)

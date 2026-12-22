@@ -28,6 +28,7 @@ def test_identity_mana_is_nothing_for_a_colourless_commander() -> None:
     "{T}: Add one mana of any color among legendary creatures and planeswalkers you control.",
     "{T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color.",
     "{T}: Choose a color of a card in your graveyard. Add one mana of that color.",
+    "{T}: Add one mana of any of the exiled card's colors.",
     "{T}, Mill a card: For each colored mana symbol in the milled card's mana cost, add one mana of that color.",
 ])
 def test_mana_read_off_your_own_colours_needs_a_colour(text: str) -> None:
