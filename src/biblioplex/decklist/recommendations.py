@@ -115,11 +115,11 @@ def rank_sections(
     for c in (_with_goals(_with_trigger(c)) for c in candidates):
         parts = score_parts(c, deltas, curve_deltas, max_rank)
         score = round(sum(WEIGHTS[k] * v for k, v in parts.items()))
-        if c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
+        if c.combos:
+            key, reason = "commander", _combos_reason(c.combos)
+        elif c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
             fallback = "triggers commander" if c.triggers else ""
             key, reason = "commander", tags_reason(c.tags) or fallback
-            if c.combos:
-                reason = _combos_reason(c.combos)
         elif c.likeness:
             key, reason = "similar", similar_reason(c.seeds)
         elif c.staple or c.favorite:
