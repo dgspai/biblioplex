@@ -49,7 +49,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     description=(
         "Extension of `/decks/mulligan`: for each seeded sim, mulligan "
         "to keep, then walk `turns` turns of naive play (draw, one land "
-        "drop, cast biggest-first spells that fit mana). Reports "
+        "drop, cast ramp then biggest-first spells that fit mana). "
+        "Each ramp card cast adds one mana from the next turn. Reports "
         "per-turn averages for mana, spells cast, lands in play, plus a "
         "text sample of turn lines (deterministic under seed) for "
         "spot-checking. Non-goals: interaction, targeting, colored "
@@ -103,6 +104,10 @@ async def goldfish_decklist(
         turns=turns,
         hand_size=body.hand_size,
         rng=rng,
+        ramp={
+            r.row.name for r in resolved_rows
+            if not _is_land(r.row) and "ramp" in (r.row.predicted_labels or [])
+        },
     )
     return {
         "object": "deck_goldfish",
