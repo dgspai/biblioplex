@@ -1030,6 +1030,7 @@ async function _loadSavedDeck(id, ask = true) {
     api(path).catch(() => ({})),
   ]);
   if (!res) return false;
+  const before = { cmd: _build.commander, themes: _themes(), bracket: _build.bracket };
   _build.commander = ""; _build.partner = ""; _build.bracket = null;
   _build.deck = {};
   _build.sideboard = {};
@@ -1069,12 +1070,17 @@ async function _loadSavedDeck(id, ask = true) {
   _build.step = 1;
   _buildAnalysis = null; _buildCmdCard = null; _buildPartnerCard = null;
   _resetFocus();
+  // Same commander ("Load it" on the banner): what was just chosen still applies.
+  if (before.cmd && before.cmd === _build.commander) {
+    _build.themes = before.themes; _build.bracket = before.bracket;
+  }
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
   return true;
 }
 
+const _THEMES_HTML = `<div id="buildThemes" class="build-themes" role="group" aria-label="Deck themes"></div>`;
 function _renderBuild() {
   const pane = buildPaneEl;
   if (!pane) return;
@@ -1094,7 +1100,7 @@ function _renderBuild() {
       <div class="build-main">
         <div id="buildDrift" class="build-drift"${_buildDriftDeck ? "" : " hidden"}>${_buildDriftHtml()}</div>
         <div id="buildScoreboard" class="build-scoreboard"></div>
-        <div id="buildThemes" class="build-themes" role="group" aria-label="Deck themes"></div>
+${step === 1 ? "" : _THEMES_HTML}
         <div class="build-step">
           <h2>${escapeHtml(cur)}</h2>
           <div id="buildStepBody"><p class="empty">Loading…</p></div>
@@ -1157,7 +1163,7 @@ function _renderBuildStep1(body) {
     </div>
     <div id="buildPartner"></div>
     <div id="buildCmdError" aria-live="polite"></div>
-    ${_build.commander ? `<div id="buildCmdText"></div><div id="buildThemeIdeas" class="build-themes" role="group" aria-label="Theme ideas"></div>` : ""}
+    ${_build.commander ? `<div id="buildCmdText"></div>${_THEMES_HTML}<div id="buildThemeIdeas" class="build-themes" role="group" aria-label="Theme ideas"></div>` : ""}
     <div class="build-cmd">
       <label>Load a saved deck
         <select id="buildLoadDeck"><option value="">— choose a saved deck —</option></select>
@@ -1180,6 +1186,7 @@ function _renderBuildStep1(body) {
   attachSuggest($("#buildCmdInput"), $("#buildCmdAc"),
     async (q) => (await api(`/cards/search?q=${encodeURIComponent("is:commander " + q)}&order=edhrec&limit=10&projection=name`)).data.map((c) => c.name),
     _setCommander);
+  _renderThemes();
   _fillSavedDecks();
   _renderThemeIdeas();
   const search = body.querySelector(".build-search");

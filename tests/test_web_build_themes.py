@@ -79,7 +79,8 @@ def test_tapped_themes_filter_deck_cards(
 
 
 def test_the_row_is_on_every_step_and_keeps_what_is_being_typed() -> None:
-    assert 'id="buildThemes"' in _fn("_renderBuild")
+    assert 'step === 1 ? "" : _THEMES_HTML' in _fn("_renderBuild")
+    assert "${_THEMES_HTML}<div id=\"buildThemeIdeas\"" in _fn("_renderBuildStep1")  # next to the ideas
     row = _fn("_renderThemes")
     assert 'if (!el.querySelector("#buildThemeChips"))' in row
     assert "/tags?q=" in BUILD
@@ -101,3 +102,10 @@ def test_themes_reach_recommendations_and_cut() -> None:
 def test_a_tapped_theme_filters_the_cut_list_and_the_deck_panel() -> None:
     assert "_themeMatch(c.name)" in _fn("_renderBuildCutStep")
     assert "_themeMatch(e.name)" in _fn("_renderDeckPanel")
+
+
+def test_loading_a_saved_deck_of_the_same_commander_keeps_themes_and_target() -> None:
+    load = _fn("_loadSavedDeck")
+    keep = load.index("before.cmd === _build.commander")
+    assert load.index("_resetFocus()") < keep
+    assert "_build.themes = before.themes; _build.bracket = before.bracket" in load[keep:]

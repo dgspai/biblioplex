@@ -621,7 +621,7 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 .compare-section .delta-neg { color: var(--danger); }
 .compare-deltas { list-style: none; padding-left: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 :is(#buildScoreboard, #deckScoreboard) .deck-slots {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; margin-bottom: 6px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px;
 }
 /* Label on top, count and delta share the second line. */
 :is(#buildScoreboard, #deckScoreboard) .deck-slot {
@@ -1256,6 +1256,7 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 #buildThemeChips { display: contents; }
 #buildThemeQ { flex: 0 1 180px; min-width: 120px; }
 .build-theme { display: inline-flex; padding: 0; }
+#buildThemeIdeas .chip { min-height: 30px; }
 .build-theme button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 4px 4px 4px 10px; min-height: 30px; }
 .build-theme [data-build-theme-rm] { padding: 4px 10px 4px 6px; opacity: 0.7; }
 .build-theme.selected { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
@@ -1353,5 +1354,7 @@ dialog.filter-dialog[open] { display: flex; flex-direction: column; }
 .build-combos-more > summary { cursor: pointer; padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--fg-muted); }
 /* A combo opened from Build: the card the deck still lacks. */
 .combo-missing { flex: 0 1 min(210px, calc(50% - 6px)); display: flex; flex-direction: column; align-items: center; }
-.combo-missing .combo-card { flex: none; border: 2px dashed var(--warn); }
+.combo-missing .combo-card { flex: none; width: 100%; }
+.combo-missing:has([data-build-detail-add]) .combo-card { border: 2px dashed var(--warn); }
 .compare-section h4 { margin: var(--sp-3) 0 4px; font-size: var(--fs-sm); text-transform: capitalize; }
+.cut-slots .role-tags { margin-left: 0; }
