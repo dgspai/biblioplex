@@ -24,6 +24,28 @@ def test_identity_mana_is_nothing_for_a_colourless_commander() -> None:
     assert _code("{T}: Add {C}.\n{1}, " + IDENTITY, [], produced=[*ANY, "C"]) == ""
 
 
+@pytest.mark.parametrize("text", [
+    "{T}: Add one mana of any color among legendary creatures and planeswalkers you control.",
+    "{T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color.",
+    "{T}: Choose a color of a card in your graveyard. Add one mana of that color.",
+    "{T}, Mill a card: For each colored mana symbol in the milled card's mana cost, add one mana of that color.",
+])
+def test_mana_read_off_your_own_colours_needs_a_colour(text: str) -> None:
+    assert _code(text, [], "Artifact", produced=ANY, labels=["ramp"]) == "no_usable_mana"
+    assert _code(text, ["G"], "Artifact", produced=ANY, labels=["ramp"]) == ""
+
+
+# Urborg and Yavimaya fit a colourless deck and give its Wastes a colour.
+@pytest.mark.parametrize("text", [
+    "{T}: Add one mana of any color that a land an opponent controls could produce.",
+    "{T}: Add one mana of any color that a basic land you control could produce.",
+    "{T}: Add X mana in any combination of colors, where X is the number of basic land types among lands you control.",
+    "Whenever a basic land is tapped for mana of the chosen color, its controller adds an additional one mana.",
+])
+def test_mana_read_off_lands_is_kept(text: str) -> None:
+    assert _code(text, [], "Artifact", produced=ANY, labels=["ramp"]) == ""
+
+
 def test_any_colour_pays_generic_costs() -> None:
     assert _code("{T}: Add one mana of any color.", [], produced=ANY) == ""
 

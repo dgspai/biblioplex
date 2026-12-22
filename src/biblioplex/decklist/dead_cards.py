@@ -11,7 +11,12 @@ DEAD_TEXT = {
     "no_spell_to_discount": "discounts nothing here",
 }
 
-_IDENTITY_MANA = "in your commander's color identity"
+# Mana read off the deck's own colours: a colourless deck has none to read.
+_OWN_COLOR_MANA_RE = re.compile(
+    r"in your commander's color identity|among legendary creatures and planeswalkers you control"
+    r"|devotion to that color|color of a card in your graveyard|for each colored mana symbol",
+    re.I,
+)
 _SEARCH_RE = re.compile(r"search your library for ([^.]*?\bcards?\b(?: or [^.,]*\bcard\b)?)", re.I)
 _BASIC_RE = re.compile(r"(?:an?|up to \w+|\w+) basic land cards?", re.I)
 _DISCOUNT_RE = re.compile(
@@ -42,7 +47,7 @@ def dead_code(
     """A ``DEAD_TEXT`` key, or "" for a card that works. ``ci`` None: no commander to judge by."""
     if ci is None:
         return ""
-    if not ci and _IDENTITY_MANA in text and produced and "C" not in produced:
+    if not ci and produced and "C" not in produced and _OWN_COLOR_MANA_RE.search(text):
         return "no_usable_mana"
     discount = _DISCOUNT_RE.fullmatch(text.strip())
     if discount and _COLOR_OF_NAME[discount[1].lower()] not in ci:
