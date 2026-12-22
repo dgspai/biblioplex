@@ -109,7 +109,8 @@ CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     (
         "ca:engine-trigger",
         re.compile(
-            r"(at the beginning of (your |each (player's |opponent's )?)?(upkeep|end step|draw step|combat)|"
+            r"(at the beginning of (your |each (player's |opponent's )?)?"
+            r"(upkeep|end step|draw step|combat)|"
             r"whenever .{0,120}(deals? combat damage|enters?( the battlefield)?|"
             r"casts? (a|an|their|your)|sacrifices? (a|an|another|one|two|\d+)|"
             r"you sacrifice|attacks?|cycles?)|"
