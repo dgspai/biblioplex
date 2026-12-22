@@ -14,7 +14,7 @@ from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.recommendations import Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
-from biblioplex.dsl.cards_table import CARDS
+from biblioplex.dsl.cards_table import CARD_PAYLOAD, CARDS
 from biblioplex.dsl.compiler import UnsupportedOperatorError, compile_ast
 from biblioplex.dsl.parser import ParseError, parse
 from biblioplex.errors import scryfall_error as _scryfall_error
@@ -253,7 +253,7 @@ async def decklist_recommendations(
 
         chosen = [c["id"] for s in ranked for c in s["cards"]]
         full = sa.select(
-            CARDS.c.id, CARDS.c.raw, CARDS.c.predicted_labels, CARDS.c.label_scores
+            CARDS.c.id, CARD_PAYLOAD, CARDS.c.predicted_labels, CARDS.c.label_scores
         ).where(_IN_IDS)
         cards = {
             str(r.id): _decorate(r.raw, r.predicted_labels, r.label_scores)

@@ -66,3 +66,9 @@ def _build() -> sa.Table:
 
 
 CARDS = _build()
+
+# `raw` is one arbitrary printing, priced as such (Sol Ring: an Alpha copy);
+# `price_usd` rides along as the cheapest printing's price.
+CARD_PAYLOAD = CARDS.c.raw.op("||")(
+    sa.func.jsonb_build_object("price_usd", CARDS.c.price_usd)
+).label("raw")

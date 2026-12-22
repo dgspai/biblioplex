@@ -927,6 +927,8 @@ Errors: empty/absent `decklist` → `422 bad_request`; unknown commander → `42
 
 ### `?projection=<comma-list>`
 
+`price_usd`, on `/cards/search`, `/cards/collection` and `/decks/recommendations` rows, is the cheapest printing's price; `prices` belongs to the one printing shown.
+
 Supported on `/cards/:id`, `/cards/named`, `/cards/search`, `/cards/:id/similar`. Comma-separated dotted paths (`name`, `prices.usd`, `card_faces.0.name`). Top-level key must be a real Scryfall card field (or the synthetic `similarity` on `/similar`). Depth cap 6. Missing paths emit `null` so response shape stays stable. Bad input → `422 invalid_projection`.
 
 ```bash

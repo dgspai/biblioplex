@@ -16,7 +16,7 @@ const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_dis
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
-  + ",prices.usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
+  + ",price_usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
 
 // A land counts as ramp only if it makes extra mana or puts more lands on
 // the battlefield — plain fixing/utility lands (Command Tower, Reliquary
@@ -513,7 +513,7 @@ async function _ensureCardMeta(names, wantImg = _buildPrefs.dlView === "stack") 
           type_line: c.type_line, cmc: c.cmc, mana_cost: c.mana_cost, id: c.id,
           oracle_id: c.oracle_id, imgs: _cardImgs(c),
           color_identity: c.color_identity, legalities: c.legalities,
-          usd: c.prices && c.prices.usd,
+          usd: c.price_usd,
         };
       }
     } catch (_e) { /* leave uncached */ }
@@ -825,7 +825,7 @@ function _buildCardRows(cards) {
   }
   return `<ul class="build-cards">${cards.map((c) => {
     const cost = c.mana_cost ? renderSymbols(c.mana_cost) : "";
-    const usd = c.prices && c.prices.usd ? formatUsd(c.prices.usd) : "";
+    const usd = c.price_usd != null ? formatUsd(c.price_usd) : "";
     // Cost is trusted symbol HTML (renderSymbols escapes its own text), so
     // keep it out of the escaped text join and prepend it.
     const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");

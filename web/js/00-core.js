@@ -397,7 +397,7 @@ const _sortField = (order) => ({
   released: "released_at",
   color: "colors",
   edhrec: "edhrec_rank",
-  usd: "prices.usd",
+  usd: "price_usd",
 }[order] ?? null);
 
 function _renderSortInfo(card, order, dir) {
@@ -410,8 +410,8 @@ function _renderSortInfo(card, order, dir) {
     return `<div class="sort-info">${arrow} #${escapeHtml(String(rank))}</div>`;
   }
   if (order === "usd") {
-    const usd = card.prices?.usd;
-    if (!usd) return "";
+    const usd = card.price_usd;
+    if (usd == null) return "";
     return `<div class="sort-info">${arrow} ${escapeHtml(formatUsd(usd))}</div>`;
   }
   if (order === "released") {
