@@ -95,13 +95,14 @@ curl -fsS 'http://localhost:8000/cards/random?q=c:g%20cmc%3C=3%20f:commander'
 
 Errors: `q > 1000` chars → `422 bad_request "q too long"`; DSL parse error → `422 bad_request`; rejected (unsupported) key → `422 unsupported_operator`; `q` narrows to zero rows or `cards` is empty → `404 not_found`.
 
-### `GET /tags?prefix=<slug>&limit=50`
+### `GET /tags?q=<text>&prefix=<slug>&limit=50`
 
-Oracle-tag slug catalog. Backs the `otag:` DSL predicate — agents use this to autocomplete slugs (e.g. `boardw` → `boardwipe`) instead of guessing.
+Oracle-tag slug catalog. Backs the `otag:` DSL predicate — agents use this to autocomplete slugs (e.g. `boardw` → `boardwipe`) instead of guessing. `q` matches anywhere in the slug, ignoring case and hyphens; `prefix` matches only the start.
 
 ```bash
 curl -fsS 'http://localhost:8000/tags?limit=10'
 curl -fsS 'http://localhost:8000/tags?prefix=sacrifice'
+curl -fsS 'http://localhost:8000/tags?q=treasure'   # synergy-treasure, …
 ```
 
 Response is a Scryfall `List` envelope of `{slug, count}` sorted by count DESC. Weak ETag keyed on the refresh epoch — `If-None-Match` short-circuits to 304. `limit` clamped `[1, 500]`.

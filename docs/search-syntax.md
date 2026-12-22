@@ -68,6 +68,7 @@ combo:spellbook-123              # cards in the combo with source-id `spellbook-
 combo:"Isochron Scepter"         # cards that combo alongside Isochron Scepter (quoted = card name)
 has:combo                        # same as `combo:has`, agent-facing `has:` prefix parity with Scryfall
 is:reserved                      # on Wizards' Reserved List
+is:gamechanger                   # on the Commander Game Changers list
 in:inventory is:edited           # owned cards whose roles you corrected by hand
 edhrec<10000                     # top 10k EDHrec-ranked cards
 edhrec:1                         # the current #1 EDHrec card

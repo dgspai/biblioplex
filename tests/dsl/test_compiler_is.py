@@ -99,6 +99,11 @@ def test_is_reserved_compiles_to_raw_reserved_true() -> None:
     assert "'true'" in lowered
 
 
+def test_is_gamechanger_reads_the_scryfall_flag() -> None:
+    sql = render(compile_ast(parse("is:gamechanger"), cards_table()))
+    assert "(cards.raw ->> 'game_changer') = 'true'" in sql
+
+
 def test_is_reserved_negatable() -> None:
     """`-is:reserved` negates the predicate.
 

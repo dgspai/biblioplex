@@ -890,6 +890,8 @@ def _compile_is(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
         # it. `raw->>'reserved'` is Scryfall's boolean-cast-to-text
         # ('true' / 'false').
         return cards.c.raw.op("->>")("reserved") == "true"
+    if value == "gamechanger":
+        return cards.c.raw.op("->>")("game_changer") == "true"
     if value in ("banned", "restricted", "legal"):
         # D15.31 — legality-status predicates. `is:banned` etc. bind
         # against the ambient `commander` format (the highest-signal

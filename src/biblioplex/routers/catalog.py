@@ -100,6 +100,15 @@ async def list_tags(
         ),
         examples=["arist", "ramp", "sacrifice"],
     ),
+    q: str | None = Query(
+        default=None,
+        max_length=100,
+        description=(
+            "Match anywhere in the slug, ignoring case and hyphens: `treasure` "
+            "finds `synergy-treasure`. Combines with `prefix`."
+        ),
+        examples=["treasure"],
+    ),
     limit: int = Query(
         default=50,
         ge=1,
@@ -110,15 +119,19 @@ async def list_tags(
 ) -> Any:
     """Compile the one aggregate SELECT and return a Scryfall ``List``."""
     epoch = request.app.state.refresh_status.epoch()
-    etag = _catalog_etag("tags", prefix or "", limit, epoch)
+    etag = _catalog_etag("tags", prefix or "", q or "", limit, epoch)
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=_cache_headers(etag))
 
-    where_sql = ""
+    where = []
     params: dict[str, Any] = {"limit": limit}
     if prefix is not None and prefix.strip():
-        where_sql = "WHERE tag ILIKE :prefix || '%' "
+        where.append("tag ILIKE :prefix || '%'")
         params["prefix"] = prefix
+    if q is not None and q.strip():
+        where.append("strpos(replace(lower(tag), '-', ' '), :q) > 0")
+        params["q"] = q.strip().lower().replace("-", " ")
+    where_sql = f"WHERE {' AND '.join(where)} " if where else ""
 
     stmt = text(
         "SELECT tag AS slug, count(*) AS count "  # noqa: S608
