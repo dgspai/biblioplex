@@ -51,7 +51,7 @@ TARGETS: dict[str, int] = {
 _NUM2 = r"(two|three|four|five|six|seven|eight|nine|ten|x|\d+)"
 
 RAMP_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
-    ("ramp:rock", re.compile(r"add \{[wubrgc]\}", re.I), 1.0),
+    ("ramp:rock", re.compile(r"adds? \{[wubrgc]\}", re.I), 1.0),
     ("ramp:add-mana-n", re.compile(r"add (one|two|three|four|five|x) mana", re.I), 1.0),
     ("ramp:land-fetch", re.compile(r"search your library for .{0,40}\bland\b", re.I), 0.95),
     # R4: only when you create it ("opponent creates", "would create" don't ramp you).
@@ -101,7 +101,7 @@ RAMP_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     # R34: reminder text is stripped, so keywords whose only mana/land text sat in
     # the reminder are matched by name.
     ("ramp:basic-landcycling", re.compile(r"\bbasic landcycling\b", re.I), 0.85),
-    ("ramp:powerstone", re.compile(r"\bcreate[^.]{0,30}powerstone", re.I), 0.85),
+    ("ramp:powerstone", re.compile(r"\bcreate[^.]{0,30}(powerstone|vibranium)", re.I), 0.85),
 ]
 
 CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
@@ -206,8 +206,8 @@ TARGETED_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     (
         "targeted:exile",
         re.compile(
-            r"exile target (creature|planeswalker|nonland|artifact|"
-            r"enchantment|permanent|spell|card)",
+            r"exile target (?:nontoken (?!permanent|[^.]*you own|[^.]*\. return))?"
+            r"(creature|planeswalker|nonland|artifact|enchantment|permanent|spell|card)",
             re.I,
         ),
         1.0,
@@ -435,7 +435,7 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "ramp:mana-amount": "Adds an amount of mana, or an additional mana",
     "ramp:untap-land": "Taps to untap a land",
     "ramp:basic-landcycling": "Basic landcycling fetches a land",
-    "ramp:powerstone": "Creates Powerstone tokens",
+    "ramp:powerstone": "Creates Powerstone or Vibranium tokens",
     "ramp:land-big-mana": "Land that makes more than one mana",
     "ca:whenever-draw": "Draws on a repeating trigger",
     "ca:cascade-engine": "Gives spells cascade, or discovers repeatedly",

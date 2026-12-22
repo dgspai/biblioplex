@@ -697,3 +697,20 @@ def test_r42_any_repeating_draw_is_an_engine_loot_is_not() -> None:
         "Whenever you draw a card, this creature gets +1/+1 until end of turn.",
     ):
         assert "card_advantage" not in _labels(text), text
+
+
+def test_r44_mana_tokens_shared_mana_and_nontoken_exile() -> None:
+    assert _labels("When this enters, create two tapped Vibranium tokens.") == {"ramp"}
+    assert _labels(
+        "At the beginning of each player's first main phase, that player adds {C} for each "
+        "artifact they control."
+    ) == {"ramp"}
+    assert "targeted_disrupt" in _labels(
+        "When this creature enters, you may exile target nontoken creature."
+    )
+    for blink in (
+        "Exile target nontoken permanent, then return it to the battlefield under its owner's control.",
+        "Exile target nontoken creature. Return it to the battlefield at the beginning of the next end step.",
+        "Exile target nontoken creature you own and the top two cards of your library.",
+    ):
+        assert "targeted_disrupt" not in _labels(blink), blink
