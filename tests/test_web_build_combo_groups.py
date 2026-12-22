@@ -118,3 +118,13 @@ def test_combos_missing_the_same_card_fold_into_one_row(tmp_path: Path) -> None:
     assert "From your collection · 5" in html
     assert "<summary>4 more with Heliod, Sun-Crowned</summary>" in html
     assert html.count("data-build-add=") == 1
+
+
+def test_deck_combos_with_the_same_result_fold_into_one_row(tmp_path: Path) -> None:
+    same = [{**PRESENT[0], "id": f"p{i}", "cards": ["Basalt Monolith", f"Piece {i}"]} for i in range(4)]
+    other = {"id": "q", "cards": ["Mystic Forge"], "results": ["Infinite card draw"]}
+    html = _render(tmp_path, [*same, other], [])
+    assert "In the deck · 5" in html
+    assert "<summary>3 more with the same result</summary>" in html
+    assert html.index("Piece 0") < html.index("<details") < html.index("Piece 1")
+    assert "more</summary>" not in html  # two rows, nothing left to unfold

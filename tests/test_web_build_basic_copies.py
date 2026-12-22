@@ -40,6 +40,7 @@ def _run(setup: str, expr: str) -> object:
         + _const("_LAND_MIX")
         + _fn("_buildLandTarget")
         + _fn("_buildLandsHave")
+        + _const("_colourless")
         + _fn("_buildLandMix")
         + _fn("_basicsNeed")
         + f"console.log(JSON.stringify({expr}));\n"
@@ -102,3 +103,11 @@ def test_basics_fill_stops_at_the_mix() -> None:
     assert need(0, 0) == 13
     assert need(4, 38) == 2  # never past the land target
     assert need(13, 20) == 0 and need(15, 45) == 0
+
+
+def test_a_colourless_deck_has_no_land_categories_to_fill() -> None:
+    s = _state({}).replace("{pips: {}}", "{pips: {}, land_target: 40}")
+    assert _run(s, "_basicsNeed()") == 0
+    assert _run(s, "_buildLandMix()") == {"basic": 0}
+    mono = _run(_state({}, ci=["G"]), "_buildLandMix()")
+    assert isinstance(mono, dict) and mono["basic"] == 27

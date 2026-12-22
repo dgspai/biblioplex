@@ -1218,7 +1218,8 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
   .build-sidenav { flex-direction: row; overflow-x: auto; width: auto; position: static; }
   .build-navstep { flex: none; }
   /* One line of totals that stays in view; a tap opens the boxes and the curve. */
-  .build-score-line { display: flex; flex-wrap: wrap; width: 100%; align-items: center; justify-content: space-between; gap: 3px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .build-score-line { display: flex; flex-wrap: wrap; width: 100%; align-items: center; justify-content: space-between; gap: 1px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .build-score-line .role-tag { padding: 3px 1px; letter-spacing: 0; }
   #buildScoreboard:not(.open) > :not(.build-score-line) { display: none; }
   .build-scoreboard.open { position: static; }
   .build-combos details .build-combos { margin-left: var(--sp-3); }

@@ -7,7 +7,12 @@ later with recommendations that ignored the commander's colour identity.
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from tests.web_assets import app_js
 
@@ -32,8 +37,36 @@ def test_setting_the_commander_checks_for_a_saved_deck() -> None:
     assert "_checkBuildDrift()" in _set_handler()
 
 
-def test_set_commander_resolves_via_fuzzy_lookup() -> None:
-    assert "/cards/named?fuzzy=" in _set_handler()
+def _commander_names(q: str, found: list[str]) -> list[str]:
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover
+        pytest.skip("node not available")
+    start = JS.index("const _plainName =")
+    script = (
+        f"const api = async () => ({{data: {json.dumps([{'name': n} for n in found])}}});\n"
+        + JS[start : JS.index("\n}\n", JS.index("async function _commanderNames(")) + 3]
+        + f"_commanderNames({json.dumps(q)}).then((n) => console.log(JSON.stringify(n)));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    return list(json.loads(out))
+
+
+def test_a_typed_name_comes_before_near_spellings() -> None:
+    by_rank = ["Kardur, Doomscourge", "Karlach, Fury of Avernus", "Karn, Legacy Reforged"]
+    assert _commander_names("karn", by_rank)[0] == "Karn, Legacy Reforged"
+    assert _commander_names("Karn reforged", by_rank)[0] == "Karn, Legacy Reforged"
+    assert _commander_names("karln", by_rank) == by_rank
+    assert _commander_names("yshtola", ["Yahenni", "Y'shtola Rhul"])[0] == "Y'shtola Rhul"
+    for typed in ("lim dul", "Lim-Dûl"):
+        assert _commander_names(typed, ["Lin Sivvi", "Lim-Dûl the Necromancer"])[0].startswith("Lim-D")
+
+
+def test_only_a_legal_commander_can_be_set() -> None:
+    """Typing "karn" and Enter set Karn's Sylex, an artifact."""
+    assert "is:commander f:commander " in JS[JS.index("async function _commanderNames(") :][:500]
+    h = _set_handler()
+    assert "_commanderNames(v)" in h and "fuzzy" not in h
+    assert "_holdsWords(n, v)" in h and "names[0]" not in h
 
 
 def test_failed_resolution_shows_inline_error_and_keeps_old_commander() -> None:
