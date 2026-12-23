@@ -39,6 +39,8 @@ class Candidate:
     themes: Sequence[str] = field(default_factory=list)  # chosen deck themes it carries
     combos: int = 0  # combos it would complete with the deck
     triggers: bool | None = None  # sets off the commander's cast trigger; None: it has none
+    lift: float = 0.0  # synergy added for feeding or copying the commander's trigger
+    lift_reason: str = ""
     dead: str = ""  # why it does nothing in this deck; it scores 0
 
 
@@ -58,8 +60,8 @@ def _combos_reason(n: int) -> str:
 
 
 def _with_goals(c: Candidate) -> Candidate:
-    """Lift cards that serve the chosen themes or finish a combo."""
-    boost = THEME_BOOST * len(c.themes) + (COMBO_BOOST if c.combos else 0)
+    """Lift cards that serve the chosen themes, the commander's trigger or a combo."""
+    boost = THEME_BOOST * len(c.themes) + (COMBO_BOOST if c.combos else 0) + c.lift
     return replace(c, synergy=c.synergy + boost, tags=[*c.themes, *c.tags]) if boost else c
 
 
@@ -123,7 +125,7 @@ def rank_sections(
             key, reason = "commander", _combos_reason(c.combos)
         elif c.synergy and c.synergy >= c.likeness / LIKENESS_FULL:
             fallback = "triggers commander" if c.triggers else ""
-            key, reason = "commander", tags_reason(c.tags) or fallback
+            key, reason = "commander", c.lift_reason or tags_reason(c.tags) or fallback
         elif c.likeness:
             key, reason = "similar", similar_reason(c.seeds)
         elif c.staple or c.favorite:

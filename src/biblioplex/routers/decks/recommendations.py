@@ -30,10 +30,13 @@ from ._common import (
     _dead_code,
     _has_wastes,
     _is_land,
+    _lift_clauses,
+    _on_theme,
     _resolve_commanders,
     _spell_pool_q,
     _tally,
     _telling_themes,
+    _theme_cards,
     _union_ci,
 )
 
@@ -63,7 +66,11 @@ _COMBO_BRACKET = 4  # below it, one combo is already too many
 
 _MAX_RANK_SQL = "SELECT max(edhrec_rank) AS m FROM cards"
 
-_NOT_IN_DECK = text("NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[])))")
+# A deck runs many copies of a basic, so one already in it is still a candidate.
+_NOT_IN_DECK = text(
+    "(NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[]))) "
+    "OR cards.type_line ILIKE 'basic %land%')"
+)
 _IN_SYNERGY = text("cards.oracle_id = ANY(CAST(:syn_oids AS uuid[]))")
 _IN_GOALS = text("cards.oracle_id = ANY(CAST(:goal_oids AS uuid[]))")
 _IN_LIKE = text("cards.id = ANY(CAST(:like_ids AS uuid[]))")
@@ -113,8 +120,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     description=(
         "Cards matching `q` and not already in the deck, each with a deterministic "
         "`score` (0-100) = 35 synergy (oracle tags shared with the commander, near-identical "
-        "tags counted once, rare ones weighted up, lifted by `focus` themes and by "
-        "completing a combo) + 30 fit "
+        "tags counted once, rare ones weighted up, lifted by `focus` themes, by "
+        "completing a combo and by feeding or copying the commander's trigger) + 30 fit "
         "(fills slots and mana values under target) + 20 likeness (embedding similarity "
         "to the deck's spells) + 15 popularity (EDHREC rank). A theme most of the pool "
         "carries lifts nothing. A card that makes no mana or finds no land in this deck "
@@ -147,13 +154,15 @@ async def decklist_recommendations(
         ci: list[str] | None = None
         cmd_oids: list[str] = []
         trigger = None
+        texts: list[str | None] = []
         if commander:
             found = await _resolve_commanders(conn, _commander_name(sections) or commander)
             if isinstance(found, JSONResponse):
                 return found
             ci = _union_ci(found)
             cmd_oids = [str(c.oracle_id) for c in found]
-            trigger = cast_trigger(getattr(c, "oracle_search", None) for c in found)
+            texts = [getattr(c, "oracle_search", None) for c in found]
+            trigger = cast_trigger(texts)
 
         q = body.q if body.q and body.q.strip() else _spell_pool_q(ci)
         default_filter = getattr(request.app.state, "search_default_filter", None)
@@ -169,8 +178,6 @@ async def decklist_recommendations(
         names = [e.name for e in sections.commander + sections.main]
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, names)
         t = _tally(sections.main, resolved, unresolved, sections.commander)
-        # At target a land is surplus: a spell in its place still fills something.
-        deltas = {**t.deltas, "land": 1 if t.counts["land"] >= t.land_target else -1}
         deck_oids = sorted({str(r.row.oracle_id) for r in resolved})
         seed_oids = sorted({str(r.row.oracle_id) for r in resolved if not _is_land(r.row)})
         tags = commander_tags(
@@ -183,6 +190,10 @@ async def decklist_recommendations(
         }
         focus = [compile_theme(t, CARDS) for t in body.focus]
         scored = set(await _telling_themes(conn, body.focus, ci))
+        if scored:
+            themes = await _theme_cards(conn, sorted(scored), deck_oids)
+            t.flex(_on_theme(themes, scored))
+        lifts = await _lift_clauses(conn, cmd_oids, texts)
         has_wastes = _has_wastes(sections.main)
         finish: dict[str, int] = {}
         if body.bracket is None or body.bracket >= _COMBO_BRACKET:
@@ -204,20 +215,28 @@ async def decklist_recommendations(
             CARDS.c.id.in_(staples).label("staple"),
             _IS_FAVORITE.label("favorite"),
             *(clause.label(f"theme_{i}") for i, clause in enumerate(focus)),
+            *(clause.label(f"lift_{i}") for i, (_, _, clause) in enumerate(lifts)),
         ).where(
             where, _NOT_IN_DECK,
-            sa.or_(_IN_SYNERGY, _IN_GOALS, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE, *focus),
+            sa.or_(_IN_SYNERGY, _IN_GOALS, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE,
+                   *focus, *(clause for *_, clause in lifts)),
         )
         rows = (await conn.execute(slim, {
             "deck_oids": deck_oids, "syn_oids": list(tags.of), "like_ids": list(like),
             "goal_oids": list(finish),
         })).all()
 
+        # At target a land is surplus: a spell in its place still fills something.
+        deltas = {**t.deltas, "land": 1 if t.counts["land"] >= t.land_target else -1}
         candidates = []
         for r in rows:
             front = (r.type_line or "").split(" // ")[0]
             oid = str(r.oracle_id)
             sim, seeds = like.get(str(r.id), (0.0, []))
+            lift, lift_reason = next(
+                ((b, why) for i, (b, why, _) in enumerate(lifts) if getattr(r, f"lift_{i}")),
+                (0.0, ""),
+            )
             candidates.append(Candidate(
                 id=str(r.id), name=r.name,
                 labels=["land"] if "Land" in front else list(r.predicted_labels or []),
@@ -230,6 +249,7 @@ async def decklist_recommendations(
                 ],
                 combos=finish.get(oid, 0),
                 triggers=trigger(r.type_line or "", r.cmc) if trigger else None,
+                lift=lift, lift_reason=lift_reason,
                 dead=DEAD_TEXT.get(_dead_code(r, ci, has_wastes), ""),
             ))
         ranked = rank_sections(

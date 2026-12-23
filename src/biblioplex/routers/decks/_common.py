@@ -14,17 +14,24 @@ Anything used by exactly one endpoint module stays local to that module.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 
 from biblioplex.classify.rules import LABELS
 from biblioplex.decklist.commander_cost import SpellCost, spell_cost
 from biblioplex.decklist.dead_cards import dead_code
-from biblioplex.decklist.evaluate import land_target, role_targets
+from biblioplex.decklist.evaluate import flex_targets, land_target, role_targets
+from biblioplex.decklist.feeders import (
+    COPIES_TRIGGER_RE,
+    COPY_BOOST,
+    COPY_REASON,
+    feeders_for,
+    has_repeating_trigger,
+)
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import DeckSections, parse_sections, subtract_entries
@@ -106,6 +113,7 @@ _CURVE_BUCKETS = ("0", "1", "2", "3", "4", "5", "6", "7+")
 _COLOR_KEYS = ("W", "U", "B", "R", "G", "C")
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 _LAND_TYPE_RE = re.compile(r"\bland\b", re.I)
+_FINDS_BASICS_RE = re.compile(r"search your library for [^.]*\bbasic\b", re.I)
 
 # Layouts where the top-level ``type_line`` joins the FRONT and BACK
 # faces with " // " and the back can independently be a land. For these
@@ -150,6 +158,53 @@ async def _telling_themes(conn: Any, focus: Sequence[str], ci: list[str] | None)
         ).where(compile_ast(parse(_spell_pool_q(ci)), CARDS))
     )).one()
     return telling(dict(zip(focus, carriers, strict=True)), pool)
+
+
+_IN_OIDS = text("cards.oracle_id = ANY(CAST(:oids AS uuid[]))")
+
+
+async def _theme_cards(
+    conn: Any, focus: Sequence[str], oids: Sequence[str]
+) -> dict[str, list[str]]:
+    """The names, among ``oids``, that carry each ``focus`` theme."""
+    themes: dict[str, list[str]] = {t: [] for t in focus}
+    if themes and oids:
+        stmt = select(CARDS.c.name, *(compile_theme(t, CARDS) for t in themes)).where(_IN_OIDS)
+        for name, *hits in (await conn.execute(stmt, {"oids": list(oids)})).all():
+            for theme, hit in zip(themes, hits, strict=True):
+                if hit:
+                    themes[theme].append(name)
+    return themes
+
+
+def _on_theme(themes: Mapping[str, list[str]], scored: Collection[str]) -> set[str]:
+    return {n.lower() for t in scored for n in themes.get(t, [])}
+
+
+async def _lift_clauses(
+    conn: Any, cmd_oids: Sequence[str], texts: Sequence[str | None]
+) -> list[tuple[float, str, Any]]:
+    """(synergy boost, reason, SQL test) for cards working with the commanders' triggers."""
+    if not cmd_oids:
+        return []
+    tags = {
+        r.tag
+        for r in (
+            await conn.execute(
+                text(
+                    "SELECT tag FROM oracle_tags WHERE oracle_id = ANY(CAST(:cmds AS uuid[]))"
+                ),
+                {"cmds": list(cmd_oids)},
+            )
+        ).all()
+    }
+    out = [
+        (f.boost, f.reason, or_(*(compile_theme(t, CARDS) for t in f.tags)))
+        for f in feeders_for(tags)
+    ]
+    if has_repeating_trigger(texts):
+        out.append((COPY_BOOST, COPY_REASON, CARDS.c.oracle_search.op("~*")(COPIES_TRIGGER_RE)))
+    return out
 
 
 def _dead_code(row: Any, ci: list[str] | None, has_wastes: bool) -> str:
@@ -227,6 +282,7 @@ class _Tally:
         "targets",
         "land_target",
         "cost",
+        "flexed",
     )
 
     def __init__(
@@ -253,7 +309,21 @@ class _Tally:
         # A discount can miss (miracle needs the first draw), so lands follow the printed curve.
         self.land_target = land_target(printed_curve, commander_cmc, counts["ramp"])
         self.targets = role_targets(self.land_target, commanders)
-        self.deltas = {lab: counts[lab] - target for lab, target in self.targets.items()}
+        self.flexed: set[str] = set()
+        self._set_deltas()
+
+    def _set_deltas(self) -> None:
+        self.deltas = {lab: self.counts[lab] - t for lab, t in self.targets.items()}
+
+    def flex(self, on_theme: Collection[str]) -> None:
+        """Roles filled by on-theme cards (lowered names) may pass their target."""
+        themed: dict[str, int] = {}
+        for c in self.cards_out:
+            if not c["is_land"] and c["name"].lower() in on_theme:
+                for lab in c["predicted_labels"]:
+                    themed[lab] = themed.get(lab, 0) + c["qty"]
+        self.targets, self.flexed = flex_targets(self.targets, self.counts, themed)
+        self._set_deltas()
 
 
 def _tally(
@@ -327,6 +397,8 @@ def _tally(
             # a slot drill-down must exclude it to match the shown count.
             "is_land": _is_land(row),
         }
+        if _FINDS_BASICS_RE.search(getattr(row, "oracle_search", None) or ""):
+            out["finds_basics"] = True
         profile = getattr(row, "land_profile", None)
         if out["is_land"] or profile:  # spell // land MDFCs keep their land face
             out["land_profile"] = profile
@@ -578,7 +650,8 @@ def _land_summary(cards: list[dict[str, Any]]) -> dict[str, Any]:
             unknown += c["qty"]
             continue
         etb[p["etb"]] = etb.get(p["etb"], 0) + c["qty"]
-        colors[p["colors"]] = colors.get(p["colors"], 0) + c["qty"]
+        makes = "fetch" if p["colors"] == "none" and "fetch" in p["utility"] else p["colors"]
+        colors[makes] = colors.get(makes, 0) + c["qty"]
         categories[_land_category(c["name"], p)] += c["qty"]
         # Taplands that pay for it (tri/rainbow fixing, a real job) don't count.
         if p["etb"] == "tapped" and not p["utility"] and p["colors"] not in ("tri", "four", "five"):
@@ -588,10 +661,13 @@ def _land_summary(cards: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "etb": etb, "colors": colors, "categories": categories, "taplands": taplands,
         "mdfc": round(mdfc, 2), "utility": utility, "unknown": unknown,
+        "basic_searchers": sum(c["qty"] for c in cards if c.get("finds_basics")),
     }
 
 
-async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
+async def _analyze_pipeline(
+    decklist: str, conn: Any, focus: Sequence[str] = ()
+) -> dict[str, Any]:
     """Run the /decks/analyze pipeline against an already-open conn.
 
     Extracted so /decks/compare can invoke it twice on the same
@@ -605,6 +681,12 @@ async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
         conn, names
     )
     t = _tally(entries, resolved_rows, unresolved_from_fetch, sections.commander)
+    if focus:
+        led = {e.name.lower() for e in sections.commander}
+        leaders = [r.row for r in resolved_rows if r.input_name.lower() in led]
+        scored = await _telling_themes(conn, focus, _union_ci(leaders) if leaders else None)
+        themes = await _theme_cards(conn, scored, [str(r.row.oracle_id) for r in resolved_rows])
+        t.flex(_on_theme(themes, scored))
     inventory_summary, missing_cards = await _compute_deck_inventory_coverage(
         conn, entries, resolved_rows
     )

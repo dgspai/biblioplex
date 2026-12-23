@@ -16,12 +16,12 @@ from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
 from biblioplex.decklist.themes import COMMANDER_TAGS_SQL, commander_tags
 from biblioplex.dsl.cards_table import CARDS
-from biblioplex.dsl.compiler import compile_theme
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
 
 from ._common import (
     _ERROR_RESPONSE,
+    _IN_OIDS,
     DECKLIST_MAX_LEN,
     _commander_name,
     _compute_deck_inventory_coverage,
@@ -30,9 +30,12 @@ from ._common import (
     _has_wastes,
     _is_land,
     _legality_body_entries,
+    _lift_clauses,
+    _on_theme,
     _resolve_commanders,
     _tally,
     _telling_themes,
+    _theme_cards,
     _union_ci,
 )
 from .combos import _COMBOS_SUBSET_SQL
@@ -84,6 +87,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "themes, EDHREC popularity, ownership). Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
         "`themes` lists the deck cards carrying each `focus` theme. "
+        "The ranking plays the cuts out: a role stops counting as surplus once enough "
+        "of it is cut. Cards that feed the commander's trigger (land ramp for landfall) "
+        "or copy it are kept longer. "
         "Cards whose text is nearest the commanders' read as on theme; plan "
         "cards farthest from it, as off theme."
     ),
@@ -107,6 +113,7 @@ async def decklist_cuts(
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         commander_ci: list[str] | None = None
+        texts: list[str | None] = []
         commanders: list[Any] = []
         if commander:
             found = await _resolve_commanders(conn, _commander_name(sections) or commander)
@@ -114,6 +121,7 @@ async def decklist_cuts(
                 return found
             commanders = found
             commander_ci = _union_ci(found)
+            texts = [getattr(c, "oracle_search", None) for c in found]
 
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, [e.name for e in entries])
         t = _tally(entries, resolved, unresolved, sections.commander)
@@ -125,6 +133,7 @@ async def decklist_cuts(
         shared: dict[str, int] = {}
         themes: dict[str, list[str]] = {tag: [] for tag in body.focus}
         scored = await _telling_themes(conn, body.focus, commander_ci)
+        lifts: dict[str, tuple[float, str]] = {}
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
         theme_dist: dict[str, float] = {}
         if deck_oids:
@@ -143,14 +152,15 @@ async def decklist_cuts(
                     (await conn.execute(text(COMMANDER_TAGS_SQL), {"cmds": cmds})).all()
                 )
                 shared = {name: len(tags.hits(oid)) for oid, name in name_by_oid.items()}
-            if body.focus:
-                on_theme = select(
-                    CARDS.c.name, *(compile_theme(t, CARDS) for t in body.focus)
-                ).where(text("cards.oracle_id = ANY(CAST(:deck_oids AS uuid[]))"))
-                for name, *hits in (await conn.execute(on_theme, {"deck_oids": deck_oids})).all():
-                    for theme, hit in zip(body.focus, hits, strict=True):
-                        if hit:
-                            themes[theme].append(name)
+            themes = await _theme_cards(conn, body.focus, deck_oids)
+            t.flex(_on_theme(themes, scored))
+            clauses = await _lift_clauses(conn, cmds, texts)
+            if clauses:
+                stmt = select(CARDS.c.name, *(c for *_, c in clauses)).where(_IN_OIDS)
+                for name, *hits in (await conn.execute(stmt, {"oids": deck_oids})).all():
+                    hit = next((c for c, h in zip(clauses, hits, strict=True) if h), None)
+                    if hit:
+                        lifts[name.lower()] = hit[:2]
             ids = sorted(
                 {
                     str(r.row.id)
@@ -213,11 +223,13 @@ async def decklist_cuts(
         missing={m["name"].lower() for m in missing_cards if m["qty_owned"] == 0},
         commander_tags=shared,
         total=sum(e.qty for e in entries),
-        focus_tags={n.lower() for tag in scored for n in themes[tag]},
+        focus_tags=_on_theme(themes, scored),
+        lifts=lifts,
+        flexed=t.flexed,
         similar=similar,
         theme_dist=theme_dist,
         land_target=t.land_target,
-        trigger=cast_trigger(getattr(c, "oracle_search", None) for c in commanders),
+        trigger=cast_trigger(texts),
     )
     result["themes"] = {tag: sorted(names) for tag, names in themes.items()}
     result["unresolved"] = unresolved
