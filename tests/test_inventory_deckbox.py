@@ -109,6 +109,6 @@ def test_structural_parse_failures_are_flagged_fatal() -> None:
 def test_row_level_warning_is_not_fatal() -> None:
     from biblioplex.inventory.deckbox import is_fatal_warning
 
-    items, warnings = parse_deckbox_csv("Count,Name\nabc,Sol Ring\n")
+    items, warnings = parse_deckbox_csv("Count,Name\nabc,Sol Ring\n1,Opt\n")
     assert len(items) == 1
     assert warnings and not is_fatal_warning(warnings[0])

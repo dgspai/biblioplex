@@ -51,3 +51,9 @@ def test_loading_a_saved_deck_keeps_the_companion_out_of_the_command_zone() -> N
     body = _fn("async function _loadSavedDeck")
     assert "meta.companion" in body
     assert "listCmds.length < 2" in body
+
+
+def test_partner_accepts_part_of_a_name_and_checks_for_a_saved_deck() -> None:
+    handler = _fn("async function _setPartner")
+    assert "_holdsWords(n, v)" in handler
+    assert "_checkBuildDrift()" in handler

@@ -53,3 +53,11 @@ def test_ideas_read_plural_card_types() -> None:
 def test_a_theme_on_most_of_the_pool_tells_no_cards_apart() -> None:
     assert telling({"artifact": 93, "creature": 52, "surveil": 0}, 100) == ["creature", "surveil"]
     assert telling({"artifact": 0}, 0) == ["artifact"]
+
+
+def test_tags_about_wording_or_printing_are_not_themes() -> None:
+    junk = ["same ability, variable effect", "variable effect, same ability", "unique-mana-cost",
+            "unique-cr-reference", "punny-name", "tutored-by-name", "commander-tax-evasion"]
+    tags = commander_tags([_row(t, 5.0, "ab") for t in junk] + [_row("landfall", 4.0, "xy")])
+    assert theme_ideas([None], tags) == ["landfall"]
+    assert tags.synergy("x") == 1.0

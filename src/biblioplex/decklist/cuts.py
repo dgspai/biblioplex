@@ -6,7 +6,8 @@ A positive score pushes a card toward the cut; reasons carry their weight.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+import math
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from .cast_trigger import CardTest
@@ -40,10 +41,11 @@ _W_FOCUS = -3
 _W_NEEDED = -2
 _W_OFF_THEME = 2
 _W_TRIGGER = -4
+_W_LIFT = -10  # per point of synergy boost: landfall -4, feeding it -3, other triggers -3 and -2
 # Rank cutoffs, relative to each deck: distances differ deck to deck.
 _NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
 _FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
-_THEME_SHIELDS = {"focus", "synergy", "staple", "combo", "trigger"}
+_THEME_SHIELDS = {"focus", "synergy", "staple", "combo", "trigger", "feeds"}
 _VS_PER_CARD = 2
 # A cut reason the candidate has and the alternative lacks, worded for the alternative.
 # Others (surplus, no role) describe only the candidate, so they give no edge.
@@ -93,7 +95,7 @@ def _free_cuts(
 
 def _reasons(
     card: dict[str, Any],
-    over_slots: dict[str, int],
+    over_slots: Collection[str],
     needed_slots: set[str],
     curve_deltas: dict[str, int],
     combo_names: set[str],
@@ -103,6 +105,7 @@ def _reasons(
     near: set[str],
     far: set[str],
     trigger: CardTest | None,
+    lifts: Mapping[str, tuple[float, str]],
 ) -> list[dict[str, Any]]:
     key = card["name"].lower()
     labels = card["labels"]
@@ -144,7 +147,13 @@ def _reasons(
         )
     if trigger and trigger(card.get("type_line") or "", card.get("cmc")):
         out.append({"code": "trigger", "text": "triggers commander", "weight": _W_TRIGGER})
-    if key in focus_tags or key in near:
+    on_theme = key in focus_tags or key in near
+    if key in lifts:
+        boost, why = lifts[key]
+        # A theme often names the same thing, so the two count once.
+        weight = min(round(_W_LIFT * boost), _W_FOCUS if on_theme else 0)
+        out.append({"code": "feeds", "text": why, "weight": weight})
+    elif on_theme:
         out.append({"code": "focus", "text": "on theme", "weight": _W_FOCUS})
     rank = card.get("edhrec_rank")
     if rank is not None and rank <= _STAPLE_RANK:
@@ -207,6 +216,62 @@ def _attach_vs(
         ]
 
 
+def _play_cuts(
+    cards: list[dict[str, Any]],
+    flags: list[dict[str, Any]],
+    over: int,
+    counts: dict[str, int],
+    curve_deltas: dict[str, int],
+    targets: Mapping[str, int],
+    base: Mapping[str, int],
+    rank: Callable[..., list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Rank, cut the free cuts, then cut from the top down to 100, ranking again
+    whenever a role or mana value stops being a surplus. A role is cut below its
+    ``base`` target only when no other card is left to cut."""
+    counts, curve = dict(counts), dict(curve_deltas)
+    by_name = {c["name"]: c for c in cards}
+
+    def cut(card: dict[str, Any], n: int) -> bool:
+        """Take ``n`` copies out; True when that changes how the rest are judged."""
+        ended = False
+        for lab in card["labels"]:
+            if lab in counts:
+                was, counts[lab] = counts[lab], counts[lab] - n
+                ended |= any(was > t.get(lab, 0) >= counts[lab] for t in (targets, base))
+        bucket = None if card["is_land"] else _curve_key(card.get("cost", card.get("cmc")))
+        if bucket in curve:
+            was = curve[bucket] > 0
+            curve[bucket] -= n
+            ended |= was and curve[bucket] <= 0
+        return ended
+
+    def spare(name: str) -> bool:
+        labels = by_name[name]["labels"]
+        return all(counts[lab] > base.get(lab, 0) for lab in labels if lab in counts)
+
+    free = {f["name"] for f in flags}
+    for f in flags:
+        if f["name"] in by_name:
+            cut(by_name[f["name"]], f["cut"])
+    left = over - sum(f["cut"] for f in flags)
+    picked: list[dict[str, Any]] = []
+    pool = cards
+    ranked = rank(pool, counts, curve)
+    while left > 0:
+        left_in = [r for r in ranked if r["name"] not in free]
+        if not left_in:
+            break
+        top = next((r for r in left_in if spare(r["name"])), left_in[0])
+        picked.append(top)
+        left -= 1
+        ranked.remove(top)
+        if cut(by_name[top["name"]], 1):
+            gone = {r["name"] for r in picked}
+            ranked = rank([c for c in pool if c["name"] not in gone], counts, curve)
+    return picked + ranked
+
+
 def suggest_cuts(
     *,
     cards: list[dict[str, Any]],
@@ -223,6 +288,8 @@ def suggest_cuts(
     theme_dist: dict[str, float] | None = None,
     trigger: CardTest | None = None,
     land_target: int | None = None,
+    lifts: Mapping[str, tuple[float, str]] | None = None,
+    flexed: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and cards ranked most-cuttable first.
 
@@ -232,14 +299,18 @@ def suggest_cuts(
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
     by a sorted pair of lowered names, giving (embedding distance, same text);
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
-    ``trigger`` tests (type_line, mana value) against the commanders' cast triggers.
+    ``trigger`` tests (type_line, mana value) against the commanders' cast triggers;
+    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger;
+    ``flexed`` gives the usual target of each role the deck's theme raised; between
+    the two targets a role is neither over nor needed.
+
+    The ranking plays the cuts out: a role or mana value stops counting as surplus
+    once enough of it is cut, so "cut the top N" never digs into a role it filled.
     """
     cards = [{**c, "labels": ["land"]} if c["is_land"] else c for c in cards]
     if land_target is not None:
         targets = {**targets, "land": land_target}
         counts = {**counts, "land": sum(c["qty"] for c in cards if c["is_land"])}
-    over_slots = {s: counts.get(s, 0) - t for s, t in targets.items() if counts.get(s, 0) > t}
-    needed_slots = set(targets) - set(over_slots)
     slots = [
         {
             "slot": s,
@@ -250,34 +321,38 @@ def suggest_cuts(
         for s, t in targets.items()
     ]
     near, far = _theme_sets(cards, theme_dist or {})
-    ranked = []
-    for c in cards:
-        if c["is_land"] and "land" not in over_slots:
-            continue
-        reasons = _reasons(
-            c,
-            over_slots,
-            needed_slots,
-            curve_deltas,
-            combo_names,
-            missing,
-            commander_tags,
-            focus_tags,
-            near,
-            far,
-            trigger,
-        )
-        ranked.append(
+    flags = _free_cuts(cards, violations)
+    over = max(0, total - _COMMANDER_DECK_SIZE)
+    base = {**targets, **(flexed or {})}
+
+    lands_over = counts.get("land", 0) > targets.get("land", math.inf)
+
+    def rank(
+        pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
+    ) -> list[dict[str, Any]]:
+        surplus = {s for s, t in targets.items() if counts.get(s, 0) > t}
+        needed = {s for s, t in base.items() if counts.get(s, 0) <= t}
+        rows = [
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
-        )
-    ranked.sort(key=lambda r: (-r["score"], r["name"]))
+            for c in pool
+            if not c["is_land"] or lands_over
+            for reasons in [
+                _reasons(
+                    c, surplus, needed, curve, combo_names, missing,
+                    commander_tags, focus_tags, near, far, trigger, lifts or {},
+                )
+            ]
+        ]
+        return sorted(rows, key=lambda r: (-r["score"], r["name"]))
+
+    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, base, rank)
     labels = {c["name"].lower(): set(c["labels"]) for c in cards}
     _attach_vs(ranked, labels, similar or {})
     return {
         "object": "deck_cuts",
         "total": total,
-        "over": max(0, total - _COMMANDER_DECK_SIZE),
-        "flags": _free_cuts(cards, violations),
+        "over": over,
+        "flags": flags,
         "slots": slots,
         "ranked": ranked,
     }

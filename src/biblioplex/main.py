@@ -28,11 +28,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from biblioplex import __version__
+from biblioplex.classify.rules import RULES_VERSION
 from biblioplex.config import Settings, get_settings
 from biblioplex.db import make_read_engine, make_refresh_engine
 from biblioplex.embed.model import assert_model_dim, load_model
 from biblioplex.errors import scryfall_error
-from biblioplex.ingest.refresh import ADVISORY_LOCK_KEY, AlreadyRunning, RefreshStatus
+from biblioplex.ingest.refresh import (
+    ADVISORY_LOCK_KEY,
+    STALE_ROLES_SQL,
+    AlreadyRunning,
+    RefreshStatus,
+)
 from biblioplex.routers.admin import build_refresh_runner
 from biblioplex.routers.admin import router as admin_router
 from biblioplex.routers.cards import router as cards_router
@@ -103,6 +109,8 @@ async def _auto_refresh_if_empty(app: FastAPI) -> None:
     """Kick `/admin/refresh` in the background when `cards` is empty
     or no card has an embedding (interrupted first ingest).
 
+    An upgrade that changed the role rules re-runs only the classify stage.
+
     Best-effort: any DB error (table missing, server unreachable) is
     logged and swallowed so a misconfigured DB still surfaces via the
     normal `/health` path instead of crashing boot.
@@ -114,6 +122,8 @@ async def _auto_refresh_if_empty(app: FastAPI) -> None:
     engines.
     """
     read_engine: AsyncEngine = app.state.read_engine
+    stages: frozenset[str] | None = None
+    why = "cards table empty"
     try:
         # F1: engine.begin() opens the txn up front; execute() on a plain
         # connect() autobegins and a later conn.begin() would raise.
@@ -136,9 +146,13 @@ async def _auto_refresh_if_empty(app: FastAPI) -> None:
                 embedded = await conn.execute(
                     text("SELECT 1 FROM cards WHERE embedding IS NOT NULL LIMIT 1")
                 )
-                if embedded.first() is not None:
-                    return
-                _log.info("auto-refresh: cards without embeddings; resuming refresh")
+                if embedded.first() is None:
+                    why = "cards without embeddings"
+                else:
+                    stale = await conn.execute(text(STALE_ROLES_SQL), {"rules": RULES_VERSION})
+                    if stale.first() is None:
+                        return
+                    why, stages = "role rules changed", frozenset({"classify"})
             granted_row = await conn.execute(
                 text(f"SELECT pg_try_advisory_xact_lock({ADVISORY_LOCK_KEY})")
             )
@@ -158,7 +172,7 @@ async def _auto_refresh_if_empty(app: FastAPI) -> None:
 
     async def _run() -> None:
         try:
-            await runner.run_locked()
+            await runner.run_locked(stages)
         except AlreadyRunning:
             return
         except Exception:
@@ -170,7 +184,7 @@ async def _auto_refresh_if_empty(app: FastAPI) -> None:
             if getattr(app.state, "_auto_refresh_task", None) is asyncio.current_task():
                 app.state._auto_refresh_task = None
 
-    _log.info("cards table empty; kicking auto-refresh job_id=%s", job_id)
+    _log.info("%s; kicking auto-refresh job_id=%s", why, job_id)
     app.state._auto_refresh_task = asyncio.create_task(_run())
 
 

@@ -27,7 +27,7 @@ from biblioplex.dsl.card_list_filter import (
     card_list_where,
 )
 from biblioplex.inventory.deckbox import ParsedDeckboxItem
-from biblioplex.inventory.service import _Connection, resolve_card_names
+from biblioplex.inventory.service import _Connection, refuse_shrink, resolve_card_names
 
 
 async def sync_wishlist(
@@ -35,6 +35,7 @@ async def sync_wishlist(
     items: Sequence[ParsedDeckboxItem],
     mode: str = "replace",
     source: str = "deckbox",
+    allow_shrink: bool = True,
 ) -> dict[str, Any]:
     """Resolve names and persist the wishlist.
 
@@ -83,6 +84,10 @@ async def sync_wishlist(
         )
 
     if mode == "replace":
+        if not allow_shrink:
+            await refuse_shrink(
+                conn, "wishlist", source, sum(r["quantity"] for r in resolved_records)
+            )
         await conn.execute(
             text("DELETE FROM wishlist WHERE source = :source"),
             {"source": source},
@@ -142,10 +147,12 @@ async def get_wishlist_summary(conn: _Connection) -> dict[str, Any]:
                 "  COALESCE(SUM(w.quantity * COALESCE(w.source_price_usd, c.price_usd)), 0.0) "
                 "    AS total_value_usd, "
                 "  MAX(w.updated_at)                 AS last_synced_at, "
-                "  COUNT(DISTINCT i.oracle_id)       AS owned_distinct_cards "
+                "  COUNT(DISTINCT w.oracle_id) FILTER (WHERE EXISTS ("
+                "    SELECT 1 FROM inventory i "
+                "    WHERE i.oracle_id = w.oracle_id AND i.quantity > 0"
+                "  ))                                AS owned_distinct_cards "
                 "FROM wishlist w "
-                "LEFT JOIN cards c ON c.oracle_id = w.oracle_id "
-                "LEFT JOIN inventory i ON i.oracle_id = w.oracle_id AND i.quantity > 0"
+                "LEFT JOIN cards c ON c.oracle_id = w.oracle_id"
             )
         )
     ).mappings().one()

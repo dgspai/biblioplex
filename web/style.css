@@ -811,6 +811,11 @@ ul.cards .meta .foil { color: var(--accent); }
 #settingsPane .inv-sync > h3 { margin: 0; font-size: var(--fs-sm); font-weight: 500; }
 #settingsPane .inv-sync > :not(h3) { grid-column: 2; }
 #settingsPane .inv-sync > [role="status"]:empty { display: none; }
+#settingsPane .inv-sync input[type="file"] { max-width: 100%; }
+@media (max-width: 720px) {
+  #settingsPane .inv-sync { grid-template-columns: minmax(0, 1fr); }
+  #settingsPane .inv-sync > :not(h3) { grid-column: 1; }
+}
 .settings-row { display: flex; align-items: center; gap: 12px; }
 .settings-row > :first-child { flex: 1; }
 .refresh-advanced > summary { cursor: pointer; }

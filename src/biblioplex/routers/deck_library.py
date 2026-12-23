@@ -753,7 +753,7 @@ async def evaluate_stored_deck(
         deck = await deck_service.get_deck(conn, deck_id)
         if deck is None:
             return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
-        analysis = await _analyze_pipeline(deck["decklist"], conn)
+        analysis = await _analyze_pipeline(deck["decklist"], conn, deck.get("themes") or ())
     result = evaluate_deck(analysis)
     return {
         "object": "deck_evaluation",

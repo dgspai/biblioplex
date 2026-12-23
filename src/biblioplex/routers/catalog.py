@@ -109,6 +109,13 @@ async def list_tags(
         ),
         examples=["treasure"],
     ),
+    distinct: bool = Query(
+        default=False,
+        description=(
+            "Of tags on exactly the same cards (`lands-matter`, `synergy-land`), "
+            "list only the shortest."
+        ),
+    ),
     limit: int = Query(
         default=50,
         ge=1,
@@ -119,7 +126,7 @@ async def list_tags(
 ) -> Any:
     """Compile the one aggregate SELECT and return a Scryfall ``List``."""
     epoch = request.app.state.refresh_status.epoch()
-    etag = _catalog_etag("tags", prefix or "", q or "", limit, epoch)
+    etag = _catalog_etag("tags", prefix or "", q or "", distinct, limit, epoch)
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=_cache_headers(etag))
 
@@ -133,13 +140,18 @@ async def list_tags(
         params["q"] = q.strip().lower().replace("-", " ")
     where_sql = f"WHERE {' AND '.join(where)} " if where else ""
 
+    same_cards = ", bit_xor(hashtextextended(oracle_id::text, 0)) AS cards" if distinct else ""
+    tags_sql = (
+        f"SELECT tag AS slug, count(*) AS count{same_cards} "  # noqa: S608
+        f"FROM oracle_tags {where_sql}GROUP BY tag"
+    )
+    if distinct:
+        tags_sql = (
+            f"SELECT DISTINCT ON (count, cards) slug, count FROM ({tags_sql}) t "  # noqa: S608
+            "ORDER BY count, cards, length(slug), slug"
+        )
     stmt = text(
-        "SELECT tag AS slug, count(*) AS count "  # noqa: S608
-        "FROM oracle_tags "
-        f"{where_sql}"
-        "GROUP BY tag "
-        "ORDER BY count(*) DESC, tag ASC "
-        "LIMIT :limit"
+        f"SELECT slug, count FROM ({tags_sql}) u ORDER BY count DESC, slug ASC LIMIT :limit"  # noqa: S608
     )
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]

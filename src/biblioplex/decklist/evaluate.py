@@ -15,6 +15,7 @@ slots) or ``info`` (curve shaping, plan headroom, ownership).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from biblioplex.classify.rules import TARGETS
@@ -50,6 +51,29 @@ def role_targets(lands: int, commanders: int = 1) -> dict[str, int]:
     """TARGETS with ``plan`` as what the lands and the other four roles leave of the deck."""
     fixed = {k: v for k, v in TARGETS.items() if k != "plan"}
     return {**fixed, "plan": max(0, 100 - commanders - lands - sum(fixed.values()))}
+
+
+def flex_targets(
+    targets: Mapping[str, int], counts: Mapping[str, int], themed: Mapping[str, int]
+) -> tuple[dict[str, int], set[str]]:
+    """Let on-theme cards take a role past its target, out of the room kept for ``plan``.
+
+    ``themed`` counts each role's cards on a deck theme. Returns the new targets
+    and the roles that moved; landfall ramp past 12 is the plan, not a surplus.
+    """
+    out = dict(targets)
+    flexed: set[str] = set()
+    room = 0
+    for role, target in targets.items():
+        extra = min(counts.get(role, 0) - target, themed.get(role, 0))
+        if role != "plan" and extra > 0:
+            out[role] += extra
+            flexed.add(role)
+            room += extra
+    if room and "plan" in out:
+        plan = out["plan"]
+        out["plan"] = max(plan - room, min(plan, counts.get("plan", 0)))
+    return out, flexed
 
 
 def _curve_peak(curve: dict[str, int]) -> str | None:
@@ -153,6 +177,18 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
                 "code": "high_lands",
                 "severity": "info",
                 "message": f"{lands} lands. Aim for {target}.",
+            }
+        )
+
+    lands_info = analysis.get("lands") or {}
+    searchers = lands_info.get("basic_searchers", 0)
+    basics = (lands_info.get("categories") or {}).get("basic", 0)
+    if searchers > basics:
+        tips.append(
+            {
+                "code": "few_basics",
+                "severity": "info",
+                "message": f"{searchers} cards search for basics; the deck has {basics}.",
             }
         )
 

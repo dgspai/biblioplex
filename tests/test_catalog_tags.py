@@ -75,6 +75,17 @@ async def test_tags_q_matches_anywhere_ignoring_hyphens(app: FastAPI) -> None:
     assert "strpos" in str(stmt) and params["q"] == "synergy treasure"
 
 
+async def test_tags_distinct_folds_tags_on_the_same_cards(app: FastAPI) -> None:
+    conn = FakeConn(rows=[])
+    _override(app, conn)
+    async for c in client(app):
+        await c.get("/tags")
+        await c.get("/tags", params={"distinct": True})
+    plain, distinct = (str(stmt) for stmt, _ in conn.executed[-2:])
+    assert "DISTINCT ON" not in plain
+    assert "DISTINCT ON (count, cards)" in distinct and "length(slug)" in distinct
+
+
 async def test_tags_orders_by_count_desc_then_slug(app: FastAPI) -> None:
     """Ordering: ``count DESC, tag ASC``."""
     conn = FakeConn(rows=[])

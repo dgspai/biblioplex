@@ -18,6 +18,7 @@ from biblioplex.inventory.deckbox import (
     parse_deckbox_csv,
 )
 from biblioplex.inventory.service import (
+    ImportShrinkError,
     clear_inventory,
     get_inventory_summary,
     list_inventory,
@@ -41,6 +42,11 @@ class _Engine(Protocol):
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
 
+def shrink_response(exc: ImportShrinkError) -> Any:
+    """409 carrying the counts, so a client can ask before repeating the import."""
+    return _scryfall_error(409, "would_shrink", str(exc), before=exc.before, after=exc.after)
+
+
 class _UnusableCsvError(ValueError):
     """The payload was not a usable Deckbox CSV export."""
 
@@ -51,6 +57,7 @@ async def _sync_csv_text(
     mode: str,
     deckbox_url: str | None = None,
     filename: str | None = None,
+    allow_shrink: bool = False,
 ) -> dict[str, Any]:
     """Parse a Deckbox CSV and apply it. Shared by every sync entrypoint.
 
@@ -61,13 +68,15 @@ async def _sync_csv_text(
     items, warnings = parse_deckbox_csv(csv_text)
     fatal = [w for w in warnings if is_fatal_warning(w)]
     if fatal:
-        raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {fatal[0]}")
+        why = fatal[0].removeprefix("fatal: ")
+        raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {why}")
     result: dict[str, Any] = await resolve_and_sync_inventory(
         conn,
         items,
         mode=mode,
         source="deckbox",
         deckbox_url=deckbox_url,
+        allow_shrink=allow_shrink,
     )
     result["warnings"] = warnings
     # Same transaction as the sync, so history never shows a rolled-back
@@ -106,6 +115,10 @@ class SyncDeckboxRequest(BaseModel):
         description="Sync mode: 'replace' wipes existing snapshot, 'merge' upserts counts",
         examples=["replace"],
     )
+    allow_shrink: bool = Field(
+        default=False,
+        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+    )
 
 
 @router.post(
@@ -115,6 +128,8 @@ class SyncDeckboxRequest(BaseModel):
         "Synchronizes user collection inventory from Deckbox. Accepts a Deckbox set URL "
         "(e.g. `https://deckbox.org/sets/3293466`), bare set ID, or direct CSV text. "
         "When called without parameters, re-syncs using the previously saved Deckbox URL. "
+        "A `replace` that would leave less than half of the stored cards answers 409 `wo"
+        "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
         "Auto-registered as MCP tool `sync_deckbox_inventory`."
     ),
 )
@@ -157,10 +172,13 @@ async def sync_deckbox_inventory(
 
         try:
             return await _sync_csv_text(
-                conn, csv_text, body.mode, deckbox_target_url
+                conn, csv_text, body.mode, deckbox_target_url,
+                allow_shrink=body.allow_shrink,
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
+        except ImportShrinkError as exc:
+            return shrink_response(exc)
 
 
 @router.post(
@@ -172,12 +190,18 @@ async def sync_deckbox_inventory(
         "`/inventory/sync/deckbox` — this is the form to use for automation, "
         "since Deckbox requires a logged-in session to export a set by URL "
         "and the URL path therefore cannot run unattended. "
+        "A `replace` that would leave less than half of the stored cards answers 409 `wo"
+        "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
         "Auto-registered as MCP tool `upload_deckbox_inventory`."
     ),
 )
 async def upload_deckbox_inventory(
     file: UploadFile = File(description="Deckbox CSV export"),
     mode: Literal["replace", "merge"] = Form(default="replace"),
+    allow_shrink: bool = Form(
+        default=False,
+        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+    ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Sync collection inventory from an uploaded Deckbox CSV file."""
@@ -192,10 +216,12 @@ async def upload_deckbox_inventory(
     async with engine.begin() as conn:
         try:
             return await _sync_csv_text(
-                conn, csv_text, mode, filename=file.filename
+                conn, csv_text, mode, filename=file.filename, allow_shrink=allow_shrink
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
+        except ImportShrinkError as exc:
+            return shrink_response(exc)
 
 
 @router.get(

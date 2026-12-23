@@ -63,6 +63,7 @@ class _FakeConn:
         self, *, has_card: bool, lock_granted: bool = True, has_embedding: bool = True
     ) -> None:
         self.has_card = has_card
+        self.stale_roles = False
         self.has_embedding = has_embedding
         self.lock_granted = lock_granted
         self.executed_sql: list[str] = []
@@ -90,6 +91,8 @@ class _FakeConn:
         sql = str(stmt)
         self._autobegun = True
         self.executed_sql.append(sql)
+        if "IS DISTINCT FROM :rules" in sql:
+            return _FakeResult(("x",) if self.stale_roles else None)
         if "SELECT 1 FROM cards LIMIT 1" in sql:
             return _FakeResult(("x",) if self.has_card else None)
         if "FROM cards WHERE embedding IS NOT NULL" in sql:
@@ -387,3 +390,21 @@ async def test_lifespan_skips_when_cards_and_embeddings_exist() -> None:
 
     async with app.router.lifespan_context(app):
         assert getattr(app.state, "_auto_refresh_task", None) is None
+
+
+async def test_changed_role_rules_rerun_only_the_classify_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app(settings=_settings(auto_refresh=True))
+    _install_engines(app, has_card=True)._conn.stale_roles = True
+    ran: list[Any] = []
+
+    class _Runner:
+        async def run_locked(self, stages: Any = None) -> int:
+            ran.append(stages)
+            return 0
+
+    monkeypatch.setattr("biblioplex.main.build_refresh_runner", lambda _app: _Runner())
+    async with app.router.lifespan_context(app):
+        await app.state._auto_refresh_task
+    assert ran == [frozenset({"classify"})]

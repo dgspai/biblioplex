@@ -28,7 +28,10 @@ _TRIVIA_RE = re.compile(
     r"(intervening-if-clause|group-slug|multiplayer|modal|cda.*|per-(player|opponent)|delayed.*|"
     r"draft-signpost|named-choice|namesake-spell|multi-character-card|meme|say hello.*|"
     r".*type.errat.*|(red|blue|black|white|green)-effect|(funny|fun)[ -]ruling|staple-with.*|"
-    r"dnd.*|.*-commander|cycle(-.*)?|alliteration|card-names|naming scheme|unique-type-line)"
+    r"dnd.*|.*-commander|cycle(-.*)?|alliteration|card-names|naming scheme|(punny|rhyming)-name|"
+    r"unique-(?!mechanic).*|same ability, variable effect|variable effect, same ability|"
+    r"times-resolved-matters|references[ -](mechanic|keyword)|un-design|commander-tax-evasion|"
+    r"tutor(s|ed)-by-name)"
 )
 
 

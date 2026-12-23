@@ -66,8 +66,9 @@ async function _runWishlistSync(doFetch) {
   wlSyncBtn.disabled = true;
   wlSyncStatusEl.innerHTML = `<p class="loading">Syncing…</p>`;
   try {
-    const resp = await doFetch();
-    const body = await resp.json().catch(() => ({}));
+    const done = await _importCsv(doFetch);
+    if (!done) { wlSyncStatusEl.innerHTML = ""; return; }
+    const { resp, body } = done;
     if (!resp.ok) {
       wlSyncStatusEl.innerHTML = `<p class="state-error" role="alert">Sync failed: ${escapeHtml(body.details || resp.statusText)}</p>`;
       return;
@@ -79,7 +80,7 @@ async function _runWishlistSync(doFetch) {
         }</ul></details>`
       : "";
     wlSyncStatusEl.innerHTML =
-      `<p class="inv-ok">Synced ${body.total_cards} wanted card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique), mode <code>${escapeHtml(body.mode)}</code>.</p>`
+      `<p class="inv-ok">Synced ${body.total_cards} wanted card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique).</p>`
       + notes;
     _wlPage = 1;
     await loadWantedOracleIds();
@@ -99,10 +100,10 @@ if (wlSyncFormEl) {
     const mode = wlModeEl.value;
     const file = wlCsvFileEl.files && wlCsvFileEl.files[0];
     if (file) {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("mode", mode);
-      await _runWishlistSync(() => fetch("/api/wishlist/sync/upload", { method: "POST", body: fd }));
+      await _runWishlistSync((allowShrink) => fetch("/api/wishlist/sync/upload", {
+        method: "POST",
+        body: _csvUploadForm(file, mode, allowShrink),
+      }));
       return;
     }
     const pasted = wlCsvTextEl ? wlCsvTextEl.value.trim() : "";
@@ -110,10 +111,10 @@ if (wlSyncFormEl) {
       wlSyncStatusEl.innerHTML = `<p class="empty">Pick a CSV file or paste CSV text first.</p>`;
       return;
     }
-    await _runWishlistSync(() => fetch("/api/wishlist/sync", {
+    await _runWishlistSync((allow_shrink) => fetch("/api/wishlist/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csv_text: pasted, mode }),
+      body: JSON.stringify({ csv_text: pasted, mode, allow_shrink }),
     }));
   });
 }

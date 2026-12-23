@@ -105,12 +105,41 @@ async def resolve_card_names(
     return name_to_oracle
 
 
+class ImportShrinkError(ValueError):
+    """A replace that would leave less than half of what is stored."""
+
+    def __init__(self, before: int, after: int) -> None:
+        super().__init__(
+            f"This replaces {before} cards with {after}. Send allow_shrink=true to go ahead."
+        )
+        self.before = before
+        self.after = after
+
+
+async def refuse_shrink(conn: _Connection, table: str, source: str, after: int) -> None:
+    """Raise ``ImportShrinkError`` when a replace drops most of ``table``."""
+    before = int(
+        (
+            await conn.execute(
+                text(
+                    "SELECT COALESCE(SUM(quantity), 0) AS before "  # noqa: S608
+                    f"FROM {table} WHERE source = :source"
+                ),
+                {"source": source},
+            )
+        ).mappings().one()["before"]
+    )
+    if after * 2 < before:
+        raise ImportShrinkError(before, after)
+
+
 async def resolve_and_sync_inventory(
     conn: _Connection,
     items: Sequence[ParsedDeckboxItem],
     mode: str = "replace",
     source: str = "deckbox",
     deckbox_url: str | None = None,
+    allow_shrink: bool = True,
 ) -> dict[str, Any]:
     """Resolve card names to oracle_ids and persist inventory in Postgres.
 
@@ -161,6 +190,10 @@ async def resolve_and_sync_inventory(
             unmatched.append(item.card_name)
 
     if mode == "replace":
+        if not allow_shrink:
+            await refuse_shrink(
+                conn, "inventory", source, sum(r["quantity"] for r in resolved_records)
+            )
         await conn.execute(
             text("DELETE FROM inventory WHERE source = :source"),
             {"source": source},

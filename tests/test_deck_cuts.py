@@ -350,6 +350,66 @@ def test_cards_that_trigger_the_commander_outrank_ones_that_do_not() -> None:
 
 def test_a_discounted_card_is_judged_at_its_real_cost() -> None:
     cards = [_card("Shrine", cmc=6, cost=2.0), _card("Bear", cmc=2)]
-    out = _run(cards, curve_deltas={"2": 1, "6+": 3})
+    out = _run(cards, curve_deltas={"2": 2, "6+": 3})
     assert _reason(out, "Shrine", "curve") == {"code": "curve", "text": "costs 2", "weight": 1}
     assert _reason(out, "Bear", "curve") == {"code": "curve", "text": "MV 2", "weight": 1}
+
+
+def _names(result: dict[str, Any], n: int) -> list[str]:
+    return [r["name"] for r in result["ranked"][:n]]
+
+
+def test_cutting_the_top_never_digs_into_a_role_it_filled() -> None:
+    """Removal 13/12 and plan 24/20: the top 5 took five removal cards and ended at 8/12."""
+    removal = [_card(f"Removal {i:02}", ["targeted_disrupt"]) for i in range(13)]
+    plan = [_card(f"Wincon {i:02}", ["plan"]) for i in range(24)]
+    out = _run(
+        [*removal, *plan], counts={"targeted_disrupt": 13, "plan": 24},
+        targets={"targeted_disrupt": 12, "plan": 20}, total=105,
+    )
+    top = _names(out, 5)
+    assert sum(n.startswith("Removal") for n in top) == 1
+    assert len(out["ranked"]) == 37
+
+
+def test_free_cuts_use_up_the_surplus_first() -> None:
+    cards = [_card(f"Removal {i:02}", ["targeted_disrupt"]) for i in range(13)]
+    v = Violation(card="Removal 00", reason="color_identity", detail="x")
+    out = _run(cards, counts={"targeted_disrupt": 13}, violations=[v], total=102)
+    row = next(r for r in out["ranked"] if r["name"] == "Removal 05")
+    assert not [r for r in row["reasons"] if r["code"] == "surplus"]
+
+
+def test_a_surplus_curve_bucket_stops_counting_once_cut() -> None:
+    cards = [_card("A", ["plan"], cmc=5), _card("B", ["plan"], cmc=5)]
+    out = _run(cards, counts={"plan": 2}, curve_deltas={**CURVE_OK, "5": 1})
+    assert _reason(out, "A", "curve") and not _reason(out, "B", "curve")
+
+
+def test_cards_that_feed_the_commander_are_kept_longer() -> None:
+    cards = [_card("Harrow", ["ramp"]), _card("Rock", ["ramp"])]
+    out = _run(cards, counts={"ramp": 13}, lifts={"harrow": (0.4, "feeds landfall")})
+    assert _names(out, 2) == ["Rock", "Harrow"]
+    assert _reason(out, "Harrow", "feeds") == {
+        "code": "feeds", "text": "feeds landfall", "weight": -4,
+    }
+
+
+def test_a_flexed_role_is_neither_surplus_nor_needed() -> None:
+    out = _run([_card("Rock", ["ramp"])], counts={"ramp": 23},
+               targets={**TARGETS, "ramp": 23}, flexed={"ramp": 12})
+    assert not {r["code"] for r in out["ranked"][0]["reasons"]} & {"surplus", "needed"}
+
+
+def test_a_flexed_role_is_needed_again_at_its_usual_target() -> None:
+    cards = [_card(f"Removal {i:02}", ["targeted_disrupt"], cmc=i % 5) for i in range(13)]
+    lifts = {f"rock {i}": (0.4, "landfall") for i in range(9)}
+    cards += [_card(f"Rock {i}", ["ramp"]) for i in range(9)]
+    out = _run(
+        cards, counts={"targeted_disrupt": 13, "ramp": 25},
+        targets={"targeted_disrupt": 13, "ramp": 25},
+        flexed={"targeted_disrupt": 12, "ramp": 12}, total=105,
+        lifts=lifts, curve_deltas={**CURVE_OK, "4": 1},
+    )
+    # Every rock scores below the removal, yet only one removal is past its usual target.
+    assert _names(out, 5) == ["Removal 04", "Rock 0", "Rock 1", "Rock 2", "Rock 3"]

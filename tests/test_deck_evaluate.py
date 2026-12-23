@@ -8,7 +8,9 @@ separately once it composes the analyze pipeline.
 
 from __future__ import annotations
 
-from biblioplex.decklist.evaluate import evaluate_deck, role_targets
+import pytest
+
+from biblioplex.decklist.evaluate import evaluate_deck, flex_targets, role_targets
 
 
 def _analysis(
@@ -237,3 +239,25 @@ def test_role_targets_plan_is_the_remainder() -> None:
 def test_role_targets_two_commanders_and_floor() -> None:
     assert role_targets(37, commanders=2)["plan"] == 98 - 37 - 42
     assert role_targets(60)["plan"] == 0
+
+
+def test_on_theme_cards_may_take_a_role_past_its_target() -> None:
+    targets = {"ramp": 12, "plan": 20, "mass_disrupt": 6}
+    # 23 ramp, 20 on theme: no surplus; plan keeps what it has.
+    out, flexed = flex_targets(targets, {"ramp": 23, "plan": 19}, {"ramp": 20, "plan": 9})
+    assert out == {"ramp": 23, "plan": 19, "mass_disrupt": 6} and flexed == {"ramp"}
+    # Only 4 on theme: the other 7 are still too many.
+    out, _ = flex_targets(targets, {"ramp": 23, "plan": 5}, {"ramp": 4})
+    assert out["ramp"] == 16 and out["plan"] == 16
+    assert flex_targets(targets, {"ramp": 9}, {"ramp": 9}) == (targets, set())
+
+
+@pytest.mark.parametrize(("searchers", "basics", "warned"), [(25, 16, True), (16, 16, False)])
+def test_too_few_basics_for_the_cards_that_search_for_them(
+    searchers: int, basics: int, warned: bool
+) -> None:
+    lands = {"basic_searchers": searchers, "categories": {"basic": basics}}
+    tips = {t["code"]: t["message"] for t in evaluate_deck({"lands": lands})["tips"]}
+    assert ("few_basics" in tips) is warned
+    if warned:
+        assert tips["few_basics"] == "25 cards search for basics; the deck has 16."

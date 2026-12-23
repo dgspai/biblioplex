@@ -7,6 +7,8 @@ pattern tweak breaks something.
 
 from __future__ import annotations
 
+import pytest
+
 from biblioplex.classify.rules import (
     RULE_DESCRIPTIONS,
     classify_by_rules,
@@ -714,3 +716,19 @@ def test_r44_mana_tokens_shared_mana_and_nontoken_exile() -> None:
         "Exile target nontoken creature you own and the top two cards of your library.",
     ):
         assert "targeted_disrupt" not in _labels(blink), blink
+
+
+def test_lander_makers_are_ramp() -> None:
+    text = "When this creature enters, create a Lander token."
+    assert classify_by_rules({"oracle_text": text})["ramp"] >= 0.5
+    assert classify_by_rules({"oracle_text": "Create a 1/1 Highlander token."})["ramp"] < 0.5
+
+
+@pytest.mark.parametrize(("source", "removal"), [
+    ("Exile target card that's an instant or sorcery from your graveyard.", False),
+    ("Exile target creature card from your graveyard. Create a token copy.", False),
+    ("Exile target card from a graveyard.", True),
+    ("Exile target creature. Return a card from your graveyard to your hand.", True),
+])
+def test_exiling_from_your_own_graveyard_is_not_removal(source: str, removal: bool) -> None:
+    assert (classify_by_rules({"oracle_text": source})["targeted_disrupt"] >= 0.5) is removal
