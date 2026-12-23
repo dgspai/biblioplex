@@ -110,7 +110,11 @@ RAMP_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     ("ramp:basic-landcycling", re.compile(r"\bbasic landcycling\b", re.I), 0.85),
     (
         "ramp:powerstone",
-        re.compile(r"\bcreates?[^.]{0,30}(powerstone|vibranium|\blander\b)", re.I),
+        # "Its controller creates" hands the token to an opponent.
+        re.compile(
+            r"\b(create|each player creates)\b[^.]{0,30}(powerstone|vibranium|\blander\b)",
+            re.I,
+        ),
         0.85,
     ),
 ]
@@ -447,7 +451,7 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "ramp:mana-amount": "Adds an amount of mana, or an additional mana",
     "ramp:untap-land": "Taps to untap a land",
     "ramp:basic-landcycling": "Basic landcycling fetches a land",
-    "ramp:powerstone": "Creates Powerstone or Vibranium tokens",
+    "ramp:powerstone": "Creates Powerstone, Vibranium or Lander tokens",
     "ramp:land-big-mana": "Land that makes more than one mana",
     "ca:whenever-draw": "Draws on a repeating trigger",
     "ca:cascade-engine": "Gives spells cascade, or discovers repeatedly",
