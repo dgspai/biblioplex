@@ -724,6 +724,18 @@ def test_lander_makers_are_ramp() -> None:
     assert classify_by_rules({"oracle_text": "Create a 1/1 Highlander token."})["ramp"] < 0.5
 
 
+@pytest.mark.parametrize(("source", "ramp"), [
+    ("Destroy target nonland permanent. Its controller creates a Lander token.", False),
+    ("Destroy up to one target nonland permanent. Its controller creates a tapped "
+     "Powerstone token.", False),
+    ("When this creature dies, each player creates a Lander token.", True),
+    ("When this creature enters, you and target opponent each create a tapped "
+     "Powerstone token.", True),
+])
+def test_mana_tokens_are_ramp_only_when_you_get_one(source: str, ramp: bool) -> None:
+    assert (classify_by_rules({"oracle_text": source})["ramp"] >= 0.5) is ramp
+
+
 @pytest.mark.parametrize(("source", "removal"), [
     ("Exile target card that's an instant or sorcery from your graveyard.", False),
     ("Exile target creature card from your graveyard. Create a token copy.", False),
