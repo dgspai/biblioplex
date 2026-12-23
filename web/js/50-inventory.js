@@ -199,23 +199,37 @@ async function refreshInventoryView() {
   }
 }
 
+function _csvUploadForm(file, mode, allowShrink) {
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("mode", mode);
+  fd.append("allow_shrink", allowShrink);
+  return fd;
+}
+// Runs an import; a replace that drops most of the list asks before it repeats. Null when declined.
+async function _importCsv(send) {
+  const read = async (resp) => ({ resp, body: await resp.json().catch(() => ({})) });
+  const first = await read(await send(false));
+  if (first.body.code !== "would_shrink") return first;
+  const { before, after } = first.body;
+  if (!window.confirm(`Replace ${before.toLocaleString()} cards with ${after.toLocaleString()}?`)) return null;
+  return read(await send(true));
+}
+
 async function _postInventorySync(payload) {
-  return _runInventorySync(() => fetch("/api/inventory/sync/deckbox", {
+  return _runInventorySync((allow_shrink) => fetch("/api/inventory/sync/deckbox", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, allow_shrink }),
   }));
 }
 
 // Multipart upload — the CSV never becomes a JSON string, so a large export
 // does not pay for JSON escaping, and the browser streams it.
 async function _postInventoryUpload(file, mode) {
-  const fd = new FormData();
-  fd.append("file", file);
-  fd.append("mode", mode);
-  return _runInventorySync(() => fetch("/api/inventory/sync/upload", {
+  return _runInventorySync((allowShrink) => fetch("/api/inventory/sync/upload", {
     method: "POST",
-    body: fd,
+    body: _csvUploadForm(file, mode, allowShrink),
   }));
 }
 
@@ -223,8 +237,9 @@ async function _runInventorySync(doFetch) {
   invSyncBtn.disabled = true;
   invSyncStatusEl.innerHTML = `<p class="loading">Syncing…</p>`;
   try {
-    const resp = await doFetch();
-    const body = await resp.json().catch(() => ({}));
+    const done = await _importCsv(doFetch);
+    if (!done) { invSyncStatusEl.innerHTML = ""; return; }
+    const { resp, body } = done;
     if (!resp.ok) {
       invSyncStatusEl.innerHTML = `<p class="state-error" role="alert">Sync failed: ${escapeHtml(body.details || resp.statusText)}</p>`;
       return;
@@ -243,7 +258,7 @@ async function _runInventorySync(doFetch) {
       }</ul></details>`);
     }
     invSyncStatusEl.innerHTML =
-      `<p class="inv-ok">Synced ${body.total_cards} card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique), mode <code>${escapeHtml(body.mode)}</code>.</p>`
+      `<p class="inv-ok">Synced ${body.total_cards} card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique).</p>`
       + notes.join("");
     _invPage = 1;
     await loadOwnedOracleIds();

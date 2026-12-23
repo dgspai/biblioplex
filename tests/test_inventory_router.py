@@ -32,6 +32,12 @@ def app() -> FastAPI:
     return create_app(settings=_placeholder_settings())
 
 
+@pytest.fixture(autouse=True)
+def _small_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These canned connections answer in order; the shrink check has its own tests."""
+    monkeypatch.setattr("biblioplex.inventory.service.refuse_shrink", AsyncMock())
+
+
 def _make_mock_engine(conn: AsyncMock) -> MagicMock:
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=conn)

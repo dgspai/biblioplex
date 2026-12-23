@@ -201,8 +201,10 @@ def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]
             try:
                 qty = int(row[count_key].strip())
             except ValueError:
-                warnings.append(f"Line {row_idx}: invalid count '{row[count_key]}'")
-                qty = 1
+                warnings.append(
+                    f"Line {row_idx}: {card_name} skipped, invalid count '{row[count_key]}'"
+                )
+                continue
 
         if qty <= 0:
             continue
@@ -249,4 +251,6 @@ def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]
                 price_usd=price,
             )
 
+    if not items_map:
+        return [], [_FATAL + "CSV has no cards", *warnings]
     return list(items_map.values()), warnings

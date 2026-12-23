@@ -345,9 +345,9 @@
           <label for="invCsvFile" class="visually-hidden">Inventory CSV file</label>
           <input id="invCsvFile" type="file" accept=".csv,text/csv">
           <label for="invMode" class="visually-hidden">Sync mode</label>
-          <select id="invMode" title="replace = the export is the whole truth; merge = only update the cards it lists">
-            <option value="replace" selected>replace</option>
-            <option value="merge">merge</option>
+          <select id="invMode">
+            <option value="replace" selected>Replace all</option>
+            <option value="merge">Update listed cards</option>
           </select>
           <button type="submit" id="invSyncBtn">Import</button>
           <button type="button" id="invClearBtn" class="btn btn--danger btn--sm">Clear</button>
@@ -374,9 +374,9 @@
           <label for="wlCsvFile" class="visually-hidden">Wishlist CSV file</label>
           <input id="wlCsvFile" type="file" accept=".csv,text/csv">
           <label for="wlMode" class="visually-hidden">Sync mode</label>
-          <select id="wlMode" title="replace = the export is the whole truth; merge = only update the cards it lists">
-            <option value="replace" selected>replace</option>
-            <option value="merge">merge</option>
+          <select id="wlMode">
+            <option value="replace" selected>Replace all</option>
+            <option value="merge">Update listed cards</option>
           </select>
           <button type="submit" id="wlSyncBtn">Import</button>
           <button type="button" id="wlClearBtn" class="btn btn--danger btn--sm">Clear</button>

@@ -14,13 +14,13 @@ OpenAPI document.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 
-def scryfall_error(status_code: int, code: str, details: str) -> JSONResponse:
+def scryfall_error(status_code: int, code: str, details: str, **extra: Any) -> JSONResponse:
     """Emit the Scryfall-shaped 4xx envelope.
 
     Routers keep returning ``JSONResponse`` directly (not
@@ -34,6 +34,7 @@ def scryfall_error(status_code: int, code: str, details: str) -> JSONResponse:
             "status": status_code,
             "code": code,
             "details": details,
+            **extra,
         },
     )
 

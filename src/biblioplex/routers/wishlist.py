@@ -16,6 +16,7 @@ from sqlalchemy import text
 from biblioplex.dsl.card_list_filter import ListDirection, ListSort
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.inventory.deckbox import is_fatal_warning, parse_deckbox_csv
+from biblioplex.inventory.service import ImportShrinkError
 from biblioplex.inventory.uploads import record_upload
 from biblioplex.inventory.wishlist import (
     clear_wishlist,
@@ -25,13 +26,13 @@ from biblioplex.inventory.wishlist import (
     update_wishlist_quantity,
 )
 from biblioplex.routers.cards import get_read_engine
-from biblioplex.routers.inventory import _Engine, _UnusableCsvError
+from biblioplex.routers.inventory import _Engine, _UnusableCsvError, shrink_response
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
 
 async def _sync_csv_text(
-    conn: Any, csv_text: str, mode: str, filename: str | None = None
+    conn: Any, csv_text: str, mode: str, filename: str | None = None, allow_shrink: bool = False
 ) -> dict[str, Any]:
     """Parse a Deckbox CSV and apply it to the wishlist.
 
@@ -43,7 +44,9 @@ async def _sync_csv_text(
     fatal = [w for w in warnings if is_fatal_warning(w)]
     if fatal:
         raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {fatal[0]}")
-    result: dict[str, Any] = await sync_wishlist(conn, items, mode=mode)
+    result: dict[str, Any] = await sync_wishlist(
+        conn, items, mode=mode, allow_shrink=allow_shrink
+    )
     result["warnings"] = warnings
     await record_upload(
         conn,
@@ -68,6 +71,10 @@ class SyncWishlistRequest(BaseModel):
         description="'replace' swaps the whole snapshot, 'merge' only the listed cards",
         examples=["replace"],
     )
+    allow_shrink: bool = Field(
+        default=False,
+        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+    )
 
 
 @router.post(
@@ -76,7 +83,7 @@ class SyncWishlistRequest(BaseModel):
     description=(
         "Applies a Deckbox wishlist CSV export supplied as raw text. Same "
         "parser, name resolution and `replace`/`merge` semantics as the "
-        "inventory sync. Auto-registered as MCP tool `sync_wishlist_csv`."
+        "inventory sync, `would_shrink` included. Auto-registered as MCP tool `sync_wishlist_csv`."
     ),
 )
 async def sync_wishlist_csv(
@@ -86,9 +93,13 @@ async def sync_wishlist_csv(
     """Sync the wishlist from raw Deckbox CSV text."""
     async with engine.begin() as conn:
         try:
-            return await _sync_csv_text(conn, req.csv_text, req.mode)
+            return await _sync_csv_text(
+                conn, req.csv_text, req.mode, allow_shrink=req.allow_shrink
+            )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
+        except ImportShrinkError as exc:
+            return shrink_response(exc)
 
 
 @router.post(
@@ -97,13 +108,18 @@ async def sync_wishlist_csv(
     description=(
         "Multipart upload of a Deckbox wishlist CSV export "
         "(`file=@wishlist.csv`). The automation path — Deckbox requires a "
-        "logged-in session to export by URL. "
+        "logged-in session to export by URL. `replace`/`merge` and `would_shrink` "
+        "work as in the inventory upload. "
         "Auto-registered as MCP tool `upload_wishlist_csv`."
     ),
 )
 async def upload_wishlist_csv(
     file: UploadFile = File(description="Deckbox wishlist CSV export"),
     mode: Literal["replace", "merge"] = Form(default="replace"),
+    allow_shrink: bool = Form(
+        default=False,
+        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+    ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Sync the wishlist from an uploaded Deckbox CSV file."""
@@ -112,10 +128,12 @@ async def upload_wishlist_csv(
     async with engine.begin() as conn:
         try:
             return await _sync_csv_text(
-                conn, csv_text, mode, filename=file.filename
+                conn, csv_text, mode, filename=file.filename, allow_shrink=allow_shrink
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
+        except ImportShrinkError as exc:
+            return shrink_response(exc)
 
 
 @router.get(
