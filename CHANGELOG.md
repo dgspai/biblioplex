@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.49.1 (2026-12-23)
+
+### Bug Fixes
+
+- **classify**: Mana tokens an opponent gets are not ramp
+  ([#85](https://github.com/dgspai/biblioplex/pull/85),
+  [`1470f47`](https://github.com/dgspai/biblioplex/commit/1470f47316f62a9686f46bbbbc3b2e36503ab9ce))
+
+
 ## v0.49.0 (2026-12-23)
 
 ### Features
