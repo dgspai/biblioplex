@@ -47,7 +47,7 @@ from sqlalchemy import text
 
 from biblioplex import SCRYFALL_BULK_TIMEOUT, SCRYFALL_HEADERS
 from biblioplex.classify.lands import land_profile
-from biblioplex.classify.rules import LABELS, classify_by_rules_ex
+from biblioplex.classify.rules import LABELS, RULES_VERSION, classify_by_rules_ex
 from biblioplex.decks.service import rebuild_all_deck_cards
 from biblioplex.ingest.bulk import discover_bulk_uri
 from biblioplex.ingest.collapse import (
@@ -435,6 +435,11 @@ _CLASSIFY_UPDATE_SQL: str = (
 )
 
 
+STALE_ROLES_SQL: str = (
+    "SELECT 1 FROM cards WHERE label_reasons->>'_rules' IS DISTINCT FROM :rules LIMIT 1"
+)
+
+
 async def _noop_classify(_engine: _Engine) -> int:
     """Default classify callable — no-op when caller doesn't want predictions."""
     return 0
@@ -500,7 +505,7 @@ async def default_classify(engine: _Engine) -> int:
                     "id": str(row.id),
                     "labels": labels,
                     "scores": Jsonb(scores),
-                    "reasons": Jsonb(reasons),
+                    "reasons": Jsonb({**reasons, "_rules": RULES_VERSION}),
                     "land": Jsonb(land) if land is not None else None,
                 })
             await conn.execute(update_stmt, payload)

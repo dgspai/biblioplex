@@ -29,7 +29,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from biblioplex.classify.lands import land_profile
-from biblioplex.classify.rules import LABELS, RULE_DESCRIPTIONS, classify_by_rules_ex
+from biblioplex.classify.rules import (
+    LABELS,
+    RULE_DESCRIPTIONS,
+    RULES_VERSION,
+    classify_by_rules_ex,
+)
 from biblioplex.decklist.resolve_pt import resolve_pt_names
 from biblioplex.dsl.cards_table import CARD_PAYLOAD
 from biblioplex.dsl.cards_table import CARDS as _CARDS
@@ -1749,7 +1754,7 @@ async def clear_card_labels(
                 {
                     "labels": labels,
                     "scores": Jsonb(scores),
-                    "reasons": Jsonb(reasons),
+                    "reasons": Jsonb({**reasons, "_rules": RULES_VERSION}),
                     "id": str(card_id),
                 },
             )

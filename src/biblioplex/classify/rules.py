@@ -25,9 +25,16 @@ overload keyword bump; rest is the KNN layer's job in Step 3.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
+
+# Changes with any rule in this package; cards stamped with another value need a re-classify.
+RULES_VERSION = hashlib.sha256(
+    b"".join(p.read_bytes() for p in sorted(Path(__file__).parent.glob("*.py")))
+).hexdigest()[:12]
 
 LABELS: tuple[str, ...] = (
     "ramp",
@@ -101,7 +108,11 @@ RAMP_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     # R34: reminder text is stripped, so keywords whose only mana/land text sat in
     # the reminder are matched by name.
     ("ramp:basic-landcycling", re.compile(r"\bbasic landcycling\b", re.I), 0.85),
-    ("ramp:powerstone", re.compile(r"\bcreate[^.]{0,30}(powerstone|vibranium)", re.I), 0.85),
+    (
+        "ramp:powerstone",
+        re.compile(r"\bcreates?[^.]{0,30}(powerstone|vibranium|\blander\b)", re.I),
+        0.85,
+    ),
 ]
 
 CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
@@ -207,7 +218,8 @@ TARGETED_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
         "targeted:exile",
         re.compile(
             r"exile target (?:nontoken (?!permanent|[^.]*you own|[^.]*\. return))?"
-            r"(creature|planeswalker|nonland|artifact|enchantment|permanent|spell|card)",
+            r"(creature|planeswalker|nonland|artifact|enchantment|permanent|spell|card)"
+            r"(?![^.\n]{0,80}\bfrom your graveyard)",
             re.I,
         ),
         1.0,
