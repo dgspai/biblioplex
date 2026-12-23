@@ -41,7 +41,7 @@ _W_FOCUS = -3
 _W_NEEDED = -2
 _W_OFF_THEME = 2
 _W_TRIGGER = -4
-_W_LIFT = -10  # per point of synergy boost: feeding landfall -4, lesser triggers -2
+_W_LIFT = -10  # per point of synergy boost: landfall -4, feeding it -3, other triggers -3 and -2
 # Rank cutoffs, relative to each deck: distances differ deck to deck.
 _NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
 _FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
@@ -147,10 +147,13 @@ def _reasons(
         )
     if trigger and trigger(card.get("type_line") or "", card.get("cmc")):
         out.append({"code": "trigger", "text": "triggers commander", "weight": _W_TRIGGER})
+    on_theme = key in focus_tags or key in near
     if key in lifts:
         boost, why = lifts[key]
-        out.append({"code": "feeds", "text": why, "weight": int(_W_LIFT * boost)})
-    if key in focus_tags or key in near:
+        # A theme often names the same thing, so the two count once.
+        weight = min(round(_W_LIFT * boost), _W_FOCUS if on_theme else 0)
+        out.append({"code": "feeds", "text": why, "weight": weight})
+    elif on_theme:
         out.append({"code": "focus", "text": "on theme", "weight": _W_FOCUS})
     rank = card.get("edhrec_rank")
     if rank is not None and rank <= _STAPLE_RANK:
@@ -219,28 +222,33 @@ def _play_cuts(
     over: int,
     counts: dict[str, int],
     curve_deltas: dict[str, int],
-    targets: dict[str, int],
+    targets: Mapping[str, int],
+    base: Mapping[str, int],
     rank: Callable[..., list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     """Rank, cut the free cuts, then cut from the top down to 100, ranking again
-    whenever a role or mana value stops being a surplus."""
+    whenever a role or mana value stops being a surplus. A role is cut below its
+    ``base`` target only when no other card is left to cut."""
     counts, curve = dict(counts), dict(curve_deltas)
     by_name = {c["name"]: c for c in cards}
 
     def cut(card: dict[str, Any], n: int) -> bool:
-        """Take ``n`` copies out; True when that ends a surplus."""
+        """Take ``n`` copies out; True when that changes how the rest are judged."""
         ended = False
         for lab in card["labels"]:
             if lab in counts:
-                was = counts[lab] > targets.get(lab, 0)
-                counts[lab] -= n
-                ended |= was and counts[lab] <= targets.get(lab, 0)
+                was, counts[lab] = counts[lab], counts[lab] - n
+                ended |= any(was > t.get(lab, 0) >= counts[lab] for t in (targets, base))
         bucket = None if card["is_land"] else _curve_key(card.get("cost", card.get("cmc")))
         if bucket in curve:
             was = curve[bucket] > 0
             curve[bucket] -= n
             ended |= was and curve[bucket] <= 0
         return ended
+
+    def spare(name: str) -> bool:
+        labels = by_name[name]["labels"]
+        return all(counts[lab] > base.get(lab, 0) for lab in labels if lab in counts)
 
     free = {f["name"] for f in flags}
     for f in flags:
@@ -251,9 +259,10 @@ def _play_cuts(
     pool = cards
     ranked = rank(pool, counts, curve)
     while left > 0:
-        top = next((r for r in ranked if r["name"] not in free), None)
-        if top is None:
+        left_in = [r for r in ranked if r["name"] not in free]
+        if not left_in:
             break
+        top = next((r for r in left_in if spare(r["name"])), left_in[0])
         picked.append(top)
         left -= 1
         ranked.remove(top)
@@ -280,7 +289,7 @@ def suggest_cuts(
     trigger: CardTest | None = None,
     land_target: int | None = None,
     lifts: Mapping[str, tuple[float, str]] | None = None,
-    flexed: Collection[str] = (),
+    flexed: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and cards ranked most-cuttable first.
 
@@ -292,8 +301,8 @@ def suggest_cuts(
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
     ``trigger`` tests (type_line, mana value) against the commanders' cast triggers;
     ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger;
-    ``flexed`` roles had their target raised by the deck's theme, so they are neither
-    over nor needed.
+    ``flexed`` gives the usual target of each role the deck's theme raised; between
+    the two targets a role is neither over nor needed.
 
     The ranking plays the cuts out: a role or mana value stops counting as surplus
     once enough of it is cut, so "cut the top N" never digs into a role it filled.
@@ -314,6 +323,7 @@ def suggest_cuts(
     near, far = _theme_sets(cards, theme_dist or {})
     flags = _free_cuts(cards, violations)
     over = max(0, total - _COMMANDER_DECK_SIZE)
+    base = {**targets, **(flexed or {})}
 
     lands_over = counts.get("land", 0) > targets.get("land", math.inf)
 
@@ -321,20 +331,21 @@ def suggest_cuts(
         pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
     ) -> list[dict[str, Any]]:
         surplus = {s for s, t in targets.items() if counts.get(s, 0) > t}
+        needed = {s for s, t in base.items() if counts.get(s, 0) <= t}
         rows = [
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
             for c in pool
             if not c["is_land"] or lands_over
             for reasons in [
                 _reasons(
-                    c, surplus, set(targets) - surplus - set(flexed), curve, combo_names, missing,
+                    c, surplus, needed, curve, combo_names, missing,
                     commander_tags, focus_tags, near, far, trigger, lifts or {},
                 )
             ]
         ]
         return sorted(rows, key=lambda r: (-r["score"], r["name"]))
 
-    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, rank)
+    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, base, rank)
     labels = {c["name"].lower(): set(c["labels"]) for c in cards}
     _attach_vs(ranked, labels, similar or {})
     return {

@@ -30,7 +30,8 @@ _TRIVIA_RE = re.compile(
     r".*type.errat.*|(red|blue|black|white|green)-effect|(funny|fun)[ -]ruling|staple-with.*|"
     r"dnd.*|.*-commander|cycle(-.*)?|alliteration|card-names|naming scheme|(punny|rhyming)-name|"
     r"unique-(?!mechanic).*|same ability, variable effect|variable effect, same ability|"
-    r"references[ -](mechanic|keyword)|un-design|commander-tax-evasion|tutor(s|ed)-by-name)"
+    r"times-resolved-matters|references[ -](mechanic|keyword)|un-design|commander-tax-evasion|"
+    r"tutor(s|ed)-by-name)"
 )
 
 

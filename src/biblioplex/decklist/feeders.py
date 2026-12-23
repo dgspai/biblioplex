@@ -12,25 +12,26 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class Feeder:
+class Lift:
+    boost: float  # synergy added to a card carrying any of ``tags``
     reason: str
-    boost: float  # synergy added to a card that feeds the trigger
-    tags: tuple[str, ...]  # a card with any of these feeds it
+    tags: tuple[str, ...]
 
 
 # ponytail: hand-picked pairs; add one when a commander's advice proves blind to its fuel.
-_BY_TRIGGER = {
-    "landfall": Feeder(
-        "feeds landfall", 0.4, ("land-ramp", "extra-land", "tutor-land-to-battlefield", "fetchland")
+_FEEDS = {
+    "landfall": (
+        "landfall", 0.3, ("land-ramp", "extra-land", "tutor-land-to-battlefield", "fetchland")
     ),
-    "lifegain-matters": Feeder("feeds lifegain", 0.25, ("repeatable-lifegain",)),
-    "sacrifice-matters": Feeder("feeds sacrifice", 0.25, ("repeatable-sacrifice-outlet",)),
-    "synergy-token-creature": Feeder("feeds tokens", 0.25, ("repeatable-creature-tokens",)),
-    "self-discard-matters": Feeder("feeds discard", 0.25, ("discard-outlet",)),
-    "cards-in-graveyard-matter": Feeder("feeds graveyard", 0.25, ("mill-self",)),
+    "lifegain-matters": ("lifegain", 0.2, ("repeatable-lifegain",)),
+    "sacrifice-matters": ("sacrifice", 0.2, ("repeatable-sacrifice-outlet",)),
+    "synergy-token-creature": ("tokens", 0.2, ("repeatable-creature-tokens",)),
+    "self-discard-matters": ("discard", 0.2, ("discard-outlet",)),
+    "cards-in-graveyard-matter": ("graveyard", 0.2, ("mill-self",)),
 }
+_PAYOFF_EXTRA = 0.1  # a card with the same trigger beats one that only feeds it
 
-COPY_BOOST = 0.25
+COPY_BOOST = 0.2
 COPY_REASON = "copies its trigger"
 # Only copiers with no condition on the source; the rest help some commanders and not others.
 COPIES_TRIGGER_RE = (
@@ -41,11 +42,16 @@ COPIES_TRIGGER_RE = (
 _REPEATS_RE = re.compile(r"\b(whenever|at the beginning of)\b", re.I)
 
 
-def feeders_for(commander_tags: Collection[str]) -> list[Feeder]:
-    """What feeds these commanders' triggers, strongest first."""
-    return sorted(
-        (f for tag, f in _BY_TRIGGER.items() if tag in commander_tags), key=lambda f: -f.boost
-    )
+def lifts_for(commander_tags: Collection[str]) -> list[Lift]:
+    """Cards sharing these commanders' triggers, then cards feeding them, strongest first."""
+    out = []
+    for tag, (name, boost, feeders) in _FEEDS.items():
+        if tag in commander_tags:
+            out += [
+                Lift(round(boost + _PAYOFF_EXTRA, 2), name, (tag,)),
+                Lift(boost, f"feeds {name}", feeders),
+            ]
+    return sorted(out, key=lambda x: -x.boost)
 
 
 def has_repeating_trigger(oracle_texts: Iterable[str | None]) -> bool:

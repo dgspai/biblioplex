@@ -9,18 +9,19 @@ import pytest
 from biblioplex.decklist.feeders import (
     COPIES_TRIGGER_RE,
     COPY_BOOST,
-    feeders_for,
     has_repeating_trigger,
+    lifts_for,
 )
 from biblioplex.decklist.recommendations import Candidate, rank_sections
 
 
-def test_landfall_outweighs_every_other_trigger() -> None:
-    first, *rest = feeders_for({"lifegain-matters", "landfall", "ramp"})
-    assert first.reason == "feeds landfall" and "land-ramp" in first.tags
-    assert [f.reason for f in rest] == ["feeds lifegain"]
-    assert first.boost > rest[0].boost and first.boost > COPY_BOOST
-    assert feeders_for({"ramp"}) == []
+def test_landfall_leads_then_its_feeders_then_other_triggers() -> None:
+    out = lifts_for({"lifegain-matters", "landfall", "ramp"})
+    boost = {x.reason: x.boost for x in out}
+    assert boost["landfall"] > boost["feeds landfall"] >= boost["lifegain"]
+    assert boost["lifegain"] > boost["feeds lifegain"] >= COPY_BOOST
+    assert out[0].reason == "landfall" and list(boost.values()) == sorted(boost.values())[::-1]
+    assert lifts_for({"ramp"}) == []
 
 
 @pytest.mark.parametrize(("text", "copies"), [

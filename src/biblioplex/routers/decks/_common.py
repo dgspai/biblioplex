@@ -29,8 +29,8 @@ from biblioplex.decklist.feeders import (
     COPIES_TRIGGER_RE,
     COPY_BOOST,
     COPY_REASON,
-    feeders_for,
     has_repeating_trigger,
+    lifts_for,
 )
 from biblioplex.decklist.parser import DeckEntry
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
@@ -200,7 +200,7 @@ async def _lift_clauses(
     }
     out = [
         (f.boost, f.reason, or_(*(compile_theme(t, CARDS) for t in f.tags)))
-        for f in feeders_for(tags)
+        for f in lifts_for(tags)
     ]
     if has_repeating_trigger(texts):
         out.append((COPY_BOOST, COPY_REASON, CARDS.c.oracle_search.op("~*")(COPIES_TRIGGER_RE)))
@@ -309,7 +309,7 @@ class _Tally:
         # A discount can miss (miracle needs the first draw), so lands follow the printed curve.
         self.land_target = land_target(printed_curve, commander_cmc, counts["ramp"])
         self.targets = role_targets(self.land_target, commanders)
-        self.flexed: set[str] = set()
+        self.flexed: dict[str, int] = {}
         self._set_deltas()
 
     def _set_deltas(self) -> None:
@@ -322,7 +322,9 @@ class _Tally:
             if not c["is_land"] and c["name"].lower() in on_theme:
                 for lab in c["predicted_labels"]:
                     themed[lab] = themed.get(lab, 0) + c["qty"]
-        self.targets, self.flexed = flex_targets(self.targets, self.counts, themed)
+        base = self.targets
+        self.targets, flexed = flex_targets(base, self.counts, themed)
+        self.flexed = {role: base[role] for role in flexed}
         self._set_deltas()
 
 

@@ -67,9 +67,9 @@ _COMBO_BRACKET = 4  # below it, one combo is already too many
 _MAX_RANK_SQL = "SELECT max(edhrec_rank) AS m FROM cards"
 
 # A deck runs many copies of a basic, so one already in it is still a candidate.
-_NOT_IN_DECK = text(
-    "(NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[]))) "
-    "OR cards.type_line ILIKE 'basic %land%')"
+_BASIC = CARDS.c.type_line.ilike("basic %land%")
+_NOT_IN_DECK = sa.or_(
+    text("NOT (cards.oracle_id = ANY(CAST(:deck_oids AS uuid[])))"), _BASIC
 )
 _IN_SYNERGY = text("cards.oracle_id = ANY(CAST(:syn_oids AS uuid[]))")
 _IN_GOALS = text("cards.oracle_id = ANY(CAST(:goal_oids AS uuid[]))")
@@ -212,13 +212,13 @@ async def decklist_recommendations(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
             CARDS.c.cmc, CARDS.c.mana_cost, CARDS.c.type_line, CARDS.c.edhrec_rank,
             CARDS.c.oracle_search, CARDS.c.produced_mana,
-            CARDS.c.id.in_(staples).label("staple"),
+            sa.or_(CARDS.c.id.in_(staples), _BASIC).label("staple"),
             _IS_FAVORITE.label("favorite"),
             *(clause.label(f"theme_{i}") for i, clause in enumerate(focus)),
             *(clause.label(f"lift_{i}") for i, (_, _, clause) in enumerate(lifts)),
         ).where(
             where, _NOT_IN_DECK,
-            sa.or_(_IN_SYNERGY, _IN_GOALS, _IN_LIKE, CARDS.c.id.in_(staples), _IS_FAVORITE,
+            sa.or_(_IN_SYNERGY, _IN_GOALS, _IN_LIKE, CARDS.c.id.in_(staples), _BASIC, _IS_FAVORITE,
                    *focus, *(clause for *_, clause in lifts)),
         )
         rows = (await conn.execute(slim, {
