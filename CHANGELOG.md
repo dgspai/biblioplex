@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.49.0 (2026-12-23)
+
+### Features
+
+- **decks**: Landfall-aware advice, safer imports, and playtest fixes
+  ([#84](https://github.com/dgspai/biblioplex/pull/84),
+  [`e44743c`](https://github.com/dgspai/biblioplex/commit/e44743c74fccced9451de0525959ebbe1de03694))
+
+### Additional Release Information
+
+- **decks**: On first start the api re-scores every card's role in the background. Roles you edited
+  yourself are kept.
+
+- Scripts that import with `replace` need `allow_shrink=true` when the new file holds less than half
+  of the stored cards.
+
+
 ## v0.48.2 (2026-12-22)
 
 ### Bug Fixes
