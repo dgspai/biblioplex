@@ -196,18 +196,27 @@ function _resetBuild() {
 // a linked draft behind its deck's head, or an unlinked one that a saved
 // deck with the same commander already covers.
 let _buildDriftDeck = null;
+// The saved deck is gone: the draft lives on as an unsaved one.
+function _unlinkBuild() {
+  delete _build.sourceId; delete _build.sourceName; delete _build.sourceVersion;
+  _saveBuild();
+}
 async function _buildDrift() {
   if (_build.sourceId) {
-    const d = await api(`/decks/${encodeURIComponent(_build.sourceId)}`).catch(() => null);
+    let gone = false;
+    const d = await api(`/decks/${encodeURIComponent(_build.sourceId)}`).catch((e) => { gone = e.status === 404; return null; });
+    if (gone) { _unlinkBuild(); return null; }
     if (d && _build.sourceVersion === undefined) {  // linked before versions were tracked
       _build.sourceVersion = d.version; _saveBuild(); return null;
     }
     return d && d.version !== _build.sourceVersion ? d : null;
   }
-  const cmd = _buildCmdNames().join(" // ").toLowerCase();
+  // Partners are saved in either order.
+  const pair = (names) => names.toLowerCase().split(" // ").sort().join(" // ");
+  const cmd = pair(_buildCmdNames().join(" // "));
   if (!cmd) return null;
   const res = await api("/decks?limit=200").catch(() => null);
-  const decks = ((res && res.data) || []).filter((d) => (d.commander || "").toLowerCase() === cmd);
+  const decks = ((res && res.data) || []).filter((d) => pair(d.commander || "") === cmd);
   if (!decks.length || decks.some((d) => d.id === _build.driftSeen)) return null;
   return { ...decks[0], more: decks.length - 1 };
 }
@@ -431,11 +440,16 @@ function _renderManaRadar(pips, sources) {
   const rings = [0.5, 1].map((f) =>
     `<polygon points="${axes.map((_, i) => pt(i, f).map((z) => z.toFixed(1)).join(",")).join(" ")}" class="radar-grid"/>`
   ).join("");
+  // Five axes keep the shape; colours the deck neither has nor needs stay blank.
+  const ci = _buildCI() || axes;
+  const on = (i) => ci.includes(axes[i]) || need[i] > 0;
   const spokes = axes.map((_, i) => {
+    if (!on(i)) return "";
     const [x, y] = pt(i, 1);
     return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="radar-grid"/>`;
   }).join("");
   const labels = axes.map((k, i) => {
+    if (!on(i)) return "";
     // Side labels grow outward, so the shape never covers them.
     const side = Math.round(Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n));
     const anchor = ["end", "middle", "start"][side + 1];
@@ -489,7 +503,7 @@ async function _fetchCuts() {
 async function _buildAnalyze() {
   const cutsReq = _fetchCuts().catch(() => null);
   try {
-    _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
+    _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist(), focus: _themes() });
   } catch (_e) { _buildAnalysis = null; }
   // Scoreboard only. Re-rendering the step body here would clobber
   // in-progress form input (commander name, paste box, save name) when
@@ -576,7 +590,10 @@ function _buildLandGoalsHtml() {
   const mix = _buildLandMix();
   const fmt = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
-    .map((k) => `<span class="${(have[k] || 0) < mix[k] ? "land-short" : ""}">${k === "utility" ? "mono" : k} ${have[k] || 0}/${mix[k]}</span>`)
+    .map((k) => {
+      const n = have[k] || 0, short = n < mix[k];
+      return `<span class="${short ? "land-short" : ""}">${k === "utility" ? "mono" : k} ${n}${short ? `/${mix[k]}` : ""}</span>`;
+    })
     .join(" · ");
   const cd = (_buildAnalysis && _buildAnalysis.curve_deltas) || {};
   const over = Object.keys(cd).filter((k) => cd[k] > 0).map((k) => `MV${k} +${cd[k]}`).join(", ");
@@ -586,6 +603,7 @@ function _buildLandGoalsHtml() {
   return `<p class="build-slot-goals">lands ${fmt(_buildLandsHave())} / ${_buildLandTarget()}${mdfc} · `
     + `<span class="${(l.taplands || 0) > _TAPLAND_CAP ? "land-short" : ""}">tapped ${tapped}</span></p>`
     + (cats ? `<p class="build-land-mix">${cats}</p>` : "")
+    + (l.basic_searchers > (have.basic || 0) ? `<p class="build-land-mix"><span class="land-short">${plural(l.basic_searchers, "card")} search for ${plural(have.basic || 0, "basic")}</span></p>` : "")
     + (over ? `<p class="help">Curve over at ${escapeHtml(over)}</p>` : "");
 }
 // Facets for the category furthest under target; untapped only when over the tapland cap.
@@ -1290,7 +1308,8 @@ async function _setCommander(name) {
 }
 async function _setPartner(name) {
   const v = name.trim();
-  const partner = v ? _buildPartnerPool.names.find((n) => n.toLowerCase() === v.toLowerCase()) : "";
+  const partner = v ? _buildPartnerPool.names.find((n) => n.toLowerCase() === v.toLowerCase())
+    || _buildPartnerPool.names.find((n) => _holdsWords(n, v)) : "";
   if (partner === undefined) {
     _cmdError(`${escapeHtml(_build.commander)} can't share the command zone with “${escapeHtml(v)}”. Pick one from the suggestions.`);
     return;
@@ -1300,6 +1319,7 @@ async function _setPartner(name) {
   _saveBuild();
   _scheduleBuildAnalyze();
   await _renderBuildStep();
+  await _checkBuildDrift();
 }
 
 // Second commander slot: only for a commander that can pair, offering only
@@ -1412,11 +1432,14 @@ async function _renderBuildStep6(body, entering) {
   await Promise.all([_renderLandRadar(), _runBuildSearch()]);
 }
 
-// Basics to add: the land gap, but no more basics than the mix wants.
+// Basics to add: up to the mix first, then whatever the land total still lacks.
 function _basicsNeed() {
   const have = ((_buildAnalysis && _buildAnalysis.lands) || {}).categories || {};
   const gap = Math.round(_buildLandTarget() - _buildLandsHave());
-  return Math.max(0, Math.min(gap, _buildLandMix().basic - (have.basic || 0)));
+  const goal = _buildLandMix().basic;
+  if (!goal) return 0;
+  const left = goal - (have.basic || 0);
+  return Math.max(0, left > 0 ? Math.min(gap, left) : gap);
 }
 function _fillBasicsHtml() {
   const need = _basicsNeed();
@@ -1988,8 +2011,25 @@ buildPaneEl.addEventListener("keydown", (e) => {
   if (e.target.id === "bsQ") { e.preventDefault(); _runBuildSearch(); }
   if (e.target.id === "buildCmdInput") _setCommander(e.target.value);
   if (e.target.id === "buildPartnerInput") _setPartner(e.target.value);
+  if (e.target.id === "buildThemeQ") { e.preventDefault(); _pickTheme(e.target); }
 });
-// Find a theme: any oracle tag, matched anywhere in its name. Picking one adds it.
+// Find a theme: any oracle tag, matched anywhere in its name. Picking one, or Enter, adds it.
+async function _findThemes(v) {
+  const res = await api(`/tags?q=${encodeURIComponent(v)}&distinct=true&limit=15`).catch(() => ({}));
+  return [..._PLAIN_THEMES.filter((t) => t.includes(v.toLowerCase())).map((slug) => ({ slug })), ...(res.data || [])];
+}
+async function _pickTheme(input) {
+  const v = input.value.trim();
+  if (!v) return;
+  clearTimeout(_buildThemeTimer);
+  const words = (s) => s.toLowerCase().replace(/-/g, " ");
+  const found = await _findThemes(v);
+  const pick = found.find((t) => words(t.slug) === words(v)) || found[0];
+  if (!pick) { showBanner(`No theme called “${escapeHtml(v)}”.`, "info"); return; }
+  input.value = "";
+  $("#buildThemeList").innerHTML = "";
+  await _addTheme(pick.slug);
+}
 let _buildThemeTimer = null;
 let _buildSearchTimer = null;
 buildPaneEl.addEventListener("input", (e) => {
@@ -2010,9 +2050,8 @@ buildPaneEl.addEventListener("input", (e) => {
   clearTimeout(_buildThemeTimer);
   if (v.length < 2) return;
   _buildThemeTimer = setTimeout(async () => {
-    const res = await api(`/tags?q=${encodeURIComponent(v)}&limit=15`).catch(() => ({}));
-    list.innerHTML = _PLAIN_THEMES.filter((t) => t.includes(v.toLowerCase())).map((t) => `<option value="${t}"></option>`).join("")
-      + (res.data || []).map((t) => `<option value="${escapeHtml(t.slug)}" label="${plural(t.count, "card")}"></option>`).join("");
+    list.innerHTML = (await _findThemes(v)).map((t) =>
+      `<option value="${escapeHtml(t.slug)}"${t.count ? ` label="${plural(t.count, "card")}"` : ""}></option>`).join("");
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
@@ -2263,6 +2302,12 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
     const name = ($("#buildSaveName").value || _build.sourceName).trim();
     const st = $("#buildSaveStatus");
     const newer = await _buildDrift();
+    if (!_build.sourceId) {
+      $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
+      $("#buildSaveName").value = name;
+      st.textContent = "This deck was deleted. Save it as a new one.";
+      return;
+    }
     if (newer && !window.confirm(`"${newer.name}" has v${newer.version}, saved after this draft. Save over it anyway?`)) return;
     try {
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",

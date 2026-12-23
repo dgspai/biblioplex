@@ -39,7 +39,7 @@ def _fn(js: str, name: str) -> str:
 def test_header_wraps_commander_companion_in_a_targetable_span(js: str) -> None:
     body = _fn(js, "_renderDeckDetail")
     assert 'id="deckHeaderCC"' in body
-    assert "_deckCommanderCompanionHtml(deck, deck.commander, deck.companion)" in body
+    assert "_deckCommanderCompanionHtml(deck.commander, deck.companion)" in body
 
 
 def test_load_deck_cards_updates_header_from_the_viewed_version(js: str) -> None:
@@ -73,25 +73,9 @@ const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
 {fn}
 const fail = (m) => {{ console.error(m); process.exit(1); }};
 
-// Derived commander, no override: plain text, no "(fixed)" marker.
-const derived = _deckCommanderCompanionHtml({{}}, "Atraxa, Praetors' Voice", null);
-if (!derived.includes("Atraxa")) fail("derived commander missing: " + derived);
-if (derived.includes("fixed")) fail("a derived commander must not read as fixed: " + derived);
-
-// Override present: the same text is marked, so it reads as deliberate.
-const overridden = _deckCommanderCompanionHtml({{ commander_override: "The Ur-Dragon" }}, "The Ur-Dragon", null);
-if (!overridden.includes("fixed")) fail("an overridden commander must be visibly marked: " + overridden);
-
-// No commander at all -> nothing rendered for that half.
-const none = _deckCommanderCompanionHtml({{}}, null, null);
-if (none.trim() !== "") fail("no commander/companion must render nothing: " + JSON.stringify(none));
-
-// Companion follows the same override rule, independently of commander.
-const companionOverride = _deckCommanderCompanionHtml(
-  {{ companion_override: "Lurrus of the Dream-Den" }}, null, "Lurrus of the Dream-Den"
-);
-if (!companionOverride.includes("companion")) fail("companion label missing: " + companionOverride);
-if (!companionOverride.includes("fixed")) fail("an overridden companion must be visibly marked: " + companionOverride);
+const both = _deckCommanderCompanionHtml("Atraxa", "Lurrus");
+if (both !== " · Atraxa · companion Lurrus") fail("commander or companion missing: " + both);
+if (_deckCommanderCompanionHtml(null, null) !== "") fail("no commander must render nothing");
 """
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)

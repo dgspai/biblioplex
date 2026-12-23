@@ -102,7 +102,8 @@ def test_basics_fill_stops_at_the_mix() -> None:
 
     assert need(0, 0) == 13
     assert need(4, 38) == 2  # never past the land target
-    assert need(13, 20) == 0 and need(15, 45) == 0
+    assert need(13, 37) == 3  # past the mix, fill what the land total still lacks
+    assert need(15, 45) == 0
 
 
 def test_a_colourless_deck_has_no_land_categories_to_fill() -> None:

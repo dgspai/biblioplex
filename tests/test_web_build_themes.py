@@ -112,3 +112,23 @@ def test_a_saved_deck_brings_its_plan_and_one_without_keeps_the_drafts() -> None
     assert "meta.target_bracket || same.bracket" in load
     body = _fn("_buildDeckBody")
     assert "themes: _themes()" in body and "target_bracket: _build.bracket || null" in body
+
+
+def test_enter_in_find_a_theme_picks_the_exact_words_then_the_first_match(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover
+        pytest.skip("node not available")
+    script = tmp_path / "t.js"
+    script.write_text(
+        "const _PLAIN_THEMES = []; let _buildThemeTimer = null; const out = [];\n"
+        "const $ = () => ({}); const _addTheme = async (t) => out.push(t);\n"
+        "const showBanner = (m) => out.push(m);\n"
+        "const api = async (p) => ({ data: p.includes('zzz') ? [] :"
+        " [{ slug: 'synergy-land-token' }, { slug: 'lands-matter' }] });\n"
+        + _fn("escapeHtml", CORE)
+        + "async " + _fn("_findThemes") + "async " + _fn("_pickTheme")
+        + "(async () => { for (const value of ['lands matter', 'land', 'zzz', ''])"
+        " await _pickTheme({ value }); console.log(JSON.stringify(out)); })();"
+    )
+    got = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
+    assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”."]

@@ -100,3 +100,24 @@ def test_tally_keeps_the_land_face_profile_of_modal_spells() -> None:
     t = _tally([entry], [ResolvedDeckRow(input_name="Bala Ged Recovery", row=row)], [])
     assert t.cards_out[0]["is_land"] is False
     assert t.cards_out[0]["land_profile"] == profile
+
+
+def test_a_fetchland_reads_as_fetch_not_as_no_mana() -> None:
+    out = _land_summary([_card("Fabled Passage", 1, _p("none", utility=["fetch"])),
+                         _card("Dark Depths", 1, _p("none"))])
+    assert out["colors"] == {"fetch": 1, "none": 1}
+
+
+def test_cards_that_search_for_basics_are_counted() -> None:
+    def searchers(text: str) -> int:
+        row = SimpleNamespace(
+            id=uuid4(), name="X", type_line="Sorcery", oracle_search=text,
+            predicted_labels=[], cmc=3, mana_cost="",
+        )
+        entry = SimpleNamespace(name="X", qty=1)
+        t = _tally([entry], [ResolvedDeckRow(input_name="X", row=row)], [])
+        return _land_summary(t.cards_out)["basic_searchers"]
+
+    assert searchers("Search your library for up to two basic land cards.") == 1
+    assert searchers("Its controller may search their library for a basic land card.") == 0
+    assert searchers("Search your library for a Forest card.") == 0

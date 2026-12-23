@@ -481,17 +481,10 @@ function _renderDeckVersionImport() {
     </details>`;
 }
 
-// D19.39: the header's commander/companion follow the version being
-// VIEWED, not head — `deck` supplies the OVERRIDE fields (a property of
-// the deck, not of any one branch), `commander`/`companion` are the
-// EFFECTIVE values to show. An override is marked "(fixed)" so a
-// commander that does not change when the branch does reads as a
-// deliberate pin rather than a bug.
-function _deckCommanderCompanionHtml(deck, commander, companion) {
-  const fixed = (on) => (on ? ` <span class="help" title="Explicit override — same on every list">(fixed)</span>` : "");
-  const c = commander ? ` · ${escapeHtml(commander)}${fixed(deck.commander_override)}` : "";
-  const p = companion ? ` · companion ${escapeHtml(companion)}${fixed(deck.companion_override)}` : "";
-  return `${c}${p}`;
+// D19.39: the header's commander/companion follow the version being VIEWED, not head.
+function _deckCommanderCompanionHtml(commander, companion) {
+  return (commander ? ` · ${escapeHtml(commander)}` : "")
+    + (companion ? ` · companion ${escapeHtml(companion)}` : "");
 }
 
 // Updates the header in place rather than re-rendering the whole detail
@@ -501,7 +494,7 @@ function _deckCommanderCompanionHtml(deck, commander, companion) {
 function _updateDeckHeaderCommander(commander, companion) {
   const el = $("#deckHeaderCC");
   if (!el || !_deckDetailData) return;
-  el.innerHTML = _deckCommanderCompanionHtml(_deckDetailData, commander, companion);
+  el.innerHTML = _deckCommanderCompanionHtml(commander, companion);
 }
 
 function _renderDeckDetail(deck) {
@@ -530,7 +523,7 @@ function _renderDeckDetail(deck) {
       </select>
       <button type="button" id="deckDeleteBtn" class="btn btn--danger btn--sm">Delete deck</button>
     </div>
-    <p class="deck-sub">${escapeHtml(deck.format)}<span id="deckHeaderCC">${_deckCommanderCompanionHtml(deck, deck.commander, deck.companion)}</span> · ${plural(deck.total_cards, "card")} · ${deck.distinct_cards} unique${deck.unresolved_count ? ` · <span class="upload-warn">${deck.unresolved_count} unresolved</span>` : ""}</p>
+    <p class="deck-sub">${escapeHtml(deck.format)}<span id="deckHeaderCC">${_deckCommanderCompanionHtml(deck.commander, deck.companion)}</span> · ${plural(deck.total_cards, "card")} · ${deck.distinct_cards} unique${deck.unresolved_count ? ` · <span class="upload-warn">${deck.unresolved_count} unresolved</span>` : ""}</p>
     ${pinnedNote}
     <div id="deckScoreboard" class="deck-scoreboard"></div>
     <div id="deckSyncStrip" class="help deck-sync-strip"></div>
@@ -867,11 +860,11 @@ async function _renderDeckStats(deck) {
   const el = $("#deckScoreboard");
   if (!el || !deck || !deck.decklist) return;
   try {
-    const post = (path) => fetch(`/api/decks/${path}`, {
+    const post = (path, more) => fetch(`/api/decks/${path}`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decklist: deck.decklist }),
+      body: JSON.stringify({ decklist: deck.decklist, ...more }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [a, b, combos, ev] = await Promise.all([post("analyze"), post("bracket"), post("combos"),
+    const [a, b, combos, ev] = await Promise.all([post("analyze", { focus: deck.themes || [] }), post("bracket"), post("combos"),
       api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null)]);
     if (!a) { el.innerHTML = ""; return; }
     const lands = (a.counts && a.counts.land) || 0;

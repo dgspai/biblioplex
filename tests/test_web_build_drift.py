@@ -19,21 +19,22 @@ def _fn(src: str, name: str) -> str:
     return src[start : src.index("\n}\n", start) + 3]
 
 
-def _drift(tmp_path: Path, build: dict, decks: dict) -> object:
+def _drift(tmp_path: Path, build: dict, decks: dict, status: int = 404, out: str = "d && d.id") -> object:
     node = shutil.which("node")
     if node is None:  # pragma: no cover
         pytest.skip("node not available")
     js = (
         f"const _build = {json.dumps(build)};\n"
-        f"const DECKS = {json.dumps(decks)};\n"
+        f"const DECKS = {json.dumps(decks)}, STATUS = {status};\n"
         "const _saveBuild = () => {};\n"
         "async function api(p) {\n"
         "  if (p.startsWith('/decks?')) return { data: Object.values(DECKS) };\n"
         "  const d = DECKS[decodeURIComponent(p.split('/')[2])];\n"
-        "  if (!d) throw new Error('404'); return d; }\n"
+        "  if (!d) throw Object.assign(new Error('gone'), { status: STATUS }); return d; }\n"
         + _fn(BUILD, "_buildCmdNames")
+        + _fn(BUILD, "_unlinkBuild")
         + "async " + _fn(BUILD, "_buildDrift")
-        + "_buildDrift().then((d) => console.log(JSON.stringify(d && d.id)));"
+        + f"_buildDrift().then((d) => console.log(JSON.stringify({out})));"
     )
     script = tmp_path / "t.js"
     script.write_text(js)
@@ -96,3 +97,20 @@ def test_saves_confirm_before_duplicating_or_overwriting() -> None:
 def test_opening_the_build_tab_checks_for_drift() -> None:
     assert "_checkBuildDrift()" in CORE[CORE.index("const _TAB_LOADERS") :][:900]
     assert 'id="buildDrift"' in _fn(BUILD, "_renderBuild")
+
+
+HALDAN = {"id": "h", "name": "Haldan", "version": 1,
+          "commander": "Haldan, Avid Arcanist // Pako, Arcane Retriever"}
+
+
+def test_partners_match_a_saved_pair_in_either_order(tmp_path: Path) -> None:
+    b = {"commander": "Pako, Arcane Retriever", "partner": "Haldan, Avid Arcanist"}
+    assert _drift(tmp_path, b, {"h": HALDAN}) == "h"
+    assert _drift(tmp_path, {"commander": "Pako, Arcane Retriever"}, {"h": HALDAN}) is None
+
+
+@pytest.mark.parametrize(("status", "linked"), [(404, False), (502, True)])
+def test_only_a_deleted_deck_unlinks_the_draft(tmp_path: Path, status: int, linked: bool) -> None:
+    b = {"commander": "Tivit, Seller of Secrets", "sourceId": "deleted", "sourceVersion": 8}
+    out = "[d, 'sourceId' in _build]"
+    assert _drift(tmp_path, b, {"a": TIVIT}, status, out) == [None, linked]

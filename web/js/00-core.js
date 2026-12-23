@@ -172,7 +172,7 @@ const _LAND_UTIL_LABEL = { fetch: "fetch", creature_land: "creature", sac_outlet
 function landTags(p, withRoles = true) {
   if (!p) return "";
   const chips = [
-    [_LAND_COLOR_LABEL[p.colors], ""],
+    [p.colors === "none" && (p.utility || []).includes("fetch") ? "" : _LAND_COLOR_LABEL[p.colors], ""],
     [_LAND_ETB_LABEL[p.etb], ` land-${p.etb}`],
     ...(p.utility || []).filter((u) => withRoles || !_ROLE_CODE[u])
       .map((u) => [_ROLE_CODE[u] || _LAND_UTIL_LABEL[u] || u, ""]),
