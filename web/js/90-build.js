@@ -2025,7 +2025,7 @@ async function _pickTheme(input) {
   const words = (s) => s.toLowerCase().replace(/-/g, " ");
   const found = await _findThemes(v);
   const pick = found.find((t) => words(t.slug) === words(v)) || found[0];
-  if (!pick) { showBanner(`No theme called “${escapeHtml(v)}”.`, "info"); return; }
+  if (!pick) { input.setCustomValidity(`No theme called “${v}”`); input.reportValidity(); return; }
   input.value = "";
   $("#buildThemeList").innerHTML = "";
   await _addTheme(pick.slug);
@@ -2039,6 +2039,7 @@ buildPaneEl.addEventListener("input", (e) => {
     _buildSearchTimer = setTimeout(_runBuildSearch, 400);
   }
   if (e.target.id !== "buildThemeQ") return;
+  e.target.setCustomValidity("");
   const v = e.target.value.trim();
   const list = $("#buildThemeList");
   if (Array.from(list.options).some((o) => o.value === v)) {

@@ -122,13 +122,12 @@ def test_enter_in_find_a_theme_picks_the_exact_words_then_the_first_match(tmp_pa
     script.write_text(
         "const _PLAIN_THEMES = []; let _buildThemeTimer = null; const out = [];\n"
         "const $ = () => ({}); const _addTheme = async (t) => out.push(t);\n"
-        "const showBanner = (m) => out.push(m);\n"
+        "const field = (value) => ({ value, setCustomValidity: (m) => out.push(m), reportValidity() {} });\n"
         "const api = async (p) => ({ data: p.includes('zzz') ? [] :"
         " [{ slug: 'synergy-land-token' }, { slug: 'lands-matter' }] });\n"
-        + _fn("escapeHtml", CORE)
         + "async " + _fn("_findThemes") + "async " + _fn("_pickTheme")
         + "(async () => { for (const value of ['lands matter', 'land', 'zzz', ''])"
-        " await _pickTheme({ value }); console.log(JSON.stringify(out)); })();"
+        " await _pickTheme(field(value)); console.log(JSON.stringify(out)); })();"
     )
     got = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
-    assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”."]
+    assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”"]

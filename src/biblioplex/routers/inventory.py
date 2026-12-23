@@ -68,7 +68,8 @@ async def _sync_csv_text(
     items, warnings = parse_deckbox_csv(csv_text)
     fatal = [w for w in warnings if is_fatal_warning(w)]
     if fatal:
-        raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {fatal[0]}")
+        why = fatal[0].removeprefix("fatal: ")
+        raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {why}")
     result: dict[str, Any] = await resolve_and_sync_inventory(
         conn,
         items,

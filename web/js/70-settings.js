@@ -25,7 +25,7 @@ function _renderUploads(list) {
       </div>
       <div class="upload-meta help">
         ${plural(u.total_cards, "card")} · ${u.distinct_cards} unique · ${escapeHtml(_fmtBytes(u.size_bytes))}
-        · mode <code>${escapeHtml(u.mode)}</code> ${unmatched}
+        · ${u.mode === "merge" ? "updated listed cards" : "replaced all"} ${unmatched}
       </div>
       <div class="upload-actions">
         <a class="ext-link" href="/api/uploads/${encodeURIComponent(u.id)}/download">Download</a>
