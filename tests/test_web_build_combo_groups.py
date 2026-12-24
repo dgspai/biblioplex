@@ -19,6 +19,7 @@ def _fn(src: str, name: str) -> str:
     return src[start : src.index("\n}\n", start) + 3]
 
 
+NEAR_COMBO = BUILD[BUILD.index("const _nearCombo = ") :].split("\nasync ", 1)[0]
 PRESENT = [{"id": "p1", "cards": ["Basalt Monolith", "Rings of Brighthearth"], "results": ["Infinite colorless mana"]}]
 NEAR = [
     {"id": "o1", "in_deck": ["Walking Ballista"], "gap": [{"name": "Heliod, Sun-Crowned", "id": "h", "owned": True}],
@@ -40,6 +41,7 @@ def _render(tmp_path: Path, present: list[object], near: list[object]) -> str:
         + _fn(CORE, "_comboReqLabel")
         + _fn(BUILD, "_comboLink")
         + _fn(BUILD, "_comboGapReqs")
+        + _fn(BUILD, "_comboAddBtn")
         + _fn(BUILD, "_renderComboPanel")
         + f"console.log(_renderComboPanel({json.dumps(present)}, {json.dumps(near)}));\n"
     )
@@ -67,7 +69,7 @@ def test_long_groups_count_everything_and_fold_after_three(tmp_path: Path) -> No
         {**NEAR[0], "id": f"o{i}", "gap": [{"name": f"Card {i}", "id": "x", "owned": True}]} for i in range(30)])
     assert "From your collection · 30" in html and "<summary>27 more</summary>" in html
     assert html.index("combo=o2") < html.index("<details") < html.index("combo=o3")
-    assert "limit=100" in _fn(BUILD, "_nearCombos")
+    assert "limit=100" in NEAR_COMBO
 
 
 def test_adding_a_card_updates_every_row_that_shows_it() -> None:
@@ -93,14 +95,14 @@ def test_empty_groups_are_left_out(tmp_path: Path) -> None:
 
 def test_one_card_away_combos_fetch_owned_and_missing_apart() -> None:
     body = _fn(BUILD, "_nearCombos")
-    assert "near-combos?missing=1" in body and "owned=${owned}" in body
-    assert "_nearCombo(true)" in body and "_nearCombo(false)" in body
+    assert "missing = 1" in NEAR_COMBO and "owned=${owned}" in NEAR_COMBO
+    assert "_nearCombo(decklist, true)" in body and "_nearCombo(decklist, false)" in body
 
 
 def test_recommendations_step_suggests_combos_and_review_keeps_only_complete_ones() -> None:
     top = _fn(BUILD, "_renderBuildTopStep")
     assert "_nearCombos(" in top and "_renderComboPanel(present && present.combos, near)" in top
-    assert "_build.bracket >= 4" in top  # a lower target wants no combos
+    assert "_combosWanted() ?" in top and "_build.bracket >= 4" in BUILD  # a lower target wants no combos
     review = _fn(BUILD, "_renderBuildStep7")
     assert "near-combos" not in review and "_nearCombos(" not in review
     assert "_renderComboPanel(combos && combos.combos, [])" in review
@@ -109,7 +111,7 @@ def test_recommendations_step_suggests_combos_and_review_keeps_only_complete_one
 def test_owned_only_skips_combos_missing_unowned_cards() -> None:
     """With Owned only on, Recommendations still listed Ad Nauseam combos to buy."""
     body = _fn(BUILD, "_nearCombos")
-    assert "_buildPrefs.bsOwned ? [] : _nearCombo(false)" in body
+    assert "_buildPrefs.bsOwned ? [] : _nearCombo(decklist, false)" in body
 
 
 def test_combos_missing_the_same_card_fold_into_one_row(tmp_path: Path) -> None:

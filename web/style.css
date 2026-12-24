@@ -1034,8 +1034,10 @@ ul.cards .meta .foil { color: var(--accent); }
 
 .deck-card-cost span { white-space: nowrap; }
 .deck-shared { margin-top: var(--sp-3); }
-.deck-shared a { color: inherit; }
-.deck-shared ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); }
+.deck-shared a { color: inherit; font-size: var(--fs-sm); }
+.deck-shared summary { cursor: pointer; padding: var(--sp-2) 0; }
+.deck-shared p { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--fg-muted); }
+.deck-shared details details { margin-left: var(--sp-3); }
 /* D19.31: price column. Distinct from `.deck-card-cost`, which is MANA cost. */
 .deck-card-price { text-align: right; white-space: nowrap; }
 

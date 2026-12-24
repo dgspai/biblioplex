@@ -48,6 +48,12 @@ def _finds_a_land(target: str, ci: Collection[str], has_wastes: bool) -> bool:
     return not colors or bool(colors & set(ci))
 
 
+def finds_nothing(text: str, ci: Collection[str], has_wastes: bool) -> bool:
+    """The text searches for lands, and this deck can run none of them."""
+    targets = _SEARCH_RE.findall(text)
+    return bool(targets) and not any(_finds_a_land(t, ci, has_wastes) for t in targets)
+
+
 def dead_code(
     type_line: str,
     text: str,
@@ -70,7 +76,4 @@ def dead_code(
     pays = colored or (produced and not ("Land" in type_line and ci))
     if pays or not ("Land" in type_line or only_ramp):
         return ""
-    targets = _SEARCH_RE.findall(text)
-    if targets and not any(_finds_a_land(t, ci, has_wastes) for t in targets):
-        return "no_land_to_find"
-    return ""
+    return "no_land_to_find" if finds_nothing(text, ci, has_wastes) else ""

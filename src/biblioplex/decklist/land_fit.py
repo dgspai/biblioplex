@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 
-from .dead_cards import land_search_colors
+from .dead_cards import finds_nothing, land_search_colors
 
 _COLORS = 0.6
 _SPEED = 0.2
@@ -25,6 +25,7 @@ def land_synergy(
     *,
     extra: float,
     typal: bool,
+    has_wastes: bool = False,
 ) -> float:
     """Colours of the deck it makes, then how it enters, then ``extra`` (a spell's synergy).
 
@@ -36,7 +37,12 @@ def land_synergy(
     if not makes and (found := land_search_colors(text)):
         makes = found
         speed = 0.0 if _FINDS_TAPPED_RE.search(text) else speed
-    colors = len(makes & want) / len(want) if want else 1.0
+    if want:
+        colors = len(makes & want) / len(want)
+    else:  # coloured mana still pays generic costs, not {C}
+        colors = 1.0 if "C" in makes else _HALF if makes else 0.0
+        if finds_nothing(text, (), has_wastes):
+            colors *= _HALF
     of_type = typal and "chosen type" in text
     if _PAID_COLOR_RE.search(text) or (_RESTRICTED_RE.search(text) and not of_type):
         colors *= _HALF

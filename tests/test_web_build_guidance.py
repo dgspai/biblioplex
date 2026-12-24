@@ -81,7 +81,7 @@ console.log(JSON.stringify(log));"""
     assert _run(js) == [0, 1, 1]
 
 
-def test_cut_names_what_it_cut_and_offers_land_only_when_lands_can_go() -> None:
+def test_cut_names_what_it_cut_and_always_offers_the_land_chip() -> None:
     js = _line(BUILD, "_planCount") + _fn(BUILD, "_cutPlan") + _fn(BUILD, "_cutPanelHtml") + """
 const _cutList = (c) => c.ranked, _dlSortSelect = () => '', _viewToggle = () => '';
 const _cutRows = () => '', _cutRow = () => '', roleTags = String;
@@ -93,16 +93,15 @@ cuts.ranked.push({ name: 'Swamp', reasons: [] });
 console.log(JSON.stringify([done, even.includes('LAND'), _cutPanelHtml(cuts, new Set(), new Set()).includes('LAND')]));"""
     done, even, over = _run(js)
     assert "Cut Entomb, 2 Swamp." in done and "Undo 3 cuts" in done
-    assert (even, over) == (False, True)
+    assert (even, over) == (True, True)
 
 
-def test_a_role_raised_by_the_theme_says_so() -> None:
+def test_a_role_box_shows_its_count_against_a_fixed_target() -> None:
     src = SRC["20-deck-charts.js"]
-    js = "const _DECK_LABEL_ORDER = ['ramp', 'targeted_disrupt'];" + _fn(src, "_deltaClass") + _fn(src, "_renderDeckSlots") + """
-console.log(JSON.stringify(_renderDeckSlots({ counts: { ramp: 12, targeted_disrupt: 14 }, deltas: { ramp: 0, targeted_disrupt: 0 },
-  targets: { ramp: 12, targeted_disrupt: 14 }, flexed: { targeted_disrupt: 12 } })));"""
+    js = "const _DECK_LABEL_ORDER = ['ramp'];" + _fn(src, "_deltaClass") + _fn(src, "_renderDeckSlots") + """
+console.log(JSON.stringify(_renderDeckSlots({ counts: { ramp: 24 }, deltas: { ramp: 12 }, targets: { ramp: 12 } })));"""
     html = _run(js)
-    assert html.count("on theme") == 1 and "+2 on theme" in html
+    assert "24 / 12" in html and "+12" in html and "on theme" not in html
 
 
 def test_compare_leads_with_the_summary_and_uses_deck_names() -> None:
@@ -122,15 +121,16 @@ console.log(JSON.stringify(compareResultEl.innerHTML));"""
     assert order == sorted(order)
 
 
-def test_shared_cards_fold_and_link_their_decks() -> None:
+def test_shared_cards_group_by_deck_worst_first() -> None:
     js = _fn(SRC["80-decks.js"], "_deckSharedHtml") + """
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const decks = ['a', 'b', 'c', 'd'].map((x) => ({ id: x, name: x.toUpperCase() }));
-console.log(JSON.stringify([_deckSharedHtml([]), _deckSharedHtml([{ name: 'Skullclamp', owned: 1, decks }])]));"""
-    none, some = _run(js)
-    assert none == ""
-    assert "<details" in some and "1 card other decks need too" in some
-    assert "own 1" in some and "deck=a" in some and "deck=d" not in some and "+1" in some
+const deck = (x) => ({ id: x, name: x.toUpperCase() });
+const card = (name, owned, ...ids) => ({ name, owned, decks: ids.map(deck) });
+console.log(JSON.stringify([_deckSharedHtml([]), _deckSharedHtml([card('Two copies', 2, 'a')]),
+  _deckSharedHtml([card('Skullclamp', 1, 'a', 'b', 'c', 'd'), card('Opt', 1, 'b')])]));"""
+    none, spare, some = _run(js)
+    assert none == "" and spare == ""
+    assert some.index("B <span") < some.index("A <span") < some.index("1 more") < some.index("D <span")
+    assert "Skullclamp, Opt" in some and "deck=b" in some
 
 
 @pytest.mark.parametrize(("yes", "kind", "sent"), [
@@ -154,3 +154,53 @@ def test_a_creature_type_theme_reads_as_the_type() -> None:
 
 def test_enter_in_the_colours_box_suggests() -> None:
     assert 'e.target.id === "buildCmdColors"' in BUILD
+
+
+def test_lands_at_target_wait_behind_the_land_chip() -> None:
+    js = _fn(BUILD, "_cutList") + """
+const _buildPrefs = { cutSort: 'cmc' }, _DL_SORT = {};
+const cuts = (n) => ({ ranked: [{ name: 'Opt' }, { name: 'Swamp' }], slots: [{ slot: 'land', count: n, target: 36, cards: ['Swamp'] }] });
+const names = (n, inc = []) => _cutList(cuts(n), new Set(inc), new Set()).map((c) => c.name);
+console.log(JSON.stringify([names(36), names(36, ['land']), names(37)]));"""
+    assert _run(js) == [["Opt"], ["Swamp"], ["Opt", "Swamp"]]
+
+
+def test_a_combo_adds_all_its_missing_pieces_at_once() -> None:
+    js = _fn(BUILD, "_comboAddBtn") + """
+const _addBtn = (n) => `one ${n}`, _build = { deck: { 'Pili-Pala': 1 } };
+console.log(JSON.stringify([['X'], ['A', 'B'], ['Pili-Pala', 'B'], ['Pili-Pala', 'Pili-Pala'], []].map(_comboAddBtn)));"""
+    one, two, left, done, none = _run(js)
+    assert none == "" and one == "one X" and "+ add 2" in two
+    assert left == "one B"
+    assert "disabled" in done
+
+
+def test_a_typed_search_is_never_narrowed_by_full_roles() -> None:
+    assert '!slotPred && !q && s.key === "similar"' in _fn(BUILD, "_runBuildSearch")
+
+
+def test_role_steps_list_spells_and_can_split_two_roles() -> None:
+    assert "(-t:land or is:mdfc)" in _fn(BUILD, "_renderBuildStepSlots")
+    chips = _fn(BUILD, "_renderTypeChips") + _fn(BUILD, "_selClass") if "function _selClass(" in BUILD else _fn(BUILD, "_renderTypeChips") + _line(BUILD, "_selClass")
+    js = chips + """
+const el = {}, $ = () => el, _cardMetaCache = {}, _BUILD_TYPES = ['instant', 'land'], _buildAnalysis = { counts: { mass_disrupt: 4 } };
+const BUILD_STEP_SLOTS = { 3: ['ramp'], 4: ['targeted_disrupt', 'mass_disrupt'] }, _build = { step: 4, deck: {} };
+const [_buildRoleSel, _buildRoleNot, _buildTypeSel, _buildTypeNot] = [0, 0, 0, 0].map(() => new Set());
+_renderTypeChips(); const two = el.innerHTML; _build.step = 3; _renderTypeChips();
+console.log(JSON.stringify([two, el.innerHTML]));"""
+    two, one = _run(js)
+    assert 'data-build-role="mass_disrupt">mass disrupt <span class="chip-count">4<' in two
+    assert "data-build-role" not in one and 'data-build-type="land"' not in one
+    assert "_buildRoleSel" in _fn(BUILD, "_clearFocusSel") and "_buildRoleSel" in _fn(BUILD, "_runBuildSearch")
+
+
+def test_the_commander_step_shows_its_owned_combos() -> None:
+    assert 'id="buildCmdCombos"' in _fn(BUILD, "_renderBuildStep1")
+    combos = _fn(BUILD, "_renderCmdCombos")
+    assert "true, 2)" in combos and "_combosWanted()" in combos
+
+
+def test_combo_filters_apply_at_once() -> None:
+    src = SRC["40-combos.js"]
+    assert "for (const el of [combosOwnedEl, combosSortEl])" in src and "requestSubmit()" in src
+    assert "|| names[0] || typed" in src

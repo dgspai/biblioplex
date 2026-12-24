@@ -115,6 +115,7 @@ THEME_TYPES = frozenset({
     "artifact", "battle", "creature", "enchantment", "instant", "land", "planeswalker", "sorcery",
 })
 THEME_DRAW = "draw on any turn"
+THEME_ABILITIES = "creature abilities"
 # `typal-*` tags about types in general, not one type a card can have.
 _TYPAL_GENERAL = THEME_TYPES | {
     "choose", "coupling", "each", "exclusion", "party", "share", "sneaky",
@@ -784,6 +785,8 @@ def compile_theme(theme: str, cards: sa.Table) -> sa.ColumnElement[bool]:
         if subtype not in _NOT_CREATURE_TYPES:
             members.append(cards.c.keywords.any("Changeling"))
         return sa.or_(_compile_otag(value, cards), *members)
+    if value == THEME_ABILITIES:
+        return sa.and_(_type_has(cards, "creature"), _compile_otag("activated-ability", cards))
     if value != THEME_DRAW:
         return _compile_otag(value, cards)
     text = cards.c.oracle_search

@@ -110,7 +110,6 @@ def test_lands_join_the_ranking_only_past_the_land_target() -> None:
     assert out["slots"][-1] == {
         "slot": "land", "count": 3, "target": 2, "cards": ["Guildgate", "Wastes"]
     }
-    assert _run(lands, land_target=3)["ranked"] == []
 
 
 def test_surplus_slot_pushes_toward_cut() -> None:
@@ -395,24 +394,11 @@ def test_cards_that_feed_the_commander_are_kept_longer() -> None:
     }
 
 
-def test_a_flexed_role_is_neither_surplus_nor_needed() -> None:
-    out = _run([_card("Rock", ["ramp"])], counts={"ramp": 23},
-               targets={**TARGETS, "ramp": 23}, flexed={"ramp": 12})
-    assert not {r["code"] for r in out["ranked"][0]["reasons"]} & {"surplus", "needed"}
-
-
-def test_a_flexed_role_is_needed_again_at_its_usual_target() -> None:
-    cards = [_card(f"Removal {i:02}", ["targeted_disrupt"], cmc=i % 5) for i in range(13)]
-    lifts = {f"rock {i}": (0.4, "landfall") for i in range(9)}
-    cards += [_card(f"Rock {i}", ["ramp"]) for i in range(9)]
-    out = _run(
-        cards, counts={"targeted_disrupt": 13, "ramp": 25},
-        targets={"targeted_disrupt": 13, "ramp": 25},
-        flexed={"targeted_disrupt": 12, "ramp": 12}, total=105,
-        lifts=lifts, curve_deltas={**CURVE_OK, "4": 1},
-    )
-    # Every rock scores below the removal, yet only one removal is past its usual target.
-    assert _names(out, 5) == ["Removal 04", "Rock 0", "Rock 1", "Rock 2", "Rock 3"]
+def test_theme_cards_past_a_role_target_are_surplus_yet_cut_last() -> None:
+    cards = [_card("Dork", ["ramp"]), _card("Rock", ["ramp"])]
+    out = _run(cards, counts={"ramp": 14}, focus_tags={"dork"})
+    assert _names(out, 2) == ["Rock", "Dork"]
+    assert _reason(out, "Dork", "surplus") and _reason(out, "Dork", "focus")
 
 
 def test_a_tie_cuts_the_less_played_card_first() -> None:
@@ -420,3 +406,35 @@ def test_a_tie_cuts_the_less_played_card_first() -> None:
              _card("Zzz Obscure", ["plan"], edhrec_rank=9000)]
     names = [r["name"] for r in _run(cards)["ranked"]]
     assert names.index("Zzz Obscure") < names.index("Aaa Popular")
+
+
+def test_vs_names_only_cards_the_same_cuts_keep() -> None:
+    names = ["Aaa", "Bbb", "Ccc"]
+    cards = [_card(n, ["plan"], edhrec_rank=r) for n, r in zip(names, (9000, 8000, 7000), strict=True)]
+    pairs = {_pair(a, b): (0.1, False) for a, b in (("Aaa", "Bbb"), ("Aaa", "Ccc"), ("Bbb", "Ccc"))}
+    ranked = _run(cards, total=102, similar=pairs)["ranked"]
+    assert [[v["name"] for v in r["vs"]] for r in ranked] == [["Ccc"], ["Ccc"], []]
+
+
+def test_vs_never_calls_a_role_needed_that_the_cut_is_extra_in() -> None:
+    cards = [_card("Out", ["plan"], cmc=4), _card("In", ["plan"], cmc=2)]
+    out = _run(cards, counts={"plan": 31}, curve_deltas={**CURVE_OK, "4": 1},
+               similar={_pair("Out", "In"): (0.1, False)})
+    assert _reason(out, "Out", "surplus") and _reason(out, "In", "needed")
+    assert out["ranked"][0]["vs"] == [{"name": "In", "why": "fits curve"}]
+
+
+def test_a_card_like_the_rest_of_the_deck_is_not_off_theme() -> None:
+    cards, dist = _theme_deck()
+    names = [c["name"] for c in cards]
+    near = {"Tutor", "Plan 0", "Plan 1", "Plan 2"}
+    pairs = {_pair(a, b): (0.1 if {a, b} <= near else 0.8, False)
+             for i, a in enumerate(names) for b in names[i + 1:]}
+    out = _run(cards, theme_dist=dist, similar=pairs)
+    assert "off_theme" not in _codes(out, "Tutor") and "off_theme" in _codes(out, "Plan 5")
+
+
+def test_lands_at_target_are_offered_last_and_never_picked() -> None:
+    lands = [_card(f"Land {i}", is_land=True) for i in range(2)]
+    out = _run([*lands, _card("Rock", ["ramp"])], land_target=2)
+    assert [r["name"] for r in out["ranked"]] == ["Rock", "Land 0", "Land 1"]

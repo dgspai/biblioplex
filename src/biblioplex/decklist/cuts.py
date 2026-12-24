@@ -47,6 +47,8 @@ _NEAR_THEME_SHARE = 10  # nearest tenth of nonland cards is on theme
 _FAR_THEME_SHARE = 3  # farthest third of plan cards is off theme
 _THEME_SHIELDS = {"focus", "synergy", "staple", "combo", "trigger", "feeds"}
 _VS_PER_CARD = 2
+_KIN = 3  # deck-mates a card is judged by
+_Similar = Mapping[tuple[str, str], tuple[float, bool]]
 # A cut reason the candidate has and the alternative lacks, worded for the alternative.
 # Others (surplus, no role) describe only the candidate, so they give no edge.
 _VS_CUT_EDGE = {
@@ -168,14 +170,26 @@ def _reasons(
     return out
 
 
-def _theme_sets(cards: list[dict[str, Any]], dist: dict[str, float]) -> tuple[set[str], set[str]]:
-    """(near, far): nearest nonland cards to the commanders' text, farthest plan cards."""
+def _theme_sets(
+    cards: list[dict[str, Any]], dist: dict[str, float], similar: _Similar
+) -> tuple[set[str], set[str]]:
+    """(near, far): cards nearest the commanders' text; plan cards far from it and the deck."""
     labels = {c["name"].lower(): c["labels"] for c in cards if not c["is_land"]}
     known = sorted((d, k) for k, d in dist.items() if k in labels)
     near = {k for _, k in known[: len(known) // _NEAR_THEME_SHARE]}
     plan = [k for _, k in reversed(known) if "plan" in labels[k]]
     far = set(plan[: len(plan) // _FAR_THEME_SHARE]) - near
-    return near, far
+    return near, far - _deck_like(similar)
+
+
+def _deck_like(similar: _Similar) -> set[str]:
+    """The half of the deck nearest its own closest deck-mates."""
+    dists: dict[str, list[float]] = {}
+    for pair, (dist, _) in similar.items():
+        for name in pair:
+            dists.setdefault(name, []).append(dist)
+    kin = {name: sum(nearest) for name, ds in dists.items() for nearest in [sorted(ds)[:_KIN]]}
+    return set(sorted(kin, key=lambda n: (kin[n], n))[: len(kin) // 2])
 
 
 def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str:
@@ -184,8 +198,13 @@ def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str
         return "same text"
     cut_codes = {r["code"] for r in cut["reasons"]}
     keep_codes = {r["code"] for r in keep["reasons"]}
+    extra = {r["text"].removeprefix("extra ") for r in cut["reasons"] if r["code"] == "surplus"}
     edges = sorted(
-        (r for r in keep["reasons"] if r["weight"] < 0 and r["code"] not in cut_codes),
+        (
+            r for r in keep["reasons"]
+            if r["weight"] < 0 and r["code"] not in cut_codes
+            and r["text"].removeprefix("needed ") not in extra
+        ),
         key=lambda r: r["weight"],
     )
     if edges:
@@ -199,13 +218,14 @@ def _why_kept(cut: dict[str, Any], keep: dict[str, Any], same_text: bool) -> str
 def _attach_vs(
     ranked: list[dict[str, Any]],
     labels: dict[str, set[str]],
-    similar: dict[tuple[str, str], tuple[float, bool]],
+    similar: _Similar,
+    cut_count: int,
 ) -> None:
-    """Each card's nearest stronger keeps (ranked after it) that share a role with it."""
+    """Each card's nearest stronger keeps that share a role with it; the top ``cut_count`` go."""
     for i, cut in enumerate(ranked):
         a = cut["name"].lower()
         near = []
-        for keep in ranked[i + 1 :]:
+        for keep in ranked[max(i + 1, cut_count) :]:
             b = keep["name"].lower()
             pair = similar.get((a, b) if a < b else (b, a))
             if pair and labels[a] & labels[b]:
@@ -224,12 +244,11 @@ def _play_cuts(
     counts: dict[str, int],
     curve_deltas: dict[str, int],
     targets: Mapping[str, int],
-    base: Mapping[str, int],
     rank: Callable[..., list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     """Rank, cut the free cuts, then cut from the top down to 100, ranking again
     whenever a role or mana value stops being a surplus. A role is cut below its
-    ``base`` target only when no other card is left to cut."""
+    target only when no other card is left to cut."""
     counts, curve = dict(counts), dict(curve_deltas)
     by_name = {c["name"]: c for c in cards}
 
@@ -239,7 +258,7 @@ def _play_cuts(
         for lab in card["labels"]:
             if lab in counts:
                 was, counts[lab] = counts[lab], counts[lab] - n
-                ended |= any(was > t.get(lab, 0) >= counts[lab] for t in (targets, base))
+                ended |= was > targets.get(lab, 0) >= counts[lab]
         bucket = None if card["is_land"] else _curve_key(card.get("cost", card.get("cmc")))
         if bucket in curve:
             was = curve[bucket] > 0
@@ -249,7 +268,7 @@ def _play_cuts(
 
     def spare(name: str) -> bool:
         labels = by_name[name]["labels"]
-        return all(counts[lab] > base.get(lab, 0) for lab in labels if lab in counts)
+        return all(counts[lab] > targets.get(lab, 0) for lab in labels if lab in counts)
 
     free = {f["name"] for f in flags}
     for f in flags:
@@ -290,20 +309,17 @@ def suggest_cuts(
     trigger: CardTest | None = None,
     land_target: int | None = None,
     lifts: Mapping[str, tuple[float, str]] | None = None,
-    flexed: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and cards ranked most-cuttable first.
 
-    Lands join the ranking only when the deck runs more than ``land_target``.
+    Lands rank with the rest past ``land_target``; at or under it they come last.
 
     ``cards`` excludes the commander; ``combo_names`` / ``missing`` /
     ``commander_tags`` / ``focus_tags`` are keyed by lowered name; ``similar``
     by a sorted pair of lowered names, giving (embedding distance, same text);
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
     ``trigger`` tests (type_line, mana value) against the commanders' cast triggers;
-    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger;
-    ``flexed`` gives the usual target of each role the deck's theme raised; between
-    the two targets a role is neither over nor needed.
+    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger.
 
     The ranking plays the cuts out: a role or mana value stops counting as surplus
     once enough of it is cut, so "cut the top N" never digs into a role it filled.
@@ -321,10 +337,9 @@ def suggest_cuts(
         }
         for s, t in targets.items()
     ]
-    near, far = _theme_sets(cards, theme_dist or {})
+    near, far = _theme_sets(cards, theme_dist or {}, similar or {})
     flags = _free_cuts(cards, violations)
     over = max(0, total - _COMMANDER_DECK_SIZE)
-    base = {**targets, **(flexed or {})}
 
     lands_over = counts.get("land", 0) > targets.get("land", math.inf)
 
@@ -334,11 +349,10 @@ def suggest_cuts(
         pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
     ) -> list[dict[str, Any]]:
         surplus = {s for s, t in targets.items() if counts.get(s, 0) > t}
-        needed = {s for s, t in base.items() if counts.get(s, 0) <= t}
+        needed = {s for s, t in targets.items() if counts.get(s, 0) <= t}
         rows = [
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
             for c in pool
-            if not c["is_land"] or lands_over
             for reasons in [
                 _reasons(
                     c, surplus, needed, curve, combo_names, missing,
@@ -350,9 +364,16 @@ def suggest_cuts(
             rows, key=lambda r: (-r["score"], -played.get(r["name"], _UNRANKED), r["name"])
         )
 
-    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, base, rank)
+    def rows(
+        pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
+    ) -> list[dict[str, Any]]:
+        return rank([c for c in pool if lands_over or not c["is_land"]], counts, curve)
+
+    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, rows)
+    if land_target is not None and not lands_over:
+        ranked += rank([c for c in cards if c["is_land"]], counts, curve_deltas)
     labels = {c["name"].lower(): set(c["labels"]) for c in cards}
-    _attach_vs(ranked, labels, similar or {})
+    _attach_vs(ranked, labels, similar or {}, max(0, over - sum(f["cut"] for f in flags)))
     return {
         "object": "deck_cuts",
         "total": total,

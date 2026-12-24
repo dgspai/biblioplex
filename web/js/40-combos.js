@@ -293,23 +293,29 @@ async function _consumeCombosPreselect() {
 }
 
 if (combosFormEl) {
-  combosFormEl.addEventListener("submit", (e) => {
+  const suggest = async (q) => (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}`)).data.slice(0, 10);
+  combosFormEl.addEventListener("submit", async (e) => {
     e.preventDefault();
-    // Enter with a typed (not picked) name still adds it as a chip.
-    _addCombosCard(combosCardsEl.value);
+    // A typed name becomes its best match, the first one the list offers.
+    const typed = combosCardsEl.value.trim();
     combosCardsEl.value = "";
     hideCombosAc();
+    if (typed) {
+      const names = await suggest(typed).catch(() => []);
+      _addCombosCard(names.find((n) => n.toLowerCase() === typed.toLowerCase()) || names[0] || typed);
+    }
     _combosPage = 1;
     runCombosSearch();
   });
   const { hide: hideCombosAc } = attachSuggest(
     combosCardsEl, combosCardAcEl,
-    async (q) => (await api(`/cards/autocomplete?q=${encodeURIComponent(q)}`)).data.slice(0, 10),
+    suggest,
     (name) => {
       combosCardsEl.value = "";
       if (_addCombosCard(name)) { _combosPage = 1; runCombosSearch(); }
     },
   );
+  for (const el of [combosOwnedEl, combosSortEl]) el.addEventListener("change", () => combosFormEl.requestSubmit());
   combosCardChipsEl.addEventListener("click", (e) => {
     const chip = e.target.closest?.("[data-remove-card]");
     if (!chip) return;

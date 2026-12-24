@@ -37,12 +37,10 @@ from ._common import (
     _has_wastes,
     _is_land,
     _lift_clauses,
-    _on_theme,
     _resolve_commanders,
     _spell_pool_q,
     _tally,
     _telling_themes,
-    _theme_cards,
     _union_ci,
 )
 
@@ -104,7 +102,8 @@ class RecommendationsRequest(BaseModel):
         default_factory=list,
         max_length=20,
         description=(
-            "Deck themes: oracle tags, card types (`enchantment`) or `draw on any turn`; "
+            "Deck themes: oracle tags, card types (`enchantment`), `draw on any turn` or "
+            "`creature abilities`; "
             "cards carrying one score higher."
         ),
         examples=[["synergy-treasure", "enchantment"]],
@@ -132,7 +131,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "to the deck's spells) + 15 popularity (EDHREC rank). A theme most of the pool "
         "carries lifts nothing. A land's synergy is the deck colours it makes (60%), how it "
         "enters (20%) and its tags and themes (20%), with no likeness. A card that makes no "
-        "mana or finds no land in this deck scores 0 and says so in `reason`. "
+        "mana or finds no land in this deck shows only when nothing else matches, at 0 with "
+        "the `reason`. "
         "`score_parts` gives each part on 0-1. Cards are filed under their stronger "
         "signal: `commander`, `similar`, else `staples`; best first, with a "
         "short `reason`. `limit` is per section."
@@ -196,10 +196,8 @@ async def decklist_recommendations(
             for r in (await conn.execute(text(_LIKE_SQL), {"seed_oids": seed_oids})).all()
         }
         focus = [compile_theme(t, CARDS) for t in body.focus]
-        scored = set(await _telling_themes(conn, body.focus, ci))
-        if scored:
-            themes = await _theme_cards(conn, sorted(scored), deck_oids)
-            t.flex(_on_theme(themes, scored))
+        scored = await _telling_themes(conn, body.focus, ci)
+        column = {theme: f"theme_{i}" for i, theme in enumerate(body.focus)}
         lifts = await _lift_clauses(conn, cmd_oids, texts)
         has_wastes = _has_wastes(sections.main)
         finish: dict[str, int] = {}
@@ -247,9 +245,7 @@ async def decklist_recommendations(
             )
             is_land = "Land" in front
             hits = tags.hits(oid)
-            on_themes = [
-                t for i, t in enumerate(body.focus) if t in scored and getattr(r, f"theme_{i}")
-            ]
+            on_themes = [theme for theme in scored if getattr(r, column[theme])]
             synergy = tags.synergy(oid)
             if is_land:
                 # A land is judged on its mana, so its themes and tags are only an extra.
@@ -257,6 +253,7 @@ async def decklist_recommendations(
                     r.oracle_search or "", (r.land_profile or {}).get("etb", "untapped"),
                     r.produced_mana, ci,
                     extra=synergy + THEME_BOOST * len(on_themes), typal=typal,
+                    has_wastes=has_wastes,
                 )
                 hits, on_themes, sim = [*on_themes, *hits], [], 0.0
             candidates.append(Candidate(

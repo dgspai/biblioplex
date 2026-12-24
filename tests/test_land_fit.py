@@ -14,8 +14,9 @@ WILDS = "{T}, Sacrifice this land: Search your library for a basic land card, pu
 
 
 def _syn(text: str = "", produced: list[str] | None = None, etb: str = "untapped",
-         ci: list[str] | None = UB, extra: float = 0.0, typal: bool = False) -> float:
-    return land_synergy(text, etb, produced, ci, extra=extra, typal=typal)
+         ci: list[str] | None = UB, extra: float = 0.0, typal: bool = False,
+         has_wastes: bool = False) -> float:
+    return land_synergy(text, etb, produced, ci, extra=extra, typal=typal, has_wastes=has_wastes)
 
 
 def test_colours_come_first_then_speed_then_extras() -> None:
@@ -39,3 +40,16 @@ def test_restricted_mana_counts_in_full_only_for_a_creature_type_deck() -> None:
 def test_no_colours_to_serve_leaves_speed_and_extras() -> None:
     assert _syn(produced=["C"], ci=[]) > _syn(produced=["C"], ci=[], etb="tapped")
     assert 0 <= _syn(produced=ANY, ci=None) <= 1
+
+
+def test_a_colourless_deck_pays_best_with_colourless_mana() -> None:
+    waste, rainbow, maze = _syn(produced=["C"], ci=[]), _syn(produced=ANY[:1] + ["G"], ci=[]), _syn(ci=[])
+    assert waste > rainbow > maze
+
+
+def test_a_land_whose_search_finds_nothing_ranks_below_a_plain_one() -> None:
+    panorama = "{T}: Add {C}.\n{1}, {T}, Sacrifice this land: Search your library for a basic Forest card."
+    assert _syn(panorama, ["C"], ci=[]) < _syn(produced=["C"], ci=[])
+    basic = "{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Search your library for up to two basic land cards."
+    assert _syn(basic, ["C"], ci=[]) < _syn(produced=["C"], ci=[])
+    assert _syn(basic, ["C"], ci=[], has_wastes=True) == _syn(produced=["C"], ci=[])

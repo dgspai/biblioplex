@@ -65,7 +65,8 @@ class CutsRequest(BaseModel):
     focus: list[str] = Field(
         default_factory=list,
         description=(
-            "Deck themes: oracle tags, card types (`enchantment`) or `draw on any turn`; "
+            "Deck themes: oracle tags, card types (`enchantment`), `draw on any turn` or "
+            "`creature abilities`; "
             "deck cards carrying one rank as on theme."
         ),
         examples=[["cast from exile", "enchantment"]],
@@ -81,8 +82,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     description=(
         "Free cuts (extra copies, colour-identity breaks, illegal cards, "
         "cards that make no mana or find no land in this deck), every role slot "
-        "with its count, target and cards, and cards ranked (lands only past "
-        "the land target) most-cuttable first with weighted reasons (slot surplus, curve, "
+        "with its count, target and cards, and cards ranked (lands last "
+        "until past the land target) most-cuttable first with weighted reasons (slot surplus, "
+        "curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
         "themes, EDHREC popularity, ownership). Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
@@ -91,7 +93,7 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "of it is cut. Cards that feed the commander's trigger (land ramp for landfall) "
         "or copy it are kept longer. "
         "Cards whose text is nearest the commanders' read as on theme; plan "
-        "cards farthest from it, as off theme."
+        "cards far from both it and the rest of the deck, as off theme."
     ),
     responses={422: _ERROR_RESPONSE},
 )
@@ -153,7 +155,6 @@ async def decklist_cuts(
                 )
                 shared = {name: len(tags.hits(oid)) for oid, name in name_by_oid.items()}
             themes = await _theme_cards(conn, body.focus, deck_oids)
-            t.flex(_on_theme(themes, scored))
             clauses = await _lift_clauses(conn, cmds, texts)
             if clauses:
                 stmt = select(CARDS.c.name, *(c for *_, c in clauses)).where(_IN_OIDS)
@@ -225,7 +226,6 @@ async def decklist_cuts(
         total=sum(e.qty for e in entries),
         focus_tags=_on_theme(themes, scored),
         lifts=lifts,
-        flexed=t.flexed,
         similar=similar,
         theme_dist=theme_dist,
         land_target=t.land_target,

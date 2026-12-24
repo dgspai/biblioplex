@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from biblioplex.decklist.themes import commander_tags, telling, theme_ideas
+from biblioplex.dsl.cards_table import CARDS
+from biblioplex.dsl.compiler import compile_theme
 
 
 def _row(tag: str, weight: float, oids: str) -> SimpleNamespace:
@@ -51,7 +55,7 @@ def test_ideas_read_plural_card_types() -> None:
 
 
 def test_a_theme_on_most_of_the_pool_tells_no_cards_apart() -> None:
-    assert telling({"artifact": 93, "creature": 52, "surveil": 0}, 100) == ["creature", "surveil"]
+    assert telling({"artifact": 93, "creature": 52, "surveil": 0}, 100) == ["surveil", "creature"]
     assert telling({"artifact": 0}, 0) == ["artifact"]
 
 
@@ -70,3 +74,35 @@ def test_a_creature_type_the_commander_names_comes_first_and_once() -> None:
     ])
     text = "Each opponent loses X life, where X is the number of Zombies you control."
     assert theme_ideas([text], tags) == ["typal-zombie", "reanimate-creature"]
+
+
+CREATURES = "creature abilities"
+
+
+@pytest.mark.parametrize("text", [
+    "Marvin has all activated abilities of creatures you control that don't have the same name.",
+    "Thranduil has all activated abilities of all Elf cards in your graveyard.",
+    "Activated abilities of creatures you control cost {X} less to activate.",
+])
+def test_a_commander_that_uses_creatures_abilities_wants_them(text: str) -> None:
+    assert theme_ideas([text], TAGS)[0] == CREATURES
+
+
+@pytest.mark.parametrize("text", [
+    "Activated abilities of creatures your opponents control can't be activated.",
+    "Drana has all activated abilities of all creatures your opponents control.",
+    "Sharkey has all activated abilities of lands your opponents control except mana abilities.",
+    "It has all activated abilities of all artifact cards in your graveyard.",
+    "Until your next turn, its activated abilities can't be activated.",
+])
+def test_abilities_it_cannot_use_are_no_theme(text: str) -> None:
+    assert CREATURES not in theme_ideas([text], TAGS)
+
+
+def test_telling_themes_come_rarest_first() -> None:
+    assert telling({"creature": 52, "mana-dork": 3, "surveil": 9}, 100) == ["mana-dork", "surveil", "creature"]
+
+
+def test_creature_abilities_means_creatures_that_have_one() -> None:
+    sql = str(compile_theme("creature abilities", CARDS).compile(compile_kwargs={"literal_binds": True}))
+    assert "creature" in sql and "activated-ability" in sql and " AND " in sql

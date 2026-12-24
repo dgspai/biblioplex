@@ -548,15 +548,21 @@ function _renderDeckDetail(deck) {
   _renderBranchNav();
 }
 
-// Cards other decks need too, folded: the deck page answers it only when asked.
+// Decks that can't be built next to this one, worst first; each opens to the cards both need.
+// ponytail: singleton decks, so a second copy settles any pair; compare quantities if that stops holding.
 function _deckSharedHtml(list) {
-  if (!list || !list.length) return "";
-  const row = (c) => {
-    const decks = c.decks.slice(0, 3).map((d) => `<a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">${escapeHtml(d.name)}</a>`).join(", ");
-    const more = c.decks.length - 3;
-    return `<li><strong>${escapeHtml(c.name)}</strong> <span class="help">own ${c.owned} · ${decks}${more > 0 ? ` +${more}` : ""}</span></li>`;
-  };
-  return `<details class="deck-shared"><summary>${plural(list.length, "card")} other decks need too</summary><ul>${list.map(row).join("")}</ul></details>`;
+  const decks = new Map();
+  for (const c of list || []) {
+    if (c.owned > 1) continue;
+    for (const d of c.decks) decks.set(d.id, { ...d, cards: [...(decks.get(d.id)?.cards || []), c.name] });
+  }
+  const rows = [...decks.values()].sort((a, b) => b.cards.length - a.cards.length).map((d) =>
+    `<details><summary>${escapeHtml(d.name)} <span class="chip-count">${d.cards.length}</span></summary>
+      <p>${d.cards.map(escapeHtml).join(", ")}</p><a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">Open deck</a></details>`);
+  if (!rows.length) return "";
+  const rest = rows.slice(3);
+  return `<div class="deck-shared"><h3>Shares cards with</h3>${rows.slice(0, 3).join("")}${rest.length
+    ? `<details><summary>${rest.length} more</summary>${rest.join("")}</details>` : ""}</div>`;
 }
 
 // The guide's tips for HEAD (decklist/evaluate.py grades): warn = non-negotiables, info = shaping notes.
@@ -874,11 +880,11 @@ async function _renderDeckStats(deck) {
   const el = $("#deckScoreboard");
   if (!el || !deck || !deck.decklist) return;
   try {
-    const post = (path, more) => fetch(`/api/decks/${path}`, {
+    const post = (path) => fetch(`/api/decks/${path}`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decklist: deck.decklist, ...more }),
+      body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [a, b, combos, ev, shared] = await Promise.all([post("analyze", { focus: deck.themes || [] }), post("bracket"), post("combos"),
+    const [a, b, combos, ev, shared] = await Promise.all([post("analyze"), post("bracket"), post("combos"),
       api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null),
       api(`/decks/${encodeURIComponent(deck.id)}/shared-cards`).catch(() => null)]);
     if (!a) { el.innerHTML = ""; return; }

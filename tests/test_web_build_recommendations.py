@@ -66,6 +66,15 @@ def test_sections_in_order_with_the_shared_rows_and_empty_ones_hidden(tmp_path: 
     assert last == "1,2"  # role edits and view switches see every shown card
 
 
+def test_the_section_with_the_best_card_comes_first(tmp_path: Path) -> None:
+    top = {"sections": [
+        {"key": "favorites", "cards": [{"id": "f", "name": "Fav", "score": 5}]},
+        {"key": "commander", "cards": [{"id": "c", "name": "Cmd", "score": 41}]},
+        {"key": "staples", "cards": [{"id": "s", "name": "Sol Ring", "score": 45}]},
+    ]}
+    assert _sections(tmp_path, top).split("|")[1] == "f,s,c"
+
+
 def test_nothing_to_suggest(tmp_path: Path) -> None:
     html, _ = _sections(tmp_path, {"sections": [{"key": "staples", "cards": []}]}).split("|")
     assert 'class="empty"' in html

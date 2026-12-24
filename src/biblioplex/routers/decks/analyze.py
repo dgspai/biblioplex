@@ -31,15 +31,6 @@ class AnalyzeRequest(BaseModel):
     """Body for ``POST /decks/analyze``."""
 
     decklist: str = Field(..., description="Plaintext decklist, one entry per line.")
-    focus: list[str] = Field(
-        default_factory=list,
-        max_length=20,
-        description=(
-            "Deck themes. A role filled by cards on one may pass its target: the target "
-            "rises with them, and `plan` gives up the same room."
-        ),
-        examples=[["land-ramp"]],
-    )
 
 
 router = APIRouter(prefix="/decks", tags=["decks"])
@@ -69,4 +60,4 @@ async def analyze_decklist(
         return _scryfall_error(422, "bad_request", "decklist too long")
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
-        return await _analyze_pipeline(decklist, conn, body.focus)
+        return await _analyze_pipeline(decklist, conn)
