@@ -14,6 +14,12 @@ function _renderCompareCardList(title, list) {
   return `<section class="compare-section"><h3>${escapeHtml(title)} (${list.length})</h3>${html}</section>`;
 }
 
+function _renderCompareShared(list) {
+  if (!list || !list.length) return "";
+  return `<details class="compare-section"><summary>In both (${list.length})</summary><ul>${list.map((c) =>
+    `<li data-id="${escapeHtml(c.id)}">${escapeHtml(c.name)}</li>`).join("")}</ul></details>`;
+}
+
 function _renderCompareChangedQty(list) {
   if (!list || list.length === 0) return "";
   const rows = list.map((c) => {
@@ -35,19 +41,28 @@ function _renderCompareDeltas(title, deltas) {
   return `<section class="compare-section"><h3>${escapeHtml(title)}</h3><ul class="compare-deltas">${items}</ul></section>`;
 }
 
-function renderCompare(payload) {
+// A picked deck goes by its name, a pasted list by its side.
+function _compareNames() {
+  return [...document.querySelectorAll("[data-compare-pick]")].map((sel) => sel.selectedOptions[0].textContent);
+}
+
+function renderCompare(payload, [a, b] = _compareNames()) {
   if (!payload || !payload.diff) {
     compareResultEl.innerHTML = `<p class="empty">Unexpected response.</p>`;
     return;
   }
   const d = payload.diff;
   compareResultEl.innerHTML = ""
-    + _renderCompareCardList("Added (in B, not A)", d.added)
-    + _renderCompareCardList("Removed (in A, not B)", d.removed)
+    + `<h2>${escapeHtml(b)} against ${escapeHtml(a)}</h2><div class="compare-cols">`
+    + _renderCompareDeltas("Roles", Object.fromEntries([...PRED_LABELS, "land"].map((r) => [r, d.counts_delta[r] || 0])))
+    + _renderCompareDeltas("Curve", d.curve_delta)
+    + _renderCompareDeltas("Pips", d.pips_delta)
+    + `</div><div class="compare-cols compare-cards">`
+    + _renderCompareCardList(`Only in ${a}`, d.removed)
+    + _renderCompareCardList(`Only in ${b}`, d.added)
+    + `</div>`
     + _renderCompareChangedQty(d.changed_qty)
-    + _renderCompareDeltas("Slot counts delta (B − A)", d.counts_delta)
-    + _renderCompareDeltas("Curve delta", d.curve_delta)
-    + _renderCompareDeltas("Pip delta", d.pips_delta);
+    + _renderCompareShared(d.shared);
 }
 
 // Each side's picker lists the library; the first option names the side, so a pasted list keeps it.

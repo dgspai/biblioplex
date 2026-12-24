@@ -28,6 +28,7 @@ _FEEDS = {
     "synergy-token-creature": ("tokens", 0.2, ("repeatable-creature-tokens",)),
     "self-discard-matters": ("discard", 0.2, ("discard-outlet",)),
     "cards-in-graveyard-matter": ("graveyard", 0.2, ("mill-self",)),
+    "reanimate-creature": ("reanimation", 0.2, ("tutor-to-graveyard",)),
 }
 _PAYOFF_EXTRA = 0.1  # a card with the same trigger beats one that only feeds it
 

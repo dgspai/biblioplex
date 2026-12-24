@@ -15,7 +15,7 @@ from biblioplex.dsl.card_list_filter import (
     card_list_order,
     card_list_where,
 )
-from biblioplex.inventory.deckbox import ParsedDeckboxItem
+from biblioplex.inventory.deckbox import ParsedDeckboxItem, export_kind
 
 
 class _Connection(Protocol):
@@ -114,6 +114,22 @@ class ImportShrinkError(ValueError):
         )
         self.before = before
         self.after = after
+
+
+class WrongListError(ValueError):
+    """A CSV exported from the other Deckbox list."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(
+            f"This CSV is a Deckbox {kind} export. Send allow_shrink=true to go ahead."
+        )
+        self.kind = kind
+
+
+def refuse_wrong_list(csv_text: str, into: str) -> None:
+    kind = export_kind(csv_text)
+    if kind and kind != into:
+        raise WrongListError(kind)
 
 
 async def refuse_shrink(conn: _Connection, table: str, source: str, after: int) -> None:

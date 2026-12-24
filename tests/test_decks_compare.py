@@ -160,3 +160,13 @@ async def test_compare_oversize_returns_422(app: FastAPI) -> None:
         resp = await client.post("/decks/compare", json={"a": big, "b": "1 Sol Ring"})
     assert resp.status_code == 422
     assert "too long" in resp.json()["details"]
+
+
+async def test_compare_lists_what_both_decks_run(app: FastAPI) -> None:
+    app.dependency_overrides[get_read_engine] = lambda: _FakeEngine(_corpus_conn())
+    async for client in _client(app):
+        resp = await client.post("/decks/compare", json={
+            "a": "1 Sol Ring\n1 Lightning Bolt\n1 Forest",
+            "b": "1 Sol Ring\n1 Forest\n1 Cultivate",
+        })
+    assert [c["name"] for c in resp.json()["diff"]["shared"]] == ["Sol Ring"]  # basics are not news

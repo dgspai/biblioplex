@@ -42,7 +42,7 @@ The tool contract (for contributors): every new endpoint's function name = its O
 
 ## Tools
 
-86 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
+87 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
 
 By group:
 
@@ -50,7 +50,7 @@ By group:
 - **Labels (2, write):** `set_card_labels`, `clear_card_labels`
 - **Combos and commanders (5):** `search_combos`, `get_combo`, `suggest_commanders`, `commander_partners`, `commander_themes`
 - **Stateless decklist analysis (18):** `analyze_decklist`, `suggest_decklist`, `decklist_bracket`, `decklist_combos`, `decklist_cuts`, `decklist_recommendations`, `decklist_near_combos`, `decklist_manabase`, `decklist_legality`, `decklist_upgrade`, `decklist_mulligan`, `goldfish_decklist`, `price_decklist`, `synergy_decklist`, `sideboard_suggest_decklist`, `compare_decklists`, `diff_decklists`, `export_decklist`
-- **Deck library (19):** `create_deck`, `upload_deck`, `list_decks`, `get_deck`, `update_deck`, `delete_deck`, `evaluate_stored_deck`, `list_deck_cards`, `get_deck_completion_plan`, `list_deck_folders`, `rename_deck_folder`, `add_deck_version`, `list_deck_versions`, `get_deck_version`, `download_deck_version`, `restore_deck_version`, `list_deck_branches`, `fork_deck`, `set_deck_head`
+- **Deck library (20):** `create_deck`, `upload_deck`, `list_decks`, `get_deck`, `update_deck`, `delete_deck`, `evaluate_stored_deck`, `get_deck_shared_cards`, `list_deck_cards`, `get_deck_completion_plan`, `list_deck_folders`, `rename_deck_folder`, `add_deck_version`, `list_deck_versions`, `get_deck_version`, `download_deck_version`, `restore_deck_version`, `list_deck_branches`, `fork_deck`, `set_deck_head`
 - **Collection (17):** `sync_deckbox_inventory`, `upload_deckbox_inventory`, `list_inventory_cards`, `get_inventory_summary_stats`, `list_owned_oracle_ids`, `upsert_inventory_card`, `clear_inventory_collection`, `sync_wishlist_csv`, `upload_wishlist_csv`, `list_wishlist_cards`, `get_wishlist_summary_stats`, `list_wanted_oracle_ids`, `upsert_wishlist_card`, `clear_wishlist_collection`, `list_favorite_oracle_ids`, `add_favorite_card`, `remove_favorite_card`
 - **Import history (3):** `list_uploads_history`, `download_upload`, `delete_upload_row`
 - **Health (1):** `health`
@@ -116,35 +116,36 @@ Full list, in `tools/list` order:
 | 55 | `update_deck` | PATCH `/decks/{deck_id}` | **yes** | Update a stored deck's metadata and/or decklist |
 | 56 | `delete_deck` | DELETE `/decks/{deck_id}` | **yes** | Delete a stored deck and its whole history |
 | 57 | `evaluate_stored_deck` | GET `/decks/{deck_id}/evaluate` | no | Evaluate a stored deck against the EDH template |
-| 58 | `add_deck_version` | POST `/decks/{deck_id}/versions` | **yes** | Import a new version onto an existing deck |
-| 59 | `list_deck_versions` | GET `/decks/{deck_id}/versions` | no | List a deck's version history |
-| 60 | `list_deck_cards` | GET `/decks/{deck_id}/cards` | no | List a deck's cards as table rows with ownership |
-| 61 | `list_deck_branches` | GET `/decks/{deck_id}/branches` | no | Compare every synced branch's head against the deck's HEAD |
-| 62 | `get_deck_version` | GET `/decks/{deck_id}/versions/{version}` | no | Fetch one past version's decklist |
-| 63 | `download_deck_version` | GET `/decks/{deck_id}/versions/{version}/download` | no | Download a past version as a file |
-| 64 | `restore_deck_version` | POST `/decks/{deck_id}/versions/{version}/restore` | **yes** | Restore a past version |
-| 65 | `fork_deck` | POST `/decks/{deck_id}/fork` | **yes** | Fork a deck into a new, independent deck |
-| 66 | `set_deck_head` | POST `/decks/{deck_id}/head` | **yes** | Promote a version to head, or clear the pin |
-| 67 | `sync_deckbox_inventory` | POST `/inventory/sync/deckbox` | **yes** | Sync collection inventory from Deckbox URL or CSV text |
-| 68 | `upload_deckbox_inventory` | POST `/inventory/sync/upload` | **yes** | Sync collection inventory from an uploaded Deckbox CSV file |
-| 69 | `list_inventory_cards` | GET `/inventory` | no | List owned inventory cards with pagination and search |
-| 70 | `clear_inventory_collection` | DELETE `/inventory` | **yes** | Clear entire inventory collection |
-| 71 | `get_inventory_summary_stats` | GET `/inventory/summary` | no | Get summary metrics of current inventory |
-| 72 | `list_owned_oracle_ids` | GET `/inventory/oracle-ids` | no | Flat list of every owned oracle id |
-| 73 | `upsert_inventory_card` | POST `/inventory/cards` | **yes** | Set the owned quantity of a single card |
-| 74 | `sync_wishlist_csv` | POST `/wishlist/sync` | **yes** | Sync the wishlist from Deckbox CSV text |
-| 75 | `upload_wishlist_csv` | POST `/wishlist/sync/upload` | **yes** | Sync the wishlist from an uploaded Deckbox CSV file |
-| 76 | `list_wishlist_cards` | GET `/wishlist` | no | List wanted cards with pagination and search |
-| 77 | `clear_wishlist_collection` | DELETE `/wishlist` | **yes** | Clear the entire wishlist |
-| 78 | `get_wishlist_summary_stats` | GET `/wishlist/summary` | no | Get summary metrics of the wishlist |
-| 79 | `list_wanted_oracle_ids` | GET `/wishlist/oracle-ids` | no | Flat list of every wanted oracle id |
-| 80 | `upsert_wishlist_card` | POST `/wishlist/cards` | **yes** | Set the wanted quantity of a single card |
-| 81 | `list_favorite_oracle_ids` | GET `/favorites/oracle-ids` | no | Flat list of every favorite oracle id |
-| 82 | `add_favorite_card` | PUT `/favorites/{oracle_id}` | **yes** | Mark a card as a favorite |
-| 83 | `remove_favorite_card` | DELETE `/favorites/{oracle_id}` | **yes** | Unmark a favorite card |
-| 84 | `list_uploads_history` | GET `/uploads` | no | List previously imported CSV files |
-| 85 | `download_upload` | GET `/uploads/{upload_id}/download` | no | Download a previously imported CSV verbatim |
-| 86 | `delete_upload_row` | DELETE `/uploads/{upload_id}` | **yes** | Delete one stored import |
+| 58 | `get_deck_shared_cards` | GET `/decks/{deck_id}/shared-cards` | no | A deck's cards that other decks need too |
+| 59 | `add_deck_version` | POST `/decks/{deck_id}/versions` | **yes** | Import a new version onto an existing deck |
+| 60 | `list_deck_versions` | GET `/decks/{deck_id}/versions` | no | List a deck's version history |
+| 61 | `list_deck_cards` | GET `/decks/{deck_id}/cards` | no | List a deck's cards as table rows with ownership |
+| 62 | `list_deck_branches` | GET `/decks/{deck_id}/branches` | no | Compare every synced branch's head against the deck's HEAD |
+| 63 | `get_deck_version` | GET `/decks/{deck_id}/versions/{version}` | no | Fetch one past version's decklist |
+| 64 | `download_deck_version` | GET `/decks/{deck_id}/versions/{version}/download` | no | Download a past version as a file |
+| 65 | `restore_deck_version` | POST `/decks/{deck_id}/versions/{version}/restore` | **yes** | Restore a past version |
+| 66 | `fork_deck` | POST `/decks/{deck_id}/fork` | **yes** | Fork a deck into a new, independent deck |
+| 67 | `set_deck_head` | POST `/decks/{deck_id}/head` | **yes** | Promote a version to head, or clear the pin |
+| 68 | `sync_deckbox_inventory` | POST `/inventory/sync/deckbox` | **yes** | Sync collection inventory from Deckbox URL or CSV text |
+| 69 | `upload_deckbox_inventory` | POST `/inventory/sync/upload` | **yes** | Sync collection inventory from an uploaded Deckbox CSV file |
+| 70 | `list_inventory_cards` | GET `/inventory` | no | List owned inventory cards with pagination and search |
+| 71 | `clear_inventory_collection` | DELETE `/inventory` | **yes** | Clear entire inventory collection |
+| 72 | `get_inventory_summary_stats` | GET `/inventory/summary` | no | Get summary metrics of current inventory |
+| 73 | `list_owned_oracle_ids` | GET `/inventory/oracle-ids` | no | Flat list of every owned oracle id |
+| 74 | `upsert_inventory_card` | POST `/inventory/cards` | **yes** | Set the owned quantity of a single card |
+| 75 | `sync_wishlist_csv` | POST `/wishlist/sync` | **yes** | Sync the wishlist from Deckbox CSV text |
+| 76 | `upload_wishlist_csv` | POST `/wishlist/sync/upload` | **yes** | Sync the wishlist from an uploaded Deckbox CSV file |
+| 77 | `list_wishlist_cards` | GET `/wishlist` | no | List wanted cards with pagination and search |
+| 78 | `clear_wishlist_collection` | DELETE `/wishlist` | **yes** | Clear the entire wishlist |
+| 79 | `get_wishlist_summary_stats` | GET `/wishlist/summary` | no | Get summary metrics of the wishlist |
+| 80 | `list_wanted_oracle_ids` | GET `/wishlist/oracle-ids` | no | Flat list of every wanted oracle id |
+| 81 | `upsert_wishlist_card` | POST `/wishlist/cards` | **yes** | Set the wanted quantity of a single card |
+| 82 | `list_favorite_oracle_ids` | GET `/favorites/oracle-ids` | no | Flat list of every favorite oracle id |
+| 83 | `add_favorite_card` | PUT `/favorites/{oracle_id}` | **yes** | Mark a card as a favorite |
+| 84 | `remove_favorite_card` | DELETE `/favorites/{oracle_id}` | **yes** | Unmark a favorite card |
+| 85 | `list_uploads_history` | GET `/uploads` | no | List previously imported CSV files |
+| 86 | `download_upload` | GET `/uploads/{upload_id}/download` | no | Download a previously imported CSV verbatim |
+| 87 | `delete_upload_row` | DELETE `/uploads/{upload_id}` | **yes** | Delete one stored import |
 
 ## Example prompts
 

@@ -252,7 +252,7 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
                 "code": "overlap",
                 "severity": "info",
                 "message": (
-                    f"{overlap} card{'s' if overlap != 1 else ''} serve 2+ "
+                    f"{overlap} card{' serves' if overlap == 1 else 's serve'} 2+ "
                     "roles (overlap) — the guide prizes cards that serve "
                     "multiple masters."
                 ),

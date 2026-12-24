@@ -601,12 +601,21 @@ async def get_deck_completion_plan(
         description="Cap on how many cards to buy. Composes with `budget`.",
         examples=[6],
     ),
+    folder: str | None = Query(
+        default=None,
+        description="Plan only this folder and its subfolders; EMPTY plans only unfiled decks.",
+        examples=["Commander"],
+    ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Two greedy plans for finishing decks within a budget."""
+    unfiled = folder is not None and not folder.strip()
+    value, err = _folder_or_error(None if unfiled else folder)
+    if err:
+        return _scryfall_error(422, "bad_request", err)
     async with engine.connect() as conn:
         return await deck_service.completion_plan(
-            conn, budget=budget, max_cards=max_cards
+            conn, budget=budget, max_cards=max_cards, folder=value, unfiled=unfiled
         )
 
 
@@ -721,6 +730,31 @@ async def get_deck(
     if deck is None:
         return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
     return deck
+
+
+@router.get(
+    "/{deck_id}/shared-cards",
+    summary="A deck's cards that other decks need too",
+    description=(
+        "Cards you own but not in enough copies for every stored deck that runs "
+        "them, each with `owned` and the other `decks`. Coverage counts every "
+        "deck on its own, so a deck can read 100% owned and still share cards. "
+        "Basic lands and sideboards are left out. "
+        "Auto-registered as MCP tool `get_deck_shared_cards`."
+    ),
+    responses={404: _ERROR_RESPONSE},
+)
+async def get_deck_shared_cards(
+    deck_id: str = _FastPath(
+        description="Deck id (uuid)", examples=["11111111-1111-1111-1111-111111111111"]
+    ),
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
+    """List a deck's cards that other decks need too."""
+    if not _is_uuid(deck_id):
+        return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
+    async with engine.connect() as conn:
+        return await deck_service.shared_cards(conn, deck_id)
 
 
 @router.get(

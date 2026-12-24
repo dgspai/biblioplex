@@ -61,3 +61,12 @@ def test_tags_about_wording_or_printing_are_not_themes() -> None:
     tags = commander_tags([_row(t, 5.0, "ab") for t in junk] + [_row("landfall", 4.0, "xy")])
     assert theme_ideas([None], tags) == ["landfall"]
     assert tags.synergy("x") == 1.0
+
+
+def test_a_creature_type_the_commander_names_comes_first_and_once() -> None:
+    tags = commander_tags([
+        _row("zombie lord", 5.0, "ab"), _row("typal-zombie", 4.9, "abc"),
+        _row("typal-creature", 1.0, "abcdef"), _row("reanimate-creature", 3.0, "xy"),
+    ])
+    text = "Each opponent loses X life, where X is the number of Zombies you control."
+    assert theme_ideas([text], tags) == ["typal-zombie", "reanimate-creature"]

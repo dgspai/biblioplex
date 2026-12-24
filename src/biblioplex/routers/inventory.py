@@ -19,9 +19,11 @@ from biblioplex.inventory.deckbox import (
 )
 from biblioplex.inventory.service import (
     ImportShrinkError,
+    WrongListError,
     clear_inventory,
     get_inventory_summary,
     list_inventory,
+    refuse_wrong_list,
     resolve_and_sync_inventory,
     update_card_quantity,
 )
@@ -42,8 +44,16 @@ class _Engine(Protocol):
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
 
-def shrink_response(exc: ImportShrinkError) -> Any:
-    """409 carrying the counts, so a client can ask before repeating the import."""
+ALLOW_SHRINK_HELP = (
+    "Go ahead with a `replace` that leaves less than half of the stored cards, "
+    "or with a CSV exported from the other list"
+)
+
+
+def guard_response(exc: ImportShrinkError | WrongListError) -> Any:
+    """409 saying what looks wrong, so a client can ask before repeating the import."""
+    if isinstance(exc, WrongListError):
+        return _scryfall_error(409, "wrong_list", str(exc), kind=exc.kind)
     return _scryfall_error(409, "would_shrink", str(exc), before=exc.before, after=exc.after)
 
 
@@ -70,6 +80,8 @@ async def _sync_csv_text(
     if fatal:
         why = fatal[0].removeprefix("fatal: ")
         raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {why}")
+    if not allow_shrink:
+        refuse_wrong_list(csv_text, "inventory")
     result: dict[str, Any] = await resolve_and_sync_inventory(
         conn,
         items,
@@ -117,7 +129,7 @@ class SyncDeckboxRequest(BaseModel):
     )
     allow_shrink: bool = Field(
         default=False,
-        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+        description=ALLOW_SHRINK_HELP,
     )
 
 
@@ -130,6 +142,7 @@ class SyncDeckboxRequest(BaseModel):
         "When called without parameters, re-syncs using the previously saved Deckbox URL. "
         "A `replace` that would leave less than half of the stored cards answers 409 `wo"
         "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
+        "A wishlist export answers 409 `wrong_list` the same way. "
         "Auto-registered as MCP tool `sync_deckbox_inventory`."
     ),
 )
@@ -177,8 +190,8 @@ async def sync_deckbox_inventory(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
-        except ImportShrinkError as exc:
-            return shrink_response(exc)
+        except (ImportShrinkError, WrongListError) as exc:
+            return guard_response(exc)
 
 
 @router.post(
@@ -192,6 +205,7 @@ async def sync_deckbox_inventory(
         "and the URL path therefore cannot run unattended. "
         "A `replace` that would leave less than half of the stored cards answers 409 `wo"
         "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
+        "A wishlist export answers 409 `wrong_list` the same way. "
         "Auto-registered as MCP tool `upload_deckbox_inventory`."
     ),
 )
@@ -200,7 +214,7 @@ async def upload_deckbox_inventory(
     mode: Literal["replace", "merge"] = Form(default="replace"),
     allow_shrink: bool = Form(
         default=False,
-        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+        description=ALLOW_SHRINK_HELP,
     ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
@@ -220,8 +234,8 @@ async def upload_deckbox_inventory(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
-        except ImportShrinkError as exc:
-            return shrink_response(exc)
+        except (ImportShrinkError, WrongListError) as exc:
+            return guard_response(exc)
 
 
 @router.get(

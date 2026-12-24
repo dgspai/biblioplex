@@ -189,6 +189,7 @@ function _combosFormState() {
     ci: _combosCiBtns().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.ci).join(""),
     result: combosResultInputEl.value.trim(),
     q: combosQEl.value.trim(),
+    owned: combosOwnedEl.checked,
     sort: combosSortEl.value,
     page: _combosPage,
   };
@@ -201,6 +202,7 @@ function _combosUrlSuffix() {
   if (s.ci) p.set("ci", s.ci);
   if (s.result) p.set("result", s.result);
   if (s.q) p.set("q", s.q);
+  if (s.owned) p.set("owned", "true");
   if (s.sort && s.sort !== "id") p.set("sort", s.sort);
   if (s.page && s.page > 1) p.set("page", String(s.page));
   const str = p.toString();
@@ -215,6 +217,7 @@ function _combosStateFromUrl(params) {
   _setCombosCi((params.get("ci") || "").toUpperCase());
   combosResultInputEl.value = params.get("result") || "";
   combosQEl.value = params.get("q") || "";
+  combosOwnedEl.checked = params.get("owned") === "true";
   combosSortEl.value = params.get("sort") === "cards" ? "cards" : "id";
   const p = parseInt(params.get("page") || "1", 10);
   _combosPage = Number.isFinite(p) && p > 0 ? p : 1;
@@ -229,6 +232,7 @@ async function runCombosSearch() {
   if (s.ci) p.set("ci", s.ci);
   if (s.result) p.set("result", s.result);
   if (s.q) p.set("q", s.q);
+  if (s.owned) p.set("owned", "true");
   if (s.sort) p.set("sort", s.sort);
   p.set("page", String(s.page));
   p.set("page_size", String(COMBOS_PAGE_SIZE));
@@ -335,6 +339,7 @@ if (combosFormEl) {
     _setCombosCi("");
     combosResultInputEl.value = "";
     combosQEl.value = "";
+    combosOwnedEl.checked = false;
     combosSortEl.value = "id";
     _combosPage = 1;
     runCombosSearch();

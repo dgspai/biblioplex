@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from biblioplex.dsl.compiler import THEME_TYPES
+from biblioplex.dsl.compiler import THEME_TYPES, theme_subtype
 
 from .cuts import _curve_key
 
@@ -52,7 +52,8 @@ def similar_reason(seed_names: Sequence[str]) -> str:
 
 def tags_reason(tags_rarest_first: Sequence[str]) -> str:
     """The rarest tag; the type line beside it already names the card types."""
-    return next((t.replace("-", " ") for t in tags_rarest_first if t not in THEME_TYPES), "")
+    tag = next((t for t in tags_rarest_first if t not in THEME_TYPES), "")
+    return (theme_subtype(tag) or tag).replace("-", " ")
 
 
 def _combos_reason(n: int) -> str:

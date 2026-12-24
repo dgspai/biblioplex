@@ -204,12 +204,15 @@ async function loadCompletionPlan() {
   const maxCards = deckPlanMaxCardsEl && deckPlanMaxCardsEl.value.trim();
   if (budget) parts.push(`budget=${encodeURIComponent(budget)}`);
   if (maxCards) parts.push(`max_cards=${encodeURIComponent(maxCards)}`);
+  const folder = _deckFolderQuery().slice(1);  // the folder open in the library
+  if (folder) parts.push(folder);
   const qs = parts.length ? `?${parts.join("&")}` : "";
+  const where = _deckFolderSel === _FOLDER_ALL ? "" : ` in ${_deckFolderSel || "Unfiled"}`;
   _deckStatus(deckPlanStatusEl, "Planning…");
   try {
     const res = await api(`/decks/completion-plan${qs}`);
     _renderCompletionPlan(res);
-    _deckStatus(deckPlanStatusEl, `${plural(res.incomplete_decks, "incomplete deck")} considered.`);
+    _deckStatus(deckPlanStatusEl, `${plural(res.incomplete_decks, "incomplete deck")}${where}`);
   } catch (err) {
     deckPlanResultEl.innerHTML = "";
     _deckStatus(deckPlanStatusEl, err.message || "failed", true);
@@ -545,6 +548,17 @@ function _renderDeckDetail(deck) {
   _renderBranchNav();
 }
 
+// Cards other decks need too, folded: the deck page answers it only when asked.
+function _deckSharedHtml(list) {
+  if (!list || !list.length) return "";
+  const row = (c) => {
+    const decks = c.decks.slice(0, 3).map((d) => `<a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">${escapeHtml(d.name)}</a>`).join(", ");
+    const more = c.decks.length - 3;
+    return `<li><strong>${escapeHtml(c.name)}</strong> <span class="help">own ${c.owned} · ${decks}${more > 0 ? ` +${more}` : ""}</span></li>`;
+  };
+  return `<details class="deck-shared"><summary>${plural(list.length, "card")} other decks need too</summary><ul>${list.map(row).join("")}</ul></details>`;
+}
+
 // The guide's tips for HEAD (decklist/evaluate.py grades): warn = non-negotiables, info = shaping notes.
 function _deckTipsHtml(ev) {
   const tips = (ev && ev.tips) || [];
@@ -665,7 +679,7 @@ function _deckCardRow(row) {
     <td class="qty">${row.qty}</td>
     <td class="deck-card-name">${name}</td>
     <td class="deck-card-type help">${escapeHtml(row.type_line || "")}</td>
-    <td class="deck-card-cost">${row.mana_cost ? renderSymbols(row.mana_cost) : ""}</td>
+    <td class="deck-card-cost">${(row.mana_cost || "").split(" // ").map((c) => `<span>${renderSymbols(c)}</span>`).join(" // ")}</td>
     <td class="deck-card-price">${_deckCardPrice(row)}</td>
     <td class="deck-card-own">${_deckOwnBadge(row)}</td>
   </tr>`;
@@ -864,8 +878,9 @@ async function _renderDeckStats(deck) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist, ...more }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [a, b, combos, ev] = await Promise.all([post("analyze", { focus: deck.themes || [] }), post("bracket"), post("combos"),
-      api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null)]);
+    const [a, b, combos, ev, shared] = await Promise.all([post("analyze", { focus: deck.themes || [] }), post("bracket"), post("combos"),
+      api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null),
+      api(`/decks/${encodeURIComponent(deck.id)}/shared-cards`).catch(() => null)]);
     if (!a) { el.innerHTML = ""; return; }
     const lands = (a.counts && a.counts.land) || 0;
     const nonland = Object.values(a.curve || {}).reduce((s, v) => s + v, 0);
@@ -874,6 +889,7 @@ async function _renderDeckStats(deck) {
     el.innerHTML = `<div class="help deck-stats">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket ? " · " + bracket : ""}</div>`
       + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
       + _deckTipsHtml(ev)
+      + _deckSharedHtml(shared && shared.data)
       + _renderLandSummary(a.lands)
       + _renderComboPanel(combos && combos.combos, null);
   } catch (_e) { el.innerHTML = ""; }

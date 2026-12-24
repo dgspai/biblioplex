@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import _Engine, get_read_engine
 
-from ._common import _ERROR_RESPONSE, DECKLIST_MAX_LEN, _analyze_pipeline
+from ._common import _BASIC_NAME, _ERROR_RESPONSE, DECKLIST_MAX_LEN, _analyze_pipeline
 
 
 class CompareRequest(BaseModel):
@@ -49,9 +49,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
     summary="Compare two decklists — added, removed, changed, and slot deltas",
     description=(
         "Runs `/decks/analyze` against both decklists and returns the "
-        "per-card diff (`added` / `removed` / `changed_qty`) plus label "
-        "counts, curve, and pips deltas (`b - a`). Same 8000-char cap "
-        "per side as `/decks/analyze`."
+        "per-card diff (`added` / `removed` / `changed_qty` / `shared`, the last "
+        "without basic lands) plus label counts, curve, and pips deltas (`b - a`). "
+        "Same 8000-char cap per side as `/decks/analyze`."
     ),
     responses={422: _ERROR_RESPONSE},
 )
@@ -83,6 +83,10 @@ async def compare_decklists(
     added: list[dict[str, Any]] = []
     removed: list[dict[str, Any]] = []
     changed_qty: list[dict[str, Any]] = []
+    shared = [
+        c for name, c in b_by_name.items()
+        if name in a_by_name and not _BASIC_NAME.match(c["name"])
+    ]
 
     for name_lower, card_b in b_by_name.items():
         if name_lower not in a_by_name:
@@ -108,6 +112,7 @@ async def compare_decklists(
             "added": added,
             "removed": removed,
             "changed_qty": changed_qty,
+            "shared": shared,
             "counts_delta": _diff_dict_int(a["counts"], b["counts"]),
             "curve_delta": _diff_dict_int(a["curve"], b["curve"]),
             "pips_delta": _diff_dict_int(a["pips"], b["pips"]),

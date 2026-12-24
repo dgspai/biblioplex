@@ -39,6 +39,7 @@ const combosCardChipsEl = $("#combosCardChips");
 const combosCardAcEl = $("#combosCardAc");
 const combosResultInputEl = $("#combosResultQ");
 const combosQEl = $("#combosQ");
+const combosOwnedEl = $("#combosOwned");
 const combosSortEl = $("#combosSort");
 const combosResetBtn = $("#combosResetBtn");
 const combosResultsEl = $("#combosResults");

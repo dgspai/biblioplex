@@ -206,13 +206,15 @@ function _csvUploadForm(file, mode, allowShrink) {
   fd.append("allow_shrink", allowShrink);
   return fd;
 }
-// Runs an import; a replace that drops most of the list asks before it repeats. Null when declined.
+// Runs an import; one that looks like a mistake asks before it repeats. Null when declined.
 async function _importCsv(send) {
   const read = async (resp) => ({ resp, body: await resp.json().catch(() => ({})) });
   const first = await read(await send(false));
-  if (first.body.code !== "would_shrink") return first;
-  const { before, after } = first.body;
-  if (!window.confirm(`Replace ${before.toLocaleString()} cards with ${after.toLocaleString()}?`)) return null;
+  const { code, before, after, kind } = first.body;
+  const ask = code === "wrong_list" ? `This file is ${kind === "inventory" ? "an inventory" : "a wishlist"} export. Import it here anyway?`
+    : code === "would_shrink" ? `Replace ${before.toLocaleString()} cards with ${after.toLocaleString()}?` : "";
+  if (!ask) return first;
+  if (!window.confirm(ask)) return null;
   return read(await send(true));
 }
 

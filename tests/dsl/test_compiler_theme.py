@@ -23,3 +23,19 @@ def test_a_card_type_theme_reads_the_type_line() -> None:
 def test_draw_on_any_turn_is_a_drawing_card_usable_off_turn() -> None:
     sql = _sql('theme:"draw on any turn"')
     assert "'draw'" in sql and "Flash" in sql and "instant" in sql
+
+
+def test_a_creature_type_theme_is_its_tag_or_a_creature_of_that_type() -> None:
+    sql = _sql("theme:typal-rat")
+    assert "'typal-rat'" in sql
+    assert r"\mrat\M" in sql  # whole word: a Pirate is no Rat
+    assert "Changeling" in sql
+
+
+def test_typal_tags_that_name_no_type_stay_tags() -> None:
+    for tag in ("typal-creature", "typal-choose", "typal-share", "synergy-treasure"):
+        assert _sql(f"theme:{tag}") == _sql(f"otag:{tag}")
+
+
+def test_an_equipment_theme_skips_changelings() -> None:
+    assert "Changeling" not in _sql("theme:typal-equipment")

@@ -103,7 +103,8 @@ def test_limits_are_omitted_when_blank(tmp_path: Path, js: str) -> None:
     fn = _fn(js, "loadCompletionPlan")
     script = tmp_path / "plan.js"
     script.write_text(
-        "let budget = '', maxCards = '';\n"
+        "let budget = '', maxCards = '', folder = '';\n"
+        "const _FOLDER_ALL = null, _deckFolderSel = null, _deckFolderQuery = () => folder;\n"
         "let called = null;\n"
         "const deckPlanBudgetEl = { get value() { return budget; } };\n"
         "const deckPlanMaxCardsEl = { get value() { return maxCards; } };\n"
@@ -127,6 +128,10 @@ const fail = (m) => { console.error(m); process.exit(1); };
   budget = "";
   await loadCompletionPlan();
   if (called !== "/decks/completion-plan?max_cards=6") fail(`got ${called}`);
+  maxCards = "";
+  folder = "&folder=EDH&include_subfolders=true";
+  await loadCompletionPlan();
+  if (called !== "/decks/completion-plan?folder=EDH&include_subfolders=true") fail(`got ${called}`);
 })();
 """
     )

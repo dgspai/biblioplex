@@ -113,7 +113,8 @@ def test_land_step_opens_on_the_biggest_gap() -> None:
     gap = _fn(BUILD, "_buildLandGapFacets")
     assert "_LAND_GAP_FACETS" in gap and "_TAPLAND_CAP" in gap
     step = _fn(BUILD, "_renderBuildStep6")
-    assert "_buildLandGapFacets(" in step
+    assert "_pickLandGap()" in step
+    assert "_buildLandGapFacets(" in _fn(BUILD, "_pickLandGap")
 
 
 CSS = (WEB / "style.css").read_text()
@@ -135,8 +136,8 @@ def test_stack_buttons_are_tappable() -> None:
     assert "min-height: 28px" in rule and "min-width: 28px" in rule
 
 
-def test_colourless_decks_get_no_colour_radar() -> None:
-    assert "if (_colourless()) return;" in _fn(BUILD, "_renderLandRadar")
+def test_colourless_decks_get_no_colour_bars() -> None:
+    assert "if (_colourless()) return;" in _fn(BUILD, "_renderLandColours")
     assert "sources ? `" in _fn(BUILD, "_renderReviewSummary")
 
 
@@ -147,5 +148,5 @@ def test_the_first_tap_on_a_pick_of_ours_clears_it() -> None:
 
 
 def test_one_colour_lands_read_the_same_in_the_goal_and_the_chip() -> None:
-    assert 'k === "utility" ? "mono" : k' in _fn(BUILD, "_buildLandGoalsHtml")
+    assert "_LAND_LABEL[facet] || facet" in _fn(BUILD, "_buildLandGoalsHtml")
     assert 'utility: ["mono"]' in BUILD

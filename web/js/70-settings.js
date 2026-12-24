@@ -28,6 +28,7 @@ function _renderUploads(list) {
         · ${u.mode === "merge" ? "updated listed cards" : "replaced all"} ${unmatched}
       </div>
       <div class="upload-actions">
+        ${u.mode === "merge" ? "" : `<button type="button" class="btn btn--sm" data-upload-restore="${escapeHtml(u.id)}" data-kind="${escapeHtml(u.kind)}" data-name="${escapeHtml(u.filename)}" data-when="${escapeHtml(when)}">Restore</button>`}
         <a class="ext-link" href="/api/uploads/${encodeURIComponent(u.id)}/download">Download</a>
         <button type="button" class="btn btn--danger btn--sm upload-del" data-upload-id="${escapeHtml(u.id)}">Delete</button>
       </div>
@@ -47,8 +48,23 @@ async function refreshUploadsList() {
   }
 }
 
+// Import a stored file again, through the same checks as a new one.
+async function _restoreUpload({ uploadRestore, kind, name, when }) {
+  if (!window.confirm(`Replace your ${kind} with ${name} from ${when}?`)) return;
+  const sent = async (allowShrink) => {
+    const old = await fetch(`/api/uploads/${encodeURIComponent(uploadRestore)}/download`);
+    if (!old.ok) throw new Error("the stored file could not be read");
+    return fetch(`/api/${kind}/sync/upload`, {
+      method: "POST", body: _csvUploadForm(new File([await old.blob()], name), "replace", allowShrink),
+    });
+  };
+  await (kind === "wishlist" ? _runWishlistSync(sent) : _runInventorySync(sent));
+}
+
 if (uploadsListEl) {
   uploadsListEl.addEventListener("click", async (e) => {
+    const old = e.target.closest("[data-upload-restore]");
+    if (old) { await _restoreUpload(old.dataset); return; }
     const btn = e.target.closest("button.upload-del[data-upload-id]");
     if (!btn) return;
     if (!window.confirm("Delete this file from the import history? The cards it imported stay.")) return;

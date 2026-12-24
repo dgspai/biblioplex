@@ -206,3 +206,16 @@ async def test_suggest_colourless_binds_an_empty_identity(app: FastAPI) -> None:
     assert resp.status_code == 200
     params = conn.executed[-1][1]
     assert params is not None and params["ci"] == []
+
+
+async def test_suggest_exact_asks_for_these_colours_and_owned_for_your_cards(app: FastAPI) -> None:
+    conn = FakeConn(rows=[_row(KRENKO)])
+    _override(app, conn)
+    async for c in client(app):
+        await c.get("/commanders/suggest", params={"colors": "ub", "exact": "true", "owned": "true"})
+        exact = str(conn.executed[-1][0])
+        await c.get("/commanders/suggest", params={"colors": "ub"})
+        loose = str(conn.executed[-1][0])
+    assert "c.color_identity <@" in exact and "c.color_identity @>" in exact
+    assert "FROM inventory" in exact
+    assert "@>" not in loose and "inventory" not in loose

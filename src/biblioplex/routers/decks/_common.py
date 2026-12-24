@@ -652,7 +652,7 @@ def _land_summary(cards: list[dict[str, Any]]) -> dict[str, Any]:
             unknown += c["qty"]
             continue
         etb[p["etb"]] = etb.get(p["etb"], 0) + c["qty"]
-        makes = "fetch" if p["colors"] == "none" and "fetch" in p["utility"] else p["colors"]
+        makes = "fetch" if "fetch" in p["utility"] else p["colors"]
         colors[makes] = colors.get(makes, 0) + c["qty"]
         categories[_land_category(c["name"], p)] += c["qty"]
         # Taplands that pay for it (tri/rainbow fixing, a real job) don't count.
@@ -697,6 +697,7 @@ async def _analyze_pipeline(
         "counts": t.counts,
         "targets": t.targets,
         "deltas": t.deltas,
+        "flexed": t.flexed,
         "curve": t.curve,
         "curve_targets": dict(_CURVE_TARGETS),
         "curve_deltas": _curve_deltas(t.curve),

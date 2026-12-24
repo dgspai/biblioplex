@@ -413,3 +413,10 @@ def test_a_flexed_role_is_needed_again_at_its_usual_target() -> None:
     )
     # Every rock scores below the removal, yet only one removal is past its usual target.
     assert _names(out, 5) == ["Removal 04", "Rock 0", "Rock 1", "Rock 2", "Rock 3"]
+
+
+def test_a_tie_cuts_the_less_played_card_first() -> None:
+    cards = [_card("Aaa Popular", ["plan"], edhrec_rank=300), _card("Mmm Unranked", ["plan"], edhrec_rank=None),
+             _card("Zzz Obscure", ["plan"], edhrec_rank=9000)]
+    names = [r["name"] for r in _run(cards)["ranked"]]
+    assert names.index("Zzz Obscure") < names.index("Aaa Popular")

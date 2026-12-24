@@ -202,3 +202,19 @@ def test_route_uses_a_read_connection() -> None:
     body = inspect.getsource(deck_library.get_deck_completion_plan)
     assert "engine.connect()" in body
     assert "engine.begin()" not in body, "a plan reads; it must never open a write txn"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kw", "sql", "params"), [
+    ({}, None, {}),
+    ({"folder": "EDH"}, "d.folder = :folder OR d.folder LIKE",
+     {"folder": "EDH", "folder_prefix": "EDH/%"}),
+    ({"unfiled": True}, "d.folder IS NULL", {}),
+])
+async def test_the_plan_can_cover_one_folder(kw: dict, sql: str | None, params: dict) -> None:
+    conn = _rows(*FIXTURE)
+    await deck_service.completion_plan(conn, **kw)
+    stmt, sent = conn.execute.call_args.args
+    assert ("d.folder" in str(stmt)) is (sql is not None)
+    assert sql is None or sql in str(stmt)
+    assert sent == params

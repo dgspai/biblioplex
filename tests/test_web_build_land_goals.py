@@ -45,7 +45,7 @@ def test_goals_show_only_what_is_short(tmp_path: Path) -> None:
     script.write_text(
         f"const _buildAnalysis = {{ lands: {json.dumps(lands)} }}, _TAPLAND_CAP = 6;\n"
         "const _buildLandMix = () => ({ basic: 15, fetch: 3, dual: 12 });\n"
-        "const escapeHtml = String;\n"
+        "const escapeHtml = String, _LAND_LABEL = {}, _LAND_GAP_FACETS = {};\n"
         "const _buildLandTarget = () => 37, _buildLandsHave = () => 32;\n"
         "const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;\n"
         + _fn("_buildLandGoalsHtml") + "\n}\n"
