@@ -137,6 +137,14 @@ def _parse_money(raw: str | None) -> float | None:
         return None
 
 
+def export_kind(csv_text: str) -> str | None:
+    """Which Deckbox list a CSV was exported from; None when its columns don't say."""
+    header = next((line.lower() for line in csv_text.splitlines() if line.strip()), "")
+    if "tradelist count" in header:
+        return "inventory"
+    return "wishlist" if "decks count built" in header else None
+
+
 def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]]:
     """Parse raw Deckbox CSV export text into ParsedDeckboxItems.
 

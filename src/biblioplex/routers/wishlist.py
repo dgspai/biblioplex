@@ -16,7 +16,7 @@ from sqlalchemy import text
 from biblioplex.dsl.card_list_filter import ListDirection, ListSort
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.inventory.deckbox import is_fatal_warning, parse_deckbox_csv
-from biblioplex.inventory.service import ImportShrinkError
+from biblioplex.inventory.service import ImportShrinkError, WrongListError, refuse_wrong_list
 from biblioplex.inventory.uploads import record_upload
 from biblioplex.inventory.wishlist import (
     clear_wishlist,
@@ -26,7 +26,12 @@ from biblioplex.inventory.wishlist import (
     update_wishlist_quantity,
 )
 from biblioplex.routers.cards import get_read_engine
-from biblioplex.routers.inventory import _Engine, _UnusableCsvError, shrink_response
+from biblioplex.routers.inventory import (
+    ALLOW_SHRINK_HELP,
+    _Engine,
+    _UnusableCsvError,
+    guard_response,
+)
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
@@ -45,6 +50,8 @@ async def _sync_csv_text(
     if fatal:
         why = fatal[0].removeprefix("fatal: ")
         raise _UnusableCsvError(f"Not a usable Deckbox CSV export: {why}")
+    if not allow_shrink:
+        refuse_wrong_list(csv_text, "wishlist")
     result: dict[str, Any] = await sync_wishlist(
         conn, items, mode=mode, allow_shrink=allow_shrink
     )
@@ -74,7 +81,7 @@ class SyncWishlistRequest(BaseModel):
     )
     allow_shrink: bool = Field(
         default=False,
-        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+        description=ALLOW_SHRINK_HELP,
     )
 
 
@@ -84,7 +91,8 @@ class SyncWishlistRequest(BaseModel):
     description=(
         "Applies a Deckbox wishlist CSV export supplied as raw text. Same "
         "parser, name resolution and `replace`/`merge` semantics as the "
-        "inventory sync, `would_shrink` included. Auto-registered as MCP tool `sync_wishlist_csv`."
+        "inventory sync, `would_shrink` and `wrong_list` included. "
+        "Auto-registered as MCP tool `sync_wishlist_csv`."
     ),
 )
 async def sync_wishlist_csv(
@@ -99,8 +107,8 @@ async def sync_wishlist_csv(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
-        except ImportShrinkError as exc:
-            return shrink_response(exc)
+        except (ImportShrinkError, WrongListError) as exc:
+            return guard_response(exc)
 
 
 @router.post(
@@ -109,8 +117,8 @@ async def sync_wishlist_csv(
     description=(
         "Multipart upload of a Deckbox wishlist CSV export "
         "(`file=@wishlist.csv`). The automation path — Deckbox requires a "
-        "logged-in session to export by URL. `replace`/`merge` and `would_shrink` "
-        "work as in the inventory upload. "
+        "logged-in session to export by URL. `replace`/`merge`, `would_shrink` "
+        "and `wrong_list` work as in the inventory upload. "
         "Auto-registered as MCP tool `upload_wishlist_csv`."
     ),
 )
@@ -119,7 +127,7 @@ async def upload_wishlist_csv(
     mode: Literal["replace", "merge"] = Form(default="replace"),
     allow_shrink: bool = Form(
         default=False,
-        description="Go ahead with a `replace` that leaves less than half of the stored cards",
+        description=ALLOW_SHRINK_HELP,
     ),
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
@@ -133,8 +141,8 @@ async def upload_wishlist_csv(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", str(exc))
-        except ImportShrinkError as exc:
-            return shrink_response(exc)
+        except (ImportShrinkError, WrongListError) as exc:
+            return guard_response(exc)
 
 
 @router.get(

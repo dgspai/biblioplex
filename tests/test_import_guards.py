@@ -15,7 +15,12 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from biblioplex.config import Settings
-from biblioplex.inventory.deckbox import ParsedDeckboxItem, is_fatal_warning, parse_deckbox_csv
+from biblioplex.inventory.deckbox import (
+    ParsedDeckboxItem,
+    export_kind,
+    is_fatal_warning,
+    parse_deckbox_csv,
+)
 from biblioplex.inventory.service import ImportShrinkError, resolve_and_sync_inventory
 from biblioplex.inventory.wishlist import get_wishlist_summary, sync_wishlist
 from biblioplex.main import create_app
@@ -148,3 +153,52 @@ def test_the_page_asks_once_then_repeats_the_import(
     assert out[0] == sent
     assert out[1] == ["Replace 3,946 cards with 841?"]
     assert out[2] == ({"total_cards": 841} if yes else None)
+
+
+INVENTORY_HEAD = "Count,Tradelist Count,Decks Count Built,Name\n"
+WISHLIST_HEAD = "Count,Decks Count Built,Name\n"
+
+
+@pytest.mark.parametrize(("head", "kind"), [
+    (INVENTORY_HEAD, "inventory"), (WISHLIST_HEAD, "wishlist"), ("Count,Name\n", None), ("", None),
+])
+def test_a_deckbox_export_says_which_list_it_is(head: str, kind: str | None) -> None:
+    assert export_kind(head + "1,1,1,Sol Ring\n" if head else "") == kind
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "head", "kind", "target"),
+    [("/inventory/sync/upload", WISHLIST_HEAD, "wishlist", "inventory.resolve_and_sync_inventory"),
+     ("/wishlist/sync/upload", INVENTORY_HEAD, "inventory", "wishlist.sync_wishlist")],
+)
+async def test_the_other_list_is_a_409_until_allowed(
+    app: FastAPI, path: str, head: str, kind: str, target: str
+) -> None:
+    ctx = AsyncMock()
+    engine = type("E", (), {"begin": lambda _: ctx})()
+    app.dependency_overrides[get_read_engine] = lambda: engine
+    files = {"file": ("a.csv", head + "1,1,Sol Ring,Sol Ring\n")}
+    module = target.split(".")[0]
+    with patch(f"biblioplex.routers.{target}", return_value={}) as sync, \
+            patch(f"biblioplex.routers.{module}.record_upload"):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            refused = await client.post(path, files=files)
+            assert sync.call_count == 0
+            allowed = await client.post(path, files=files, data={"allow_shrink": "true"})
+    assert refused.status_code == 409
+    assert (refused.json()["code"], refused.json()["kind"]) == ("wrong_list", kind)
+    assert allowed.status_code == 200
+
+
+def test_the_web_asks_before_importing_the_other_list() -> None:
+    src = (ROOT / "web/js/50-inventory.js").read_text()
+    fn = src[src.index("async function _importCsv"):src.index("async function _postInventorySync")]
+    js = fn + """
+const asked = [];
+globalThis.window = { confirm: (m) => { asked.push(m); return false; } };
+_importCsv(async () => ({ json: async () => ({ code: 'wrong_list', kind: 'inventory' }) }))
+  .then((r) => console.log(JSON.stringify([r, asked])));
+"""
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [None, ["This file is an inventory export. Import it here anyway?"]]
