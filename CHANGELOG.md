@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.51.0 (2026-12-24)
+
+### Features
+
+- **decks**: Creature ability themes, commander combos and playtest fixes
+  ([#87](https://github.com/dgspai/biblioplex/pull/87),
+  [`9dd13ed`](https://github.com/dgspai/biblioplex/commit/9dd13ed2aa0f5895319291e36be77bd7ad7ca877))
+
+### Additional Release Information
+
+- **decks**: `/decks/analyze` no longer returns `flexed`, and its `focus` field is ignored. Role
+  targets no longer depend on the deck's themes.
+
+
 ## v0.50.0 (2026-12-24)
 
 ### Features
