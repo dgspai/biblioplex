@@ -121,3 +121,9 @@ def test_cards_that_search_for_basics_are_counted() -> None:
     assert searchers("Search your library for up to two basic land cards.") == 1
     assert searchers("Its controller may search their library for a basic land card.") == 0
     assert searchers("Search your library for a Forest card.") == 0
+
+
+def test_a_land_that_fetches_is_a_fetch_in_both_tallies() -> None:
+    s = _land_summary([_card("Myriad Landscape", 1, _p("colorless", "tapped", ["ramp", "fetch"]))])
+    assert s["colors"] == {"fetch": 1}
+    assert s["categories"]["fetch"] == 1
