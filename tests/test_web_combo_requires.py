@@ -80,7 +80,7 @@ def _panel(tmp_path: Path, present: list[object], near: list[object]) -> str:
     return _run(
         tmp_path,
         "const _build = { deck: {} };\n" + _fn(BUILD, "_addBtn") + _fn(BUILD, "_comboLink")
-        + _fn(BUILD, "_comboGapReqs") + _fn(BUILD, "_renderComboPanel")
+        + _fn(BUILD, "_comboGapReqs") + _fn(BUILD, "_comboAddBtn") + _fn(BUILD, "_renderComboPanel")
         + f"console.log(_renderComboPanel({json.dumps(present)}, {json.dumps(near)}));",
     )
 

@@ -19,20 +19,8 @@ const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_dis
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
   + ",layout,price_usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
 
-// A land counts as ramp only if it makes extra mana or puts more lands on
-// the battlefield — plain fixing/utility lands (Command Tower, Reliquary
-// Tower) do not, even though the classifier tags them "ramp".
 function _isLandType(typeLine) {
   return /\bland\b/i.test(typeLine || "");
-}
-function _landRamps(c) {
-  const o = (c.oracle_text || "").toLowerCase();
-  if (!o) return false;
-  if (o.includes("onto the battlefield") && o.includes("land")) return true; // fetches/plays extra lands
-  if (/\{[wubrgc]\}\{[wubrgc]\}/.test(o)) return true;                        // adds 2 adjacent mana (Ancient Tomb)
-  if (/add (two|three|four|five)\b/.test(o)) return true;                     // "add two mana"
-  if (/add \{[wubrgc]\} for each/.test(o)) return true;                       // mana per permanent (Cabal Coffers)
-  return false;
 }
 // The deck's themes (oracle tags) live in _build.themes: they lift matching cards in
 // Top score and Cut on every step. Tapping one also filters the current step: the
@@ -40,6 +28,9 @@ function _landRamps(c) {
 let _buildOtagSel = new Set();
 // Card types picked in the Type chip row; OR-ed, then ANDed with the themes.
 let _buildTypeSel = new Set();
+// Roles picked on a step that covers two.
+const _buildRoleSel = new Set();
+const _buildRoleNot = new Set();
 let _buildOtagNot = new Set();
 let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
@@ -168,7 +159,7 @@ function _resetFocus() {
   _build.themes = [];
 }
 function _clearFocusSel() {
-  for (const s of [_buildOtagSel, _buildTypeSel, _buildOtagNot, _buildTypeNot]) s.clear();
+  for (const s of [_buildOtagSel, _buildTypeSel, _buildRoleSel, _buildOtagNot, _buildTypeNot, _buildRoleNot]) s.clear();
 }
 // Off → include → exclude → off; returns the chip class for the new state.
 function _cycleSel(inc, exc, k) {
@@ -956,15 +947,13 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
   // Included themes/types are OR-ed; each excluded one is AND-ed out.
   const themes = _fChips(_buildSel(_buildOtagSel, _buildOtagNot), (t) => `theme:"${t}"`);
   const types = !slotPred.startsWith("t:") && _fChips(_buildSel(_buildTypeSel, _buildTypeNot), (t) => `t:${t}`);
-  for (const p of [themes, types]) if (p) parts.push(p);
+  const roles = _fChips(_buildSel(_buildRoleSel, _buildRoleNot), (r) => `pred:${r}`);
+  for (const p of [themes, types, roles]) if (p) parts.push(p);
   const from = [["#bsOwned", "is:owned"], ["#bsWish", "is:wanted"]].filter(([id]) => $(id) && $(id).checked).map(([, term]) => term);
   if (from.length) parts.push(_fAny(from));
   if ($("#bsFav") && $("#bsFav").checked) parts.push("is:favorite");
   const sort = ($("#bsSort") && $("#bsSort").value) || "edhrec";
   if (!parts.length && sort !== "top") { out.innerHTML = `<p class="empty">Type a search or enable a filter.</p>`; return; }
-  // Ramp step: a land only counts as ramp if it makes extra mana or plays
-  // extra lands — drop plain fixing/utility lands the classifier tags ramp.
-  const rampMode = slotPred === "pred:ramp" && (!slotChk || slotChk.checked);
   out.innerHTML = `<p class="empty">Searching…</p>`;
   _buildLastTop = null;
   try {
@@ -976,15 +965,14 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
       if (mine !== _buildSearchSeq) return;
       top.more = topLimit < _TOP_LIMITS[1] && top.sections.some((s) => s.cards.length === topLimit);
       for (const s of top.sections) {
-        if (rampMode) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
         if (slotPred === "t:land") s.cards = s.cards.filter(_playsAsLand);
-        if (!slotPred && s.key === "similar") s.cards = s.cards.filter((c) => !_onlyFullRoles(c));
+        if (!slotPred && !q && s.key === "similar") s.cards = s.cards.filter((c) => !_onlyFullRoles(c));
       }
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);
       return;
     }
-    // Full pages (no limit): hide-in-deck and ramp-land filter client-side,
+    // Full pages (no limit): hide-in-deck filters client-side,
     // and a deck can hold most of the top 40.
     const query = `/cards/search?q=${encodeURIComponent(parts.join(" "))}&order=${sort}&projection=${encodeURIComponent(_BUILD_LIST_PROJ)}`;
     const fetchPage = async (page) => {
@@ -993,7 +981,6 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
       _buildSearchNext = res.has_more ? () => fetchPage(page + 1) : null;
       let cards = res.data || [];
       if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
-      if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
       if (slotPred === "t:land") cards = cards.filter(_playsAsLand);
       return cards;
     };
@@ -1196,7 +1183,7 @@ function _renderBuildStep1(body) {
     </div>
     <div id="buildPartner"></div>
     <div id="buildCmdError" aria-live="polite"></div>
-    ${_build.commander ? `<div id="buildCmdText"></div>${_THEMES_HTML}<div id="buildThemeIdeas" class="build-themes" role="group" aria-label="Theme ideas"></div>` : ""}
+    ${_build.commander ? `<div id="buildCmdText"></div>${_THEMES_HTML}<div id="buildThemeIdeas" class="build-themes" role="group" aria-label="Theme ideas"></div><div id="buildCmdCombos"></div>` : ""}
     <div class="build-cmd">
       <label>Load a saved deck
         <select id="buildLoadDeck"><option value="">— choose a saved deck —</option></select>
@@ -1221,6 +1208,7 @@ function _renderBuildStep1(body) {
   _renderThemes();
   _fillSavedDecks();
   _renderThemeIdeas();
+  _renderCmdCombos();
   const search = body.querySelector(".build-search");
   if (search) search.addEventListener("toggle", () => _runBuildSearch());
   _renderPartnerField();
@@ -1317,9 +1305,14 @@ async function _renderPartnerField() {
 }
 
 const _themeLabel = (t) => escapeHtml(t.replace(/^typal-/, "").replace(/-/g, " "));
+// Spells carrying the theme: lands would make every deck look on plan.
+function _themeCount(t) {
+  const lands = new Set(((_buildAnalysis && _buildAnalysis.cards) || []).filter((c) => c.is_land).map((c) => c.name));
+  return (_buildThemeCards[t] || []).filter((n) => t === "land" || !lands.has(n)).length;
+}
 function _themeChip(t) {
   const v = escapeHtml(t);
-  return `<span class="chip build-theme${_selClass(_buildOtagSel, _buildOtagNot, t)}"><button type="button" data-build-otag="${v}">${_themeLabel(t)} <span class="chip-count">${(_buildThemeCards[t] || []).length}</span></button><button type="button" data-build-theme-rm="${v}" aria-label="Remove ${_themeLabel(t)}">×</button></span>`;
+  return `<span class="chip build-theme${_selClass(_buildOtagSel, _buildOtagNot, t)}"><button type="button" data-build-otag="${v}">${_themeLabel(t)} <span class="chip-count">${_themeCount(t)}</span></button><button type="button" data-build-theme-rm="${v}" aria-label="Remove ${_themeLabel(t)}">×</button></span>`;
 }
 // One row on every step. The box is written once, so re-renders never wipe typing.
 function _renderThemes() {
@@ -1365,7 +1358,12 @@ function _renderTypeChips() {
   const el = $("#buildTypeChips");
   if (!el) return;
   const typeLines = Object.keys(_build.deck).map((n) => ((_cardMetaCache[n.toLowerCase()] || {}).type_line || "").toLowerCase());
-  el.innerHTML = _BUILD_TYPES.map((t) => {
+  const slots = BUILD_STEP_SLOTS[_build.step] || [];
+  const counts = (_buildAnalysis && _buildAnalysis.counts) || {};
+  const roles = slots.length < 2 ? "" : slots.map((r) =>
+    `<button type="button" class="chip build-otag${_selClass(_buildRoleSel, _buildRoleNot, r)}" data-build-role="${r}">${r.replace(/_/g, " ")} <span class="chip-count">${counts[r] || 0}</span></button>`).join("");
+  // Role steps list spells only.
+  el.innerHTML = roles + _BUILD_TYPES.filter((t) => t !== "land" || !slots.length).map((t) => {
     const n = typeLines.filter((tl) => tl.includes(t)).length;
     return `<button type="button" class="chip build-otag${_selClass(_buildTypeSel, _buildTypeNot, t)}" data-build-type="${t}">${t} <span class="chip-count">${n}</span></button>`;
   }).join("");
@@ -1375,9 +1373,8 @@ async function _renderBuildStepSlots(body, slots) {
   // Recommendations ARE a slot-filtered search: one results area, its filter shown and
   // tweakable. The scoreboard's slot boxes carry the goal.
   await _buildAnalyze();
-  const slotPred = slots.length === 1
-    ? `pred:${slots[0]}`
-    : `(${slots.map((s) => `pred:${s}`).join(" or ")})`;
+  // A land counts as a land, never as its role: the land step is where to pick one.
+  const slotPred = `(${slots.map((s) => `pred:${s}`).join(" or ")}) (-t:land or is:mdfc)`;
   body.innerHTML = _buildSearchPanelHtml(slotPred, true);
   await _runBuildSearch();
 }
@@ -1461,6 +1458,16 @@ function _comboGapReqs(c) {
   return (c.requires || []).filter((r) => r.missing > 0);
 }
 
+// One tap adds every missing piece.
+function _comboAddBtn(names) {
+  if (!names.length) return "";  // only a generic piece is missing
+  const left = names.filter((n) => !_build.deck[n]);
+  if (names.length < 2 || left.length === 1) return _addBtn(left[0] || names[0], !left.length);
+  return left.length
+    ? `<button type="button" class="build-add" data-build-add-combo="${escapeHtml(JSON.stringify(left))}">+ add ${left.length}</button>`
+    : `<button type="button" disabled>✓ added</button>`;
+}
+
 function _renderComboPanel(present, near) {
   const shown = 3;  // per group; the rest unfold
   present = present || [];
@@ -1475,7 +1482,7 @@ function _renderComboPanel(present, near) {
     const need = needOf(c);
     const have = (c.in_deck || []).join(", ");
     const title = `<strong>${need}</strong>${have ? ` + ${escapeHtml(have)}` : ""}`;
-    return _comboLink(c, title, add ? gap.map((n) => _addBtn(n, !!_build.deck[n])).join("") : "");
+    return _comboLink(c, title, add ? _comboAddBtn(gap) : "");
   };
   // A filled slot reads as the card filling it; unchecked ones keep the template name.
   const presentTitle = (c) => (c.cards || []).map(escapeHtml).concat((c.requires || []).map((r) =>
@@ -1571,6 +1578,9 @@ function _cutList(cuts, inc, exc) {
   const cardsOf = (keep) => new Set(cuts.slots.filter((s) => keep.has(s.slot)).flatMap((s) => s.cards));
   const want = inc.size && cardsOf(inc);
   const drop = cardsOf(exc);
+  // Lands at or under target are swapped on purpose: only the LAND chip brings them up.
+  const land = cuts.slots.find((s) => s.slot === "land");
+  if (land && land.count <= land.target && !inc.has("land")) for (const n of land.cards) drop.add(n);
   const list = cuts.ranked.filter((c) => (!want || want.has(c.name)) && !drop.has(c.name));
   const sort = _DL_SORT[_buildPrefs.cutSort];
   if (sort) {
@@ -1605,8 +1615,7 @@ function _cutPanelHtml(cuts, inc, exc, undo) {
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${n ? `<button type="button" class="btn btn--primary btn--sm" data-build-cut-all>Cut top ${n}</button>` : ""}${undoBtn}${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  const ranked = new Set(cuts.ranked.map((c) => c.name));  // lands rank only when over target
-  html += `<div class="cut-slots">` + cuts.slots.filter((s) => s.slot !== "land" || s.cards.some((c) => ranked.has(c))).map((s) =>
+  html += `<div class="cut-slots">` + cuts.slots.map((s) =>
     `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${exc.has(s.slot) ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${inc.has(s.slot) || exc.has(s.slot)}">${s.slot === "land" ? "LAND" : roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
     `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""), c.vs)));
@@ -1618,7 +1627,9 @@ const _TOP_SECTIONS = { favorites: "Favorites", commander: "For your commander",
 
 let _buildLastTop = null;  // last Top score result, re-rendered on a view switch
 function _topSectionsHtml(top) {
-  const sections = ((top && top.sections) || []).filter((s) => s.cards.length);
+  // Favorites lead; the rest follow their best card.
+  const lead = (s) => (s.key === "favorites" ? Infinity : s.cards[0].score);
+  const sections = ((top && top.sections) || []).filter((s) => s.cards.length).sort((a, b) => lead(b) - lead(a));
   const html = sections.length
     ? sections.map((s) => `<h3>${escapeHtml(_TOP_SECTIONS[s.key] || s.key)}</h3>${_buildCardRows(s.cards)}`).join("")
     : `<p class="empty">Nothing to suggest.</p>`;
@@ -1629,23 +1640,38 @@ function _topSectionsHtml(top) {
 
 // Combos one card away: owned and to-buy fetched apart, so neither crowds out the other;
 // "Owned only" drops the to-buy half.
+const _nearCombo = (decklist, owned, missing = 1) =>
+  _buildPost(`/decks/near-combos?missing=${missing}&limit=100&owned=${owned}`, { decklist }).then((b) => b.combos || []).catch(() => []);
 async function _nearCombos(decklist) {
-  const _nearCombo = (owned) => fetch(`/api/decks/near-combos?missing=1&limit=100&owned=${owned}`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decklist }),
-  }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.combos) || []).catch(() => []);
-  const [owned, buy] = await Promise.all([_nearCombo(true), _buildPrefs.bsOwned ? [] : _nearCombo(false)]);
+  const [owned, buy] = await Promise.all([_nearCombo(decklist, true), _buildPrefs.bsOwned ? [] : _nearCombo(decklist, false)]);
   return owned.concat(buy);
+}
+
+// Below bracket 4 one combo is already too many, so none are suggested.
+const _combosWanted = () => !_build.bracket || _build.bracket >= 4;
+let _buildCmdCombos = { for: null, combos: [] };
+// Commander step: the commander's own combos, whose other pieces are all in the collection.
+async function _renderCmdCombos() {
+  if (!$("#buildCmdCombos")) return;
+  const names = _buildCmdNames();
+  const key = names.join(" // ");
+  if (key && _combosWanted() && _buildCmdCombos.for !== key) {
+    const combos = await _nearCombo(["Commander", ...names.map((n) => `1 ${n}`)].join("\n"), true, 2);
+    _buildCmdCombos = { for: key, combos };
+  }
+  const el = $("#buildCmdCombos");
+  if (!el || key !== _buildCmdNames().join(" // ")) return;
+  const more = "#buildCmdCombos > details", open = $(more) && $(more).open;
+  el.innerHTML = key && _combosWanted() ? _renderComboPanel([], _buildCmdCombos.combos) : "";
+  if (open && $(more)) $(more).open = true;
 }
 
 async function _renderBuildTopStep(body) {
   body.innerHTML = `<div id="buildTopCombos"></div>${_buildSearchPanelHtml(null, true, "top")}`;
   const decklist = _buildDecklist();
-  // Below bracket 4 one combo is already too many, so none are suggested.
-  const wanted = !_build.bracket || _build.bracket >= 4;
   const [present, near] = await Promise.all([
     _buildPost("/decks/combos", { decklist }).catch(() => null),
-    wanted ? _nearCombos(decklist) : [],
+    _combosWanted() ? _nearCombos(decklist) : [],
     _runBuildSearch(),
   ]);
   const el = $("#buildTopCombos");
@@ -1984,7 +2010,7 @@ buildPaneEl.addEventListener("change", async (e) => {
     _build.bracket = Number(e.target.value) || null;
     _saveBuild();
     _renderBuildScoreboard();
-    await _runBuildSearch();
+    await Promise.all([_renderCmdCombos(), _runBuildSearch()]);
     return;
   }
   if (!(id in _BUILD_PREF_DEFAULTS)) return;
@@ -2084,6 +2110,12 @@ buildPaneEl.addEventListener("click", async (e) => {
   // Add/remove swap the clicked button IN PLACE (not a full step re-render)
   // so a search/suggest list survives adding several cards from it; the
   // scoreboard refreshes via the debounced analyze inside _buildAdd/Remove.
+  const combo = e.target.closest("[data-build-add-combo]");
+  if (combo) {
+    for (const nm of JSON.parse(combo.dataset.buildAddCombo)) if (!_build.deck[nm] && await _buildAdd(nm)) _syncAddBtns(nm);
+    await _renderCmdCombos();
+    return;
+  }
   const add = e.target.closest("[data-build-add]");
   if (add) {
     const nm = add.dataset.buildAdd;
@@ -2092,6 +2124,7 @@ buildPaneEl.addEventListener("click", async (e) => {
     const swap = row && row.querySelector("[data-build-swap]");
     if (swap) swap.remove();
     _syncAddBtns(nm);
+    await _renderCmdCombos();
     return;
   }
   const rm = e.target.closest("[data-build-remove]");
@@ -2227,6 +2260,13 @@ buildPaneEl.addEventListener("click", async (e) => {
   }
   if (e.target.closest("#buildLoadDeckBtn")) {
     await _loadSavedDeck($("#buildLoadDeck") && $("#buildLoadDeck").value);
+    return;
+  }
+
+  const roleChip = e.target.closest("[data-build-role]");
+  if (roleChip) {
+    roleChip.className = `chip build-otag${_cycleSel(_buildRoleSel, _buildRoleNot, roleChip.dataset.buildRole)}`;
+    await _runBuildSearch();
     return;
   }
 

@@ -31,12 +31,13 @@ def _run(tmp_path: Path, expr: str, **state: object) -> object:
     names = ("_themes", "_themeLabel", "_selClass")
     js = (
         f"const _build = {{themes: {json.dumps(state.get('themes', []))}}};\n"
+        f"const _buildAnalysis = {json.dumps({'cards': [{'name': n, 'is_land': True} for n in state.get('lands', [])]})};\n"  # type: ignore[attr-defined]
         f"const _buildThemeCards = {json.dumps(state.get('cards', {}))};\n"
         f"const _buildOtagSel = new Set({json.dumps(state.get('inc', []))});\n"
         f"const _buildOtagNot = new Set({json.dumps(state.get('exc', []))});\n"
         + _fn("escapeHtml", CORE)
         + "".join(map(_const, names))
-        + _fn("_themeMatch") + _fn("_themeChip")
+        + _fn("_themeMatch") + _fn("_themeCount") + _fn("_themeChip")
         + f"console.log(JSON.stringify({expr}));"
     )
     script = tmp_path / "t.js"
@@ -131,3 +132,8 @@ def test_enter_in_find_a_theme_picks_the_exact_words_then_the_first_match(tmp_pa
     )
     got = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
     assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”"]
+
+
+def test_a_theme_counts_spells_not_lands(tmp_path: Path) -> None:
+    cards = {"t": ["A", "Swamp"], "land": ["Swamp"]}
+    assert _run(tmp_path, "[_themeCount('t'), _themeCount('land')]", cards=cards, lands=["Swamp"]) == [1, 1]
