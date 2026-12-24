@@ -147,18 +147,6 @@ def test_cast_trigger_boosts_matches_and_demotes_trigger_tag_only_misses() -> No
     assert not got["similar"] and not got["staples"]
 
 
-def test_a_dead_card_scores_zero_and_says_why() -> None:
-    out = _rank([
-        _cand("signet", synergy=1.0, edhrec_rank=1, tags=["mana"], dead="makes no mana here"),
-        _cand("weak", synergy=0.01),
-    ])
-    cards = next(s["cards"] for s in out if s["key"] == "commander")
-    assert [(c["id"], c["reason"]) for c in cards] == [
-        ("id-weak", ""), ("id-signet", "makes no mana here"),
-    ]
-    assert cards[1]["score"] == 0
-
-
 def test_a_card_type_is_never_the_reason() -> None:
     [card] = [c for s in _rank([_cand("x", themes=["artifact"], tags=["cost-reducer"])]) for c in s["cards"]]
     assert card["reason"] == "cost reducer"
@@ -167,3 +155,11 @@ def test_a_card_type_is_never_the_reason() -> None:
 
 def test_a_creature_type_reason_is_just_the_type() -> None:
     assert tags_reason(["typal-zombie"]) == "zombie"
+
+
+def test_dead_cards_show_only_when_nothing_else_matches() -> None:
+    dead = _cand("Tower", staple=True, dead="makes no mana here")
+    out = _rank([dead, _cand("Rock", staple=True)])
+    assert [c["id"] for s in out for c in s["cards"]] == ["id-Rock"]
+    [only] = [c for s in _rank([dead]) for c in s["cards"]]
+    assert (only["score"], only["reason"]) == (0, "makes no mana here")

@@ -44,7 +44,7 @@ let _buildOtagNot = new Set();
 let _buildTypeNot = new Set();
 const _BUILD_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 // Themes that are not oracle tags; the server's `theme:` search knows both.
-const _PLAIN_THEMES = ["draw on any turn", ..._BUILD_TYPES];
+const _PLAIN_THEMES = ["creature abilities", "draw on any turn", ..._BUILD_TYPES];
 let _buildThemeCards = {};  // {theme: names of the deck cards carrying it}, from /decks/cuts
 let _buildIdeas = { for: null, themes: [] };  // GET /commanders/themes for the current commanders
 let _buildBracket = null;  // POST /decks/bracket payload: WOTC 1-5 estimate + its signals

@@ -115,7 +115,8 @@ def rank_sections(
     """Score every candidate, file it under its stronger signal, best first.
 
     Favorites lead, whatever their signals; otherwise a card with no synergy
-    or likeness shows only if it is a staple."""
+    or likeness shows only if it is a staple. Dead cards show only when no other does."""
+    candidates = [c for c in candidates if not c.dead] or candidates
     buckets: dict[str, list[tuple[int, float, str, dict[str, Any]]]] = {
         "favorites": [], "commander": [], "similar": [], "staples": []
     }

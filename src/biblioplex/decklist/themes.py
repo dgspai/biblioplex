@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from biblioplex.dsl.compiler import theme_subtype
+from biblioplex.dsl.compiler import THEME_ABILITIES, THEME_DRAW, theme_subtype
 
 _CONTAINED = 0.95
 _TOO_COMMON = 0.75  # a theme on more of the card pool than this tells no cards apart
@@ -86,13 +86,21 @@ _TYPE_IDEAS = {
 }
 _DRAW_COUNT_RE = re.compile(r"\bmiracle\b|\b(second|third) card\b|\bwhenever you draw\b", re.I)
 
+# A commander that gains or discounts its own side's activated abilities.
+_ABILITIES_RE = re.compile(
+    r"(has all activated abilities of|activated abilities of creatures you control)"
+    r"(?![^.\n]*\b(opponents?|artifacts?|lands?)\b)"
+)
+
 
 def theme_ideas(texts: Iterable[str | None], tags: CommanderTags, limit: int = 12) -> list[str]:
-    """Themes to offer: card types the commander names, off-turn draw, creature types, tags."""
+    """Themes to offer: what the commander's text names, then creature types, then its tags."""
     text = "\n".join(t for t in texts if t).lower()
     ideas = [t for t, named in _TYPE_IDEAS.items() if named.search(text)]
+    if _ABILITIES_RE.search(text):
+        ideas.append(THEME_ABILITIES)
     if _DRAW_COUNT_RE.search(text):
-        ideas.append("draw on any turn")
+        ideas.append(THEME_DRAW)
     types = [t for t in tags.head if theme_subtype(t)]
     named = {tags.head[t] for t in types}
     heads = dict.fromkeys(h for h in tags.head.values() if h not in named)
@@ -100,5 +108,6 @@ def theme_ideas(texts: Iterable[str | None], tags: CommanderTags, limit: int = 1
 
 
 def telling(carriers: Mapping[str, int], pool: int) -> list[str]:
-    """The themes that single cards out, given how many of the ``pool`` carry each."""
-    return [t for t, n in carriers.items() if n <= _TOO_COMMON * pool]
+    """The themes that single cards out, rarest first, given how many of the ``pool`` carry each."""
+    useful = [t for t, n in carriers.items() if n <= _TOO_COMMON * pool]
+    return sorted(useful, key=lambda t: carriers[t])

@@ -53,7 +53,7 @@ def test_ideas_come_from_the_server() -> None:
 
 
 def test_card_types_and_off_turn_draw_can_be_found_as_themes() -> None:
-    assert '_PLAIN_THEMES = ["draw on any turn", ..._BUILD_TYPES]' in BUILD
+    assert '_PLAIN_THEMES = ["creature abilities", "draw on any turn", ..._BUILD_TYPES]' in BUILD
     assert "_PLAIN_THEMES.filter(" in BUILD
     assert '(t) => `theme:"${t}"`' in _fn("_runBuildSearch")
 

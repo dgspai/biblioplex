@@ -252,7 +252,8 @@ async def commander_partners(
     "/themes",
     summary="Deck themes a commander suggests",
     description=(
-        "Card types the commander names, `draw on any turn` when it counts draws, then its "
+        "Card types the commander names, `creature abilities` when it gains or discounts them, "
+        "`draw on any turn` when it counts draws, then its "
         "oracle tags, rarest first, near-identical tags folded into one; a theme most of the "
         "pool carries is left out. `owned` and `total` "
         "count the Commander-legal cards in its colours. Pass a `theme` to `focus` on "
@@ -272,7 +273,8 @@ async def commander_themes(
             text(COMMANDER_TAGS_SQL), {"cmds": [str(c.oracle_id) for c in found]}
         )
         ideas = theme_ideas([c.oracle_search for c in found], commander_tags(rows.all()))
-        ideas = await _telling_themes(conn, ideas, _union_ci(found))
+        useful = await _telling_themes(conn, ideas, _union_ci(found))
+        ideas = [t for t in ideas if t in useful]
         if not ideas:
             return {"object": "list", "data": [], "has_more": False}
         ci = "".join(_union_ci(found)).lower() or "c"
