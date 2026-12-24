@@ -744,3 +744,25 @@ def test_mana_tokens_are_ramp_only_when_you_get_one(source: str, ramp: bool) -> 
 ])
 def test_exiling_from_your_own_graveyard_is_not_removal(source: str, removal: bool) -> None:
     assert (classify_by_rules({"oracle_text": source})["targeted_disrupt"] >= 0.5) is removal
+
+
+@pytest.mark.parametrize(("text", "roles"), [
+    # R14: one creature per player is an edict, whoever else pays it.
+    ("When this creature enters, each player sacrifices a creature of their choice.", {"targeted_disrupt"}),
+    ("When this creature enters, each player sacrifices a nontoken creature of their choice.", {"targeted_disrupt"}),
+    ("Whenever a creature you control dies, each other player sacrifices a creature.", {"targeted_disrupt"}),
+    # R8, R45: hands and piles that net more than one card.
+    ("Each player discards their hand, then draws cards equal to the greatest number of cards a "
+     "player discarded this way.", {"card_advantage"}),
+    ("Reveal the top five cards of your library. An opponent separates those cards into two piles. "
+     "Put one pile into your hand and the other into your graveyard.", {"card_advantage"}),
+    ("When this creature enters, you become the monarch.", {"card_advantage"}),
+    # R46: your own board and graveyard fuel are not disruption.
+    ("Exile all creatures you control, then create that many tokens.", {"plan"}),
+    ("Exile all creatures you don't control.", {"mass_disrupt"}),
+    ("{2}{U}{B}: Exile target creature card from a graveyard. Create a token that's a copy of it.", {"plan"}),
+    ("{G}: Exile target card from a graveyard. If it was a creature card, you gain 1 life.", {"targeted_disrupt"}),
+])
+def test_edicts_piles_monarch_and_fuel(text: str, roles: set[str]) -> None:
+    scores = classify_by_rules({"oracle_text": text})
+    assert {k for k, v in scores.items() if v >= 0.5} == roles

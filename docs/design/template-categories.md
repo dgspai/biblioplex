@@ -126,6 +126,9 @@ are not CA. One-shot recursion of a single card is not CA.
   → CA always. Strict per-cast math is situational (wheel with a full
   hand nets 0), but deckbuilder intent treats wheels as CA — that's
   why they're in the deck.
+- **R45 — Cards by count, piles and the monarch.** "Draw cards equal to ...",
+  "put one pile into your hand" (Fact or Fiction) and "you become the monarch"
+  all net more than one card → CA.
 - **R9 — One-shot recursion of a single card** (Eternal Witness,
   Regrowth, Reclaim, Eternal Scourge-style self-return) → `plan`. Net
   hand-size unchanged. Card flow is real but not CA.
@@ -198,7 +201,12 @@ or resource. One card removed / countered / hated per cast.
   remove or counter anything specific; it taxes future actions.
 - **R14 — Edicts** (Diabolic Edict, Plaguecrafter,
   Innocent Blood) → `targeted-disrupt`. No formal "target", but
-  functionally removes one creature per player. Don't tag as mass.
+  functionally removes one creature per player. Don't tag as mass. "Each
+  player sacrifices a creature" (Fleshbag Marauder) is the same card.
+- **R46 — Your own board and graveyard fuel are not disruption.** "Exile all
+  creatures you control" (Mass Polymorph) and "exile target creature card from
+  a graveyard. Create ..." (The Scarab God) → `plan`. R12 graveyard hate, which
+  only exiles, stays `targeted-disrupt`.
 - **R15 — Modal removal** ("destroy target creature *or* enchantment")
   → `targeted-disrupt`. One target per cast regardless of mode.
 - **R33 — Protection is interaction.** Single-target protection or

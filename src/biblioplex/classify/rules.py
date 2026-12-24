@@ -121,6 +121,9 @@ RAMP_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
 
 CA_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     ("ca:draw-n", re.compile(rf"draws? {_NUM2} cards?", re.I), 0.95),
+    ("ca:draw-equal", re.compile(r"\bdraws? cards equal to\b", re.I), 0.9),
+    ("ca:pile", re.compile(r"\bpiles?\b[^\n]*\bput (one|that) pile into your hand", re.I), 0.9),
+    ("ca:monarch", re.compile(r"\byou become the monarch\b", re.I), 0.85),
     (
         "ca:engine-trigger",
         re.compile(
@@ -223,7 +226,9 @@ TARGETED_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
         re.compile(
             r"exile target (?:nontoken (?!permanent|[^.]*you own|[^.]*\. return))?"
             r"(creature|planeswalker|nonland|artifact|enchantment|permanent|spell|card)"
-            r"(?![^.\n]{0,80}\bfrom your graveyard)",
+            r"(?![^.\n]{0,80}\bfrom your graveyard)"
+            # A graveyard card spent to make a token is fuel, not an answer.
+            r"(?![^.\n]{0,40}\bfrom a graveyard\. create\b)",
             re.I,
         ),
         1.0,
@@ -254,7 +259,9 @@ TARGETED_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
         "targeted:edict",
         re.compile(
             r"(target player|each opponent) sacrifices (a|one|1|two|three|\d+) "
-            r"(creature|permanent|artifact|enchantment)",
+            r"(creature|permanent|artifact|enchantment)|"
+            # R14: one creature per player, the caster's own included.
+            r"each (other )?player sacrifices (a|one) (nontoken )?creature\b",
             re.I,
         ),
         0.85,
@@ -386,7 +393,7 @@ MASS_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
         "mass:exile-all",
         re.compile(
             r"exile (all|each) (\w+ )?(creatures?|nonland|permanents?|"
-            r"artifacts?|enchantments?)",
+            r"artifacts?|enchantments?)(?![^.\n]{0,40}\byou control\b)",
             re.I,
         ),
         1.0,
@@ -440,6 +447,9 @@ RULE_DESCRIPTIONS: dict[str, str] = {
     "ramp:tap-add": "Taps to add mana",
     "ramp:cost-reduce": "Makes your spells cost less",
     "ca:draw-n": "Draws two or more cards",
+    "ca:draw-equal": "Draws cards equal to a count",
+    "ca:pile": "Takes a pile of cards into hand",
+    "ca:monarch": "Makes you the monarch",
     "ca:engine-trigger": "Recurring draw trigger (upkeep/ETB/combat/etc.)",
     "ca:wheel": "Discards hand, then draws seven",
     "ca:sac-feeder": "Sacrifice payoff draws multiple cards",
