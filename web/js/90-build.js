@@ -455,7 +455,7 @@ async function _fetchCuts() {
 async function _buildAnalyze() {
   const cutsReq = _fetchCuts().catch(() => null);
   try {
-    _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist(), focus: _themes() });
+    _buildAnalysis = await _buildPost("/decks/analyze", { decklist: _buildDecklist() });
   } catch (_e) { _buildAnalysis = null; }
   // Scoreboard only. Re-rendering the step body here would clobber
   // in-progress form input (commander name, paste box, save name) when

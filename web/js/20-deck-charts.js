@@ -38,7 +38,6 @@ function _renderDeckSlots(body, interactive) {
   const targets = body.targets || {};
   const counts = body.counts || {};
   const deltas = body.deltas || {};
-  const flexed = body.flexed || {};  // role -> its usual target, where the theme raised it
   // An empty deck is "not started", not "every slot is short": no red deficits.
   const started = Object.values(counts).some((n) => n > 0);
   const cells = _DECK_LABEL_ORDER.map((lab) => {
@@ -50,8 +49,6 @@ function _renderDeckSlots(body, interactive) {
     const targetTxt = target != null ? `/ ${target}` : "";
     const deltaTxt = delta == null
       ? ""
-      : delta === 0 && lab in flexed
-        ? `<span class="deck-slot-delta zero">+${target - flexed[lab]} on theme</span>`
       : `<span class="deck-slot-delta ${started ? _deltaClass(delta) : "zero"}">${delta > 0 ? "+" : ""}${delta}</span>`;
     const inner = `<span class="deck-slot-label">${escapeHtml(lab.replace(/_/g, " "))}</span>
       <span class="deck-slot-count">${count} ${escapeHtml(targetTxt)}</span>

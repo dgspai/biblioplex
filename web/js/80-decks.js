@@ -874,11 +874,11 @@ async function _renderDeckStats(deck) {
   const el = $("#deckScoreboard");
   if (!el || !deck || !deck.decklist) return;
   try {
-    const post = (path, more) => fetch(`/api/decks/${path}`, {
+    const post = (path) => fetch(`/api/decks/${path}`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decklist: deck.decklist, ...more }),
+      body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [a, b, combos, ev, shared] = await Promise.all([post("analyze", { focus: deck.themes || [] }), post("bracket"), post("combos"),
+    const [a, b, combos, ev, shared] = await Promise.all([post("analyze"), post("bracket"), post("combos"),
       api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null),
       api(`/decks/${encodeURIComponent(deck.id)}/shared-cards`).catch(() => null)]);
     if (!a) { el.innerHTML = ""; return; }

@@ -224,12 +224,11 @@ def _play_cuts(
     counts: dict[str, int],
     curve_deltas: dict[str, int],
     targets: Mapping[str, int],
-    base: Mapping[str, int],
     rank: Callable[..., list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     """Rank, cut the free cuts, then cut from the top down to 100, ranking again
     whenever a role or mana value stops being a surplus. A role is cut below its
-    ``base`` target only when no other card is left to cut."""
+    target only when no other card is left to cut."""
     counts, curve = dict(counts), dict(curve_deltas)
     by_name = {c["name"]: c for c in cards}
 
@@ -239,7 +238,7 @@ def _play_cuts(
         for lab in card["labels"]:
             if lab in counts:
                 was, counts[lab] = counts[lab], counts[lab] - n
-                ended |= any(was > t.get(lab, 0) >= counts[lab] for t in (targets, base))
+                ended |= was > targets.get(lab, 0) >= counts[lab]
         bucket = None if card["is_land"] else _curve_key(card.get("cost", card.get("cmc")))
         if bucket in curve:
             was = curve[bucket] > 0
@@ -249,7 +248,7 @@ def _play_cuts(
 
     def spare(name: str) -> bool:
         labels = by_name[name]["labels"]
-        return all(counts[lab] > base.get(lab, 0) for lab in labels if lab in counts)
+        return all(counts[lab] > targets.get(lab, 0) for lab in labels if lab in counts)
 
     free = {f["name"] for f in flags}
     for f in flags:
@@ -290,7 +289,6 @@ def suggest_cuts(
     trigger: CardTest | None = None,
     land_target: int | None = None,
     lifts: Mapping[str, tuple[float, str]] | None = None,
-    flexed: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and cards ranked most-cuttable first.
 
@@ -301,9 +299,7 @@ def suggest_cuts(
     by a sorted pair of lowered names, giving (embedding distance, same text);
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
     ``trigger`` tests (type_line, mana value) against the commanders' cast triggers;
-    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger;
-    ``flexed`` gives the usual target of each role the deck's theme raised; between
-    the two targets a role is neither over nor needed.
+    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger.
 
     The ranking plays the cuts out: a role or mana value stops counting as surplus
     once enough of it is cut, so "cut the top N" never digs into a role it filled.
@@ -324,7 +320,6 @@ def suggest_cuts(
     near, far = _theme_sets(cards, theme_dist or {})
     flags = _free_cuts(cards, violations)
     over = max(0, total - _COMMANDER_DECK_SIZE)
-    base = {**targets, **(flexed or {})}
 
     lands_over = counts.get("land", 0) > targets.get("land", math.inf)
 
@@ -334,7 +329,7 @@ def suggest_cuts(
         pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
     ) -> list[dict[str, Any]]:
         surplus = {s for s, t in targets.items() if counts.get(s, 0) > t}
-        needed = {s for s, t in base.items() if counts.get(s, 0) <= t}
+        needed = {s for s, t in targets.items() if counts.get(s, 0) <= t}
         rows = [
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
             for c in pool
@@ -350,7 +345,7 @@ def suggest_cuts(
             rows, key=lambda r: (-r["score"], -played.get(r["name"], _UNRANKED), r["name"])
         )
 
-    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, base, rank)
+    ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, rank)
     labels = {c["name"].lower(): set(c["labels"]) for c in cards}
     _attach_vs(ranked, labels, similar or {})
     return {

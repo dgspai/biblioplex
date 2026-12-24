@@ -37,12 +37,10 @@ from ._common import (
     _has_wastes,
     _is_land,
     _lift_clauses,
-    _on_theme,
     _resolve_commanders,
     _spell_pool_q,
     _tally,
     _telling_themes,
-    _theme_cards,
     _union_ci,
 )
 
@@ -197,9 +195,6 @@ async def decklist_recommendations(
         }
         focus = [compile_theme(t, CARDS) for t in body.focus]
         scored = set(await _telling_themes(conn, body.focus, ci))
-        if scored:
-            themes = await _theme_cards(conn, sorted(scored), deck_oids)
-            t.flex(_on_theme(themes, scored))
         lifts = await _lift_clauses(conn, cmd_oids, texts)
         has_wastes = _has_wastes(sections.main)
         finish: dict[str, int] = {}

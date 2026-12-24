@@ -153,7 +153,6 @@ async def decklist_cuts(
                 )
                 shared = {name: len(tags.hits(oid)) for oid, name in name_by_oid.items()}
             themes = await _theme_cards(conn, body.focus, deck_oids)
-            t.flex(_on_theme(themes, scored))
             clauses = await _lift_clauses(conn, cmds, texts)
             if clauses:
                 stmt = select(CARDS.c.name, *(c for *_, c in clauses)).where(_IN_OIDS)
@@ -225,7 +224,6 @@ async def decklist_cuts(
         total=sum(e.qty for e in entries),
         focus_tags=_on_theme(themes, scored),
         lifts=lifts,
-        flexed=t.flexed,
         similar=similar,
         theme_dist=theme_dist,
         land_target=t.land_target,

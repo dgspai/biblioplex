@@ -24,7 +24,7 @@ from sqlalchemy import func, or_, select, text
 from biblioplex.classify.rules import LABELS
 from biblioplex.decklist.commander_cost import SpellCost, spell_cost
 from biblioplex.decklist.dead_cards import dead_code
-from biblioplex.decklist.evaluate import flex_targets, land_target, role_targets
+from biblioplex.decklist.evaluate import land_target, role_targets
 from biblioplex.decklist.feeders import (
     COPIES_TRIGGER_RE,
     COPY_BOOST,
@@ -282,7 +282,6 @@ class _Tally:
         "targets",
         "land_target",
         "cost",
-        "flexed",
     )
 
     def __init__(
@@ -309,23 +308,7 @@ class _Tally:
         # A discount can miss (miracle needs the first draw), so lands follow the printed curve.
         self.land_target = land_target(printed_curve, commander_cmc, counts["ramp"])
         self.targets = role_targets(self.land_target, commanders)
-        self.flexed: dict[str, int] = {}
-        self._set_deltas()
-
-    def _set_deltas(self) -> None:
-        self.deltas = {lab: self.counts[lab] - t for lab, t in self.targets.items()}
-
-    def flex(self, on_theme: Collection[str]) -> None:
-        """Roles filled by on-theme cards (lowered names) may pass their target."""
-        themed: dict[str, int] = {}
-        for c in self.cards_out:
-            if not c["is_land"] and c["name"].lower() in on_theme:
-                for lab in c["predicted_labels"]:
-                    themed[lab] = themed.get(lab, 0) + c["qty"]
-        base = self.targets
-        self.targets, flexed = flex_targets(base, self.counts, themed)
-        self.flexed = {role: base[role] for role in flexed}
-        self._set_deltas()
+        self.deltas = {lab: counts[lab] - t for lab, t in self.targets.items()}
 
 
 def _tally(
@@ -667,9 +650,7 @@ def _land_summary(cards: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-async def _analyze_pipeline(
-    decklist: str, conn: Any, focus: Sequence[str] = ()
-) -> dict[str, Any]:
+async def _analyze_pipeline(decklist: str, conn: Any) -> dict[str, Any]:
     """Run the /decks/analyze pipeline against an already-open conn.
 
     Extracted so /decks/compare can invoke it twice on the same
@@ -683,12 +664,6 @@ async def _analyze_pipeline(
         conn, names
     )
     t = _tally(entries, resolved_rows, unresolved_from_fetch, sections.commander)
-    if focus:
-        led = {e.name.lower() for e in sections.commander}
-        leaders = [r.row for r in resolved_rows if r.input_name.lower() in led]
-        scored = await _telling_themes(conn, focus, _union_ci(leaders) if leaders else None)
-        themes = await _theme_cards(conn, scored, [str(r.row.oracle_id) for r in resolved_rows])
-        t.flex(_on_theme(themes, scored))
     inventory_summary, missing_cards = await _compute_deck_inventory_coverage(
         conn, entries, resolved_rows
     )
@@ -697,7 +672,6 @@ async def _analyze_pipeline(
         "counts": t.counts,
         "targets": t.targets,
         "deltas": t.deltas,
-        "flexed": t.flexed,
         "curve": t.curve,
         "curve_targets": dict(_CURVE_TARGETS),
         "curve_deltas": _curve_deltas(t.curve),

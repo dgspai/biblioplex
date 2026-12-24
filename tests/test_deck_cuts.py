@@ -395,24 +395,11 @@ def test_cards_that_feed_the_commander_are_kept_longer() -> None:
     }
 
 
-def test_a_flexed_role_is_neither_surplus_nor_needed() -> None:
-    out = _run([_card("Rock", ["ramp"])], counts={"ramp": 23},
-               targets={**TARGETS, "ramp": 23}, flexed={"ramp": 12})
-    assert not {r["code"] for r in out["ranked"][0]["reasons"]} & {"surplus", "needed"}
-
-
-def test_a_flexed_role_is_needed_again_at_its_usual_target() -> None:
-    cards = [_card(f"Removal {i:02}", ["targeted_disrupt"], cmc=i % 5) for i in range(13)]
-    lifts = {f"rock {i}": (0.4, "landfall") for i in range(9)}
-    cards += [_card(f"Rock {i}", ["ramp"]) for i in range(9)]
-    out = _run(
-        cards, counts={"targeted_disrupt": 13, "ramp": 25},
-        targets={"targeted_disrupt": 13, "ramp": 25},
-        flexed={"targeted_disrupt": 12, "ramp": 12}, total=105,
-        lifts=lifts, curve_deltas={**CURVE_OK, "4": 1},
-    )
-    # Every rock scores below the removal, yet only one removal is past its usual target.
-    assert _names(out, 5) == ["Removal 04", "Rock 0", "Rock 1", "Rock 2", "Rock 3"]
+def test_theme_cards_past_a_role_target_are_surplus_yet_cut_last() -> None:
+    cards = [_card("Dork", ["ramp"]), _card("Rock", ["ramp"])]
+    out = _run(cards, counts={"ramp": 14}, focus_tags={"dork"})
+    assert _names(out, 2) == ["Rock", "Dork"]
+    assert _reason(out, "Dork", "surplus") and _reason(out, "Dork", "focus")
 
 
 def test_a_tie_cuts_the_less_played_card_first() -> None:

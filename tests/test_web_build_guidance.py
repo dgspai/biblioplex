@@ -96,13 +96,12 @@ console.log(JSON.stringify([done, even.includes('LAND'), _cutPanelHtml(cuts, new
     assert (even, over) == (False, True)
 
 
-def test_a_role_raised_by_the_theme_says_so() -> None:
+def test_a_role_box_shows_its_count_against_a_fixed_target() -> None:
     src = SRC["20-deck-charts.js"]
-    js = "const _DECK_LABEL_ORDER = ['ramp', 'targeted_disrupt'];" + _fn(src, "_deltaClass") + _fn(src, "_renderDeckSlots") + """
-console.log(JSON.stringify(_renderDeckSlots({ counts: { ramp: 12, targeted_disrupt: 14 }, deltas: { ramp: 0, targeted_disrupt: 0 },
-  targets: { ramp: 12, targeted_disrupt: 14 }, flexed: { targeted_disrupt: 12 } })));"""
+    js = "const _DECK_LABEL_ORDER = ['ramp'];" + _fn(src, "_deltaClass") + _fn(src, "_renderDeckSlots") + """
+console.log(JSON.stringify(_renderDeckSlots({ counts: { ramp: 24 }, deltas: { ramp: 12 }, targets: { ramp: 12 } })));"""
     html = _run(js)
-    assert html.count("on theme") == 1 and "+2 on theme" in html
+    assert "24 / 12" in html and "+12" in html and "on theme" not in html
 
 
 def test_compare_leads_with_the_summary_and_uses_deck_names() -> None:
