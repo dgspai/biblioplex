@@ -61,6 +61,9 @@ class _StubConn:
         if sql.startswith("select"):
             self._select_calls += 1
             return _StubResult(self._rows if self._select_calls == 1 else [])
+        if sql.startswith("analyze"):
+            self.analyzed = sql
+            return _StubResult([])
         # UPDATE — capture the payload.
         self.update_payloads.append(params)
         return _StubResult([])
@@ -104,6 +107,7 @@ async def test_default_classify_writes_labels_and_scores() -> None:
     n = await default_classify(_StubEngine(conn))
 
     assert n == 3
+    assert conn.analyzed == "analyze cards"
     assert len(conn.update_payloads) == 1
     payload = conn.update_payloads[0]
     assert len(payload) == 3

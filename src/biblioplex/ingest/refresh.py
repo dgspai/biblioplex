@@ -475,6 +475,8 @@ async def default_classify(engine: _Engine) -> int:
                 )
             ).all()
             if not rows:
+                if total:  # /health reads row estimates, which drift when every row is rewritten
+                    await conn.execute(text("ANALYZE cards"))
                 return total
             payload: list[dict[str, Any]] = []
             for row in rows:
