@@ -55,6 +55,7 @@ _VS_CUT_EDGE = {
     "curve": "fits curve",
     "off_theme": "fits theme",
 }
+_UNRANKED = 10**9
 # EDHREC rank (1 = most played). Unranked counts as niche.
 _STAPLE_RANK = 150
 _NICHE_RANK = 10000
@@ -327,6 +328,8 @@ def suggest_cuts(
 
     lands_over = counts.get("land", 0) > targets.get("land", math.inf)
 
+    played = {c["name"]: c["edhrec_rank"] for c in cards if c.get("edhrec_rank") is not None}
+
     def rank(
         pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
     ) -> list[dict[str, Any]]:
@@ -343,7 +346,9 @@ def suggest_cuts(
                 )
             ]
         ]
-        return sorted(rows, key=lambda r: (-r["score"], r["name"]))
+        return sorted(
+            rows, key=lambda r: (-r["score"], -played.get(r["name"], _UNRANKED), r["name"])
+        )
 
     ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, base, rank)
     labels = {c["name"].lower(): set(c["labels"]) for c in cards}
