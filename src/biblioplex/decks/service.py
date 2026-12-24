@@ -1392,6 +1392,22 @@ async def get_deck(conn: _Connection, deck_id: str) -> dict[str, Any] | None:
     return _deck_payload(deck, version, unresolved_now=int(unresolved_now))
 
 
+def _folder_clause(
+    params: dict[str, Any], folder: str | None, include_subfolders: bool, unfiled: bool
+) -> str:
+    """SQL over ``decks d`` for one folder, its values added to ``params``; "" for every deck."""
+    if unfiled:
+        return "d.folder IS NULL"
+    if not folder:
+        return ""
+    params["folder"] = folder
+    if not include_subfolders:
+        return "d.folder = :folder"
+    # ESCAPE is not optional — `%`/`_` are legal in a folder name.
+    params["folder_prefix"] = folder_like_prefix(folder)
+    return "(d.folder = :folder OR d.folder LIKE :folder_prefix ESCAPE '\\')"
+
+
 async def list_decks(
     conn: _Connection,
     q: str | None = None,
@@ -1423,19 +1439,8 @@ async def list_decks(
             "AND dc.oracle_id = CAST(:card AS uuid))"
         )
         params["card"] = card
-    if unfiled:
-        clauses.append("d.folder IS NULL")
-    elif folder:
-        params["folder"] = folder
-        if include_subfolders:
-            # ESCAPE is not optional — `%`/`_` are legal in a folder name.
-            params["folder_prefix"] = folder_like_prefix(folder)
-            clauses.append(
-                "(d.folder = :folder "
-                "OR d.folder LIKE :folder_prefix ESCAPE '\\')"
-            )
-        else:
-            clauses.append("d.folder = :folder")
+    if in_folder := _folder_clause(params, folder, include_subfolders, unfiled):
+        clauses.append(in_folder)
     # D19.44. Rides D19.21's coverage CTE instead of counting ownership a
     # second time, so the filter and the `coverage_pct` on each row cannot
     # disagree. A whitelist, never interpolation — the value arrives as text.
@@ -1821,6 +1826,41 @@ async def restore_version(
 # than a sort — so the answer is a greedy PLAN, not an ORDER BY.
 # ---------------------------------------------------------------------------
 
+async def shared_cards(conn: _Connection, deck_id: str) -> dict[str, Any]:
+    """This deck's cards that other decks also run, short of a copy for each."""
+    rows = (await conn.execute(text(_SHARED_SQL), {"deck_id": deck_id})).mappings().all()
+    data: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        card = data.setdefault(str(r["oracle_id"]), {
+            "oracle_id": str(r["oracle_id"]), "name": r["name"], "owned": int(r["owned"]),
+            "decks": [],
+        })
+        card["decks"].append({"id": str(r["deck_id"]), "name": r["deck_name"]})
+    return {"object": "list", "data": list(data.values()), "has_more": False}
+
+
+# A card you own none of is missing, not shared.
+_SHARED_SQL = (
+    "WITH runs AS ("
+    "  SELECT oracle_id, deck_id, SUM(qty) AS qty FROM deck_cards "
+    "  WHERE oracle_id IS NOT NULL AND section <> 'sideboard' GROUP BY oracle_id, deck_id"
+    "), need AS ("
+    "  SELECT oracle_id, SUM(qty) AS qty FROM runs GROUP BY oracle_id"
+    "), inv AS ("
+    "  SELECT oracle_id, SUM(quantity) AS owned FROM inventory GROUP BY oracle_id"
+    ") "
+    "SELECT c.oracle_id, c.name, inv.owned, d.id AS deck_id, d.name AS deck_name "
+    "FROM runs mine "
+    "JOIN need ON need.oracle_id = mine.oracle_id "
+    "JOIN inv ON inv.oracle_id = mine.oracle_id AND inv.owned > 0 AND inv.owned < need.qty "
+    "JOIN cards c ON c.oracle_id = mine.oracle_id AND c.type_line NOT ILIKE 'basic %land%' "
+    "JOIN runs other ON other.oracle_id = mine.oracle_id AND other.deck_id <> mine.deck_id "
+    "JOIN decks d ON d.id = other.deck_id "
+    "WHERE mine.deck_id = CAST(:deck_id AS uuid) "
+    "ORDER BY c.name, d.name"
+)
+
+
 _SHORTFALL_SQL = (
     "WITH inv AS ("
     "  SELECT oracle_id, SUM(quantity) AS owned FROM inventory GROUP BY oracle_id"
@@ -1948,6 +1988,8 @@ async def completion_plan(
     *,
     budget: float | None = None,
     max_cards: int | None = None,
+    folder: str | None = None,
+    unfiled: bool = False,
 ) -> dict[str, Any]:
     """Two greedy plans over the same shortfall matrix — one query, no schema.
 
@@ -1956,7 +1998,10 @@ async def completion_plan(
     same 3 decks while buying 20 cards vs 5, and returning a single ranking
     would hide that the choice exists.
     """
-    rows = (await conn.execute(text(_SHORTFALL_SQL))).mappings().all()
+    params: dict[str, Any] = {}
+    in_folder = _folder_clause(params, folder, True, unfiled)
+    sql = f"{_SHORTFALL_SQL} AND {in_folder}" if in_folder else _SHORTFALL_SQL
+    rows = (await conn.execute(text(sql), params)).mappings().all()
 
     gaps: dict[str, dict[str, int]] = {}
     names: dict[str, str] = {}

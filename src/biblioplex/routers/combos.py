@@ -130,6 +130,8 @@ def _parse_ci(ci: str) -> list[str] | None:
         "`C` = colorless only.\n"
         "* `result` — substring match against any produced result.\n"
         "* `q` — substring match against prereqs/steps prose.\n"
+        "* `owned` — only combos whose every named card is in the inventory. A "
+        "generic requirement (`requires`) is not checked.\n"
         "* `page`, `page_size` — 1-indexed pagination (page_size capped "
         f"at {MAX_PAGE_SIZE}).\n"
         "* `sort` — `id` (stable) or `cards` (card count asc).\n"
@@ -141,6 +143,7 @@ async def search_combos(
     ci: str | None = Query(default=None),
     result: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    owned: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     sort: str = Query(default="id"),
@@ -169,6 +172,12 @@ async def search_combos(
             "(COALESCE(co.prereqs, '') ILIKE :q OR COALESCE(co.steps, '') ILIKE :q)"
         )
         params["q"] = f"%{q}%"
+
+    if owned:
+        where.append(
+            "NOT EXISTS (SELECT 1 FROM unnest(co.oracle_ids) o WHERE NOT EXISTS "
+            "(SELECT 1 FROM inventory i WHERE i.oracle_id = o AND i.quantity > 0))"
+        )
 
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         # Bug.13: resolve `card=` names → oracle_ids once, then use

@@ -31,7 +31,7 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 
 ## Who it's for
 
-- **For AI tinkerers:** an MCP server with 86 tools over search, your collection and your decks; vector similarity over oracle text (MiniLM embeddings in pgvector); and a rules classifier that labels cards by deckbuilding role (ramp, card advantage, targeted or mass disruption, plan), searchable with `pred:`.
+- **For AI tinkerers:** an MCP server with 87 tools over search, your collection and your decks; vector similarity over oracle text (MiniLM embeddings in pgvector); and a rules classifier that labels cards by deckbuilding role (ramp, card advantage, targeted or mass disruption, plan), searchable with `pred:`.
 - **For self-hosters:** one compose file, runs on CPU, and your collection and decks stay in your own Postgres. After the first sync, normal use makes no calls to Scryfall's API beyond three small catalog lookups at startup.
 - **For players:** a web UI for your collection and wishlist, deck import from Moxfield, Archidekt and Deckbox, "what should I buy next", a Commander bracket estimate, and combos from Commander Spellbook.
 
@@ -221,7 +221,7 @@ Compose publishes ports 8000 (API) and 8080 (web) on `127.0.0.1` only. The REST 
 ## Documentation
 
 - [Search syntax](docs/search-syntax.md): operators, Biblioplex extensions, tested queries
-- [MCP server](docs/mcp.md): client setup, auth, all 86 tools, example prompts
+- [MCP server](docs/mcp.md): client setup, auth, all 87 tools, example prompts
 - [HTTP API reference](docs/api.md): every endpoint with curl examples
 - [Web UI](docs/web-ui.md): what each tab does
 - [Configuration](docs/configuration.md): environment variables

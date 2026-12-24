@@ -364,3 +364,15 @@ async def test_combo_lists_its_template_requirements(app: FastAPI) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
         r = await ac.get("/combos/spellbook-1")
     assert r.json()["requires"] == [req]
+
+
+@pytest.mark.asyncio
+async def test_owned_keeps_only_combos_whose_every_card_is_owned(app: FastAPI) -> None:
+    engine = _FakeEngine([_row()], total=1)
+    app.dependency_overrides[get_read_engine] = lambda: engine
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
+        await ac.get("/combos/search")
+        assert "inventory" not in engine.last_conn.calls[-1][0]  # type: ignore[union-attr]
+        await ac.get("/combos/search", params={"owned": "true"})
+    for sql, _ in engine.last_conn.calls:  # type: ignore[union-attr]
+        assert "NOT EXISTS (SELECT 1 FROM unnest(co.oracle_ids)" in sql and "inventory" in sql

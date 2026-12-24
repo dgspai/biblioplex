@@ -78,7 +78,8 @@ def _parse_ci(raw: str) -> list[str] | None:
     description=(
         "Filter `is_commander = true`; optional `colors` (WUBRG string) "
         "narrows to commanders whose color identity fits within the "
-        "selected colors; optional `tags` (comma-list of Scryfall Tagger "
+        "selected colors, or matches them with `exact`; `owned` keeps your cards; "
+        "optional `tags` (comma-list of Scryfall Tagger "
         "slugs) requires every slug to be present on the card. Sorted "
         "by `edhrec_rank ASC NULLS LAST`. Unknown tag slugs silently "
         "return zero rows — agents commonly guess slugs and 422 would "
@@ -103,6 +104,10 @@ async def suggest_commanders(
         ),
         examples=["WUB", "RG"],
     ),
+    exact: bool = Query(
+        default=False, description="Only commanders of exactly `colors`, no fewer."
+    ),
+    owned: bool = Query(default=False, description="Only commanders in the inventory."),
     limit: int = Query(
         default=25,
         ge=1,
@@ -139,7 +144,15 @@ async def suggest_commanders(
                 f"invalid colors '{colors}' (use WUBRG letters)",
             )
         where_parts.append("c.color_identity <@ CAST(:ci AS text[])")
+        if exact:
+            where_parts.append("c.color_identity @> CAST(:ci AS text[])")
         params["ci"] = parsed
+
+    if owned:
+        where_parts.append(
+            "EXISTS (SELECT 1 FROM inventory i "
+            "WHERE i.oracle_id = c.oracle_id AND i.quantity > 0)"
+        )
 
     if tags is not None and tags.strip():
         slugs = [s.strip().lower() for s in tags.split(",") if s.strip()]

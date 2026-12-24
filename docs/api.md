@@ -64,7 +64,7 @@ curl -fsS http://localhost:8000/cards/56ebc372-aabd-4174-a943-c7bf59e5028d
 
 ### `GET /commanders/suggest?tags=<slug,slug>&colors=<ci>`
 
-Commander discovery. Filter `is_commander = true`; optional `colors` (WUBRG string, or `C` for colourless only) enforces CI-subset; optional comma-separated `tags` require every Scryfall Tagger slug to be present. Ordered by `edhrec_rank ASC NULLS LAST`. Unknown tag slugs silently return zero rows (agents commonly guess slugs).
+Commander discovery. Filter `is_commander = true`; optional `colors` (WUBRG string, or `C` for colourless only) enforces CI-subset, or exactly those colours with `exact=true`; `owned=true` keeps commanders in the inventory; optional comma-separated `tags` require every Scryfall Tagger slug to be present. Ordered by `edhrec_rank ASC NULLS LAST`. Unknown tag slugs silently return zero rows (agents commonly guess slugs).
 
 ```bash
 curl -fsS 'http://localhost:8000/commanders/suggest?colors=RG&limit=10'
@@ -302,6 +302,7 @@ Paginated combo browse over the ingested `combos` table. Filters (all optional, 
 * `ci=<WUBRG>` — subset match: only combos whose color identity fits within the selected letters (Spellbook default). Empty string = five-color allowed. Invalid letters → `400 bad_request`.
 * `result=<substr>` — ILIKE against any produced result (`Infinite mana`, `Win the game`, …).
 * `q=<substr>` — ILIKE against combined `prereqs` + `steps` prose.
+* `owned=true` — only combos whose every named card is in the inventory; generic requirements (`requires`) are not checked.
 * `page`, `page_size` — 1-indexed; `page_size` capped at 100 (default 25).
 * `sort=id|cards` — stable id (default) or ascending card count.
 
@@ -482,7 +483,15 @@ curl -fsS 'localhost:8000/decks/completion-plan?budget=10'
 curl -fsS 'localhost:8000/decks/completion-plan?max_cards=6'
 ```
 
-Both `budget` and `max_cards` are optional and compose; with neither, the plan orders every completable deck.
+Both `budget` and `max_cards` are optional and compose; with neither, the plan orders every completable deck. `folder=<path>` plans only that folder and its subfolders; `folder=` (empty) plans only unfiled decks.
+
+### `GET /decks/:id/shared-cards`
+
+The deck's cards that other stored decks run too, when you own fewer copies than all of them need. Each row carries `owned` and the other `decks`. Coverage judges every deck on its own, so a deck can be 100% owned and still share cards. Basic lands and sideboards are left out.
+
+```bash
+curl -fsS 'localhost:8000/decks/<deck id>/shared-cards'
+```
 
 Costs are **marginal**, not per-deck sums: each step is priced against what earlier steps already bought, and one bought copy satisfies every deck wanting one (the same shared-inventory model `coverage_pct` uses). A duplicated deck therefore completes for `$0.00`, where adding up per-deck `missing_usd` would overstate.
 
