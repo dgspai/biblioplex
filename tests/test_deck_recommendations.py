@@ -68,7 +68,7 @@ def test_section_follows_the_stronger_signal() -> None:
     got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
     assert got == {
         "favorites": [],
-        "commander": [("id-tag", "typal ninja"), ("id-faint", "")],
+        "commander": [("id-tag", "ninja"), ("id-faint", "")],
         "similar": [("id-like", "like Cultivate, Kodama's Reach")],
         "staples": [("id-pop", "")],
     }
@@ -82,8 +82,8 @@ def test_favorites_come_first_keep_their_reason_and_need_no_signal() -> None:
     ])
     assert [s["key"] for s in out] == ["favorites", "commander", "similar", "staples"]
     got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
-    assert got["favorites"] == [("id-fav-tag", "typal ninja"), ("id-fav-bare", "")]
-    assert got["commander"] == [("id-tag", "typal ninja")]
+    assert got["favorites"] == [("id-fav-tag", "ninja"), ("id-fav-bare", "")]
+    assert got["commander"] == [("id-tag", "ninja")]
 
 
 def test_sections_sorted_by_score_then_name_and_limited() -> None:
@@ -143,7 +143,7 @@ def test_cast_trigger_boosts_matches_and_demotes_trigger_tag_only_misses() -> No
         _cand("miss-other", synergy=0.8, tags=["cast-trigger", "typal-ninja"], triggers=False),
     ])
     got = {s["key"]: [(c["id"], c["reason"]) for c in s["cards"]] for s in out}
-    assert got["commander"] == [("id-miss-other", "typal ninja"), ("id-hit", "triggers commander")]
+    assert got["commander"] == [("id-miss-other", "ninja"), ("id-hit", "triggers commander")]
     assert not got["similar"] and not got["staples"]
 
 
@@ -163,3 +163,7 @@ def test_a_card_type_is_never_the_reason() -> None:
     [card] = [c for s in _rank([_cand("x", themes=["artifact"], tags=["cost-reducer"])]) for c in s["cards"]]
     assert card["reason"] == "cost reducer"
     assert tags_reason(["artifact"]) == ""
+
+
+def test_a_creature_type_reason_is_just_the_type() -> None:
+    assert tags_reason(["typal-zombie"]) == "zombie"

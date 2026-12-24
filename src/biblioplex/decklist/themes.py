@@ -12,6 +12,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from biblioplex.dsl.compiler import theme_subtype
+
 _CONTAINED = 0.95
 _TOO_COMMON = 0.75  # a theme on more of the card pool than this tells no cards apart
 
@@ -86,13 +88,15 @@ _DRAW_COUNT_RE = re.compile(r"\bmiracle\b|\b(second|third) card\b|\bwhenever you
 
 
 def theme_ideas(texts: Iterable[str | None], tags: CommanderTags, limit: int = 12) -> list[str]:
-    """Themes to offer for a commander: card types it names, off-turn draw, then its tags."""
+    """Themes to offer: card types the commander names, off-turn draw, creature types, tags."""
     text = "\n".join(t for t in texts if t).lower()
     ideas = [t for t, named in _TYPE_IDEAS.items() if named.search(text)]
     if _DRAW_COUNT_RE.search(text):
         ideas.append("draw on any turn")
-    heads: Mapping[str, None] = dict.fromkeys(tags.head.values())
-    return [*ideas, *heads][:limit]
+    types = [t for t in tags.head if theme_subtype(t)]
+    named = {tags.head[t] for t in types}
+    heads = dict.fromkeys(h for h in tags.head.values() if h not in named)
+    return [*ideas, *types, *heads][:limit]
 
 
 def telling(carriers: Mapping[str, int], pool: int) -> list[str]:

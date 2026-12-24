@@ -109,12 +109,17 @@ _GAME_KEYS = frozenset({"game"})
 # Scryfall publishes alongside `otag:`. `atag:` (illustration tags) is
 # still rejected — we don't ingest illustration tags yet.
 _OTAG_KEYS = frozenset({"otag", "function"})
-# A deck theme: a card type, off-turn draw, or else an oracle tag.
+# A deck theme: a card type, a creature type, off-turn draw, or else an oracle tag.
 _THEME_KEYS = frozenset({"theme"})
 THEME_TYPES = frozenset({
     "artifact", "battle", "creature", "enchantment", "instant", "land", "planeswalker", "sorcery",
 })
 THEME_DRAW = "draw on any turn"
+# `typal-*` tags about types in general, not one type a card can have.
+_TYPAL_GENERAL = THEME_TYPES | {
+    "choose", "coupling", "each", "exclusion", "party", "share", "sneaky",
+}
+_NOT_CREATURE_TYPES = frozenset({"equipment"})
 # D14.2 — Commander Spellbook combos side table. `combo:has` matches any
 # combo membership; `combo:<slug>` matches a specific combo id.
 _COMBO_KEYS = frozenset({"combo"})
@@ -762,11 +767,23 @@ _OFF_TURN_DRAW_RE = (
 _SORCERY_SPEED_RE = r"activate (this ability )?only (as a sorcery|during your turn)"
 
 
+def theme_subtype(theme: str) -> str:
+    """The type a `typal-zombie` theme names, or "" when it names none."""
+    m = re.fullmatch(r"typal-([a-z]+(?:-[a-z]+)*)", theme)
+    return m[1] if m and m[1] not in _TYPAL_GENERAL else ""
+
+
 def compile_theme(theme: str, cards: sa.Table) -> sa.ColumnElement[bool]:
     """`theme:X` — the one definition of a deck theme for search, scoring and cuts."""
     value = theme.strip().lower()
     if value in THEME_TYPES:
         return _type_has(cards, value)
+    if subtype := theme_subtype(value):
+        # The tag marks cards that mention Zombies; the deck wants the Zombies too.
+        members = [cards.c.type_line.op("~*")(rf"\m{subtype}\M")]
+        if subtype not in _NOT_CREATURE_TYPES:
+            members.append(cards.c.keywords.any("Changeling"))
+        return sa.or_(_compile_otag(value, cards), *members)
     if value != THEME_DRAW:
         return _compile_otag(value, cards)
     text = cards.c.oracle_search
