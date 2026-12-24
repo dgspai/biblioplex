@@ -12,12 +12,18 @@ from sqlalchemy import text
 
 from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.dead_cards import DEAD_TEXT
-from biblioplex.decklist.recommendations import Candidate, rank_sections
+from biblioplex.decklist.land_fit import land_synergy
+from biblioplex.decklist.recommendations import THEME_BOOST, Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
 from biblioplex.decklist.sections import parse_sections
 from biblioplex.decklist.themes import COMMANDER_TAGS_SQL, commander_tags
 from biblioplex.dsl.cards_table import CARD_PAYLOAD, CARDS
-from biblioplex.dsl.compiler import UnsupportedOperatorError, compile_ast, compile_theme
+from biblioplex.dsl.compiler import (
+    UnsupportedOperatorError,
+    compile_ast,
+    compile_theme,
+    theme_subtype,
+)
 from biblioplex.dsl.parser import ParseError, parse
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import SEARCH_Q_MAX_LEN, _decorate, _Engine, get_read_engine
@@ -124,8 +130,9 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "completing a combo and by feeding or copying the commander's trigger) + 30 fit "
         "(fills slots and mana values under target) + 20 likeness (embedding similarity "
         "to the deck's spells) + 15 popularity (EDHREC rank). A theme most of the pool "
-        "carries lifts nothing. A card that makes no mana or finds no land in this deck "
-        "scores 0 and says so in `reason`. "
+        "carries lifts nothing. A land's synergy is the deck colours it makes (60%), how it "
+        "enters (20%) and its tags and themes (20%), with no likeness. A card that makes no "
+        "mana or finds no land in this deck scores 0 and says so in `reason`. "
         "`score_parts` gives each part on 0-1. Cards are filed under their stronger "
         "signal: `commander`, `similar`, else `staples`; best first, with a "
         "short `reason`. `limit` is per section."
@@ -211,7 +218,7 @@ async def decklist_recommendations(
         slim = sa.select(
             CARDS.c.id, CARDS.c.oracle_id, CARDS.c.name, CARDS.c.predicted_labels,
             CARDS.c.cmc, CARDS.c.mana_cost, CARDS.c.type_line, CARDS.c.edhrec_rank,
-            CARDS.c.oracle_search, CARDS.c.produced_mana,
+            CARDS.c.oracle_search, CARDS.c.produced_mana, CARDS.c.land_profile,
             sa.or_(CARDS.c.id.in_(staples), _BASIC).label("staple"),
             _IS_FAVORITE.label("favorite"),
             *(clause.label(f"theme_{i}") for i, clause in enumerate(focus)),
@@ -228,6 +235,7 @@ async def decklist_recommendations(
 
         # At target a land is surplus: a spell in its place still fills something.
         deltas = {**t.deltas, "land": 1 if t.counts["land"] >= t.land_target else -1}
+        typal = any(theme_subtype(theme) for theme in body.focus)
         candidates = []
         for r in rows:
             front = (r.type_line or "").split(" // ")[0]
@@ -237,18 +245,30 @@ async def decklist_recommendations(
                 ((b, why) for i, (b, why, _) in enumerate(lifts) if getattr(r, f"lift_{i}")),
                 (0.0, ""),
             )
+            is_land = "Land" in front
+            hits = tags.hits(oid)
+            on_themes = [
+                t for i, t in enumerate(body.focus) if t in scored and getattr(r, f"theme_{i}")
+            ]
+            synergy = tags.synergy(oid)
+            if is_land:
+                # A land is judged on its mana, so its themes and tags are only an extra.
+                synergy = land_synergy(
+                    r.oracle_search or "", (r.land_profile or {}).get("etb", "untapped"),
+                    r.produced_mana, ci,
+                    extra=synergy + THEME_BOOST * len(on_themes), typal=typal,
+                )
+                hits, on_themes, sim = [*on_themes, *hits], [], 0.0
             candidates.append(Candidate(
                 id=str(r.id), name=r.name,
-                labels=["land"] if "Land" in front else list(r.predicted_labels or []),
+                labels=["land"] if is_land else list(r.predicted_labels or []),
                 cmc=t.cost(front, r.cmc, r.mana_cost), edhrec_rank=r.edhrec_rank,
-                synergy=tags.synergy(oid), likeness=sim, tags=tags.hits(oid), seeds=seeds,
+                synergy=synergy, likeness=sim, tags=hits, seeds=seeds,
                 staple=bool(r.staple),
                 favorite=bool(r.favorite),
-                themes=[
-                    t for i, t in enumerate(body.focus) if t in scored and getattr(r, f"theme_{i}")
-                ],
+                themes=on_themes,
                 combos=finish.get(oid, 0),
-                triggers=trigger(r.type_line or "", r.cmc) if trigger else None,
+                triggers=trigger(r.type_line or "", r.cmc) if trigger and not is_land else None,
                 lift=lift, lift_reason=lift_reason,
                 dead=DEAD_TEXT.get(_dead_code(r, ci, has_wastes), ""),
             ))

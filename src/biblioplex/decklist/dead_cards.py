@@ -29,10 +29,22 @@ _COLOR_OF_TYPE = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R", "
 _OTHER_JOB_RE = re.compile(r"\b(creature|equipment|vehicle)\b", re.I)
 
 
+def _type_colors(target: str) -> set[str]:
+    return {c for word, c in _COLOR_OF_TYPE.items() if re.search(rf"\b{word}\b", target, re.I)}
+
+
+def land_search_colors(text: str) -> set[str]:
+    """Colours of the lands this text can search for; a plain basic can be any of them."""
+    targets = _SEARCH_RE.findall(text)
+    if any(_BASIC_RE.fullmatch(t) for t in targets):
+        return set(_COLOR_OF_TYPE.values())
+    return {c for t in targets for c in _type_colors(t)}
+
+
 def _finds_a_land(target: str, ci: Collection[str], has_wastes: bool) -> bool:
     if _BASIC_RE.fullmatch(target):
         return bool(ci) or has_wastes
-    colors = {c for word, c in _COLOR_OF_TYPE.items() if re.search(rf"\b{word}\b", target, re.I)}
+    colors = _type_colors(target)
     return not colors or bool(colors & set(ci))
 
 
