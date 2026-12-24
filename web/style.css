@@ -38,8 +38,8 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
   /* Radius */
   --radius-sm: 6px; --radius-md: 10px; --radius-pill: 999px;
-  /* Brand-independent chart colours (radar) */
-  --radar-need: #7c5cff; --radar-have: #ff8c42;
+  /* Brand-independent chart colours */
+  --chart-need: #7c5cff; --chart-have: #ff8c42;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -615,11 +615,13 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 .compare-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .compare-inputs textarea { width: 100%; resize: vertical; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elev); color: var(--fg); font: var(--fs-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #compareResult { margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
-.compare-section h3 { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--fg-muted); font-weight: 500; }
+#compareResult h2 { margin: 0; font-size: var(--fs-lg); }
+.compare-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--sp-4); align-items: start; }
+.compare-section h3, .compare-section summary { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--fg-muted); font-weight: 500; }
 .compare-section ul { margin: 0; padding-left: 20px; }
 .compare-section .delta-pos { color: var(--ok); }
 .compare-section .delta-neg { color: var(--danger); }
-.compare-deltas { list-style: none; padding-left: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.compare-section .compare-deltas { list-style: none; padding-left: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 :is(#buildScoreboard, #deckScoreboard) .deck-slots {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px;
 }
@@ -838,6 +840,7 @@ ul.cards .meta .foil { color: var(--accent); }
 .upload-main { grid-area: main; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .upload-meta { grid-area: meta; font-size: var(--fs-xs); }
 .upload-actions { grid-area: actions; display: flex; gap: 6px; align-items: center; }
+@media (max-width: 600px) { .upload-row { grid-template: "main" "meta" "actions" / 1fr; } }
 .upload-name { font-weight: 600; word-break: break-all; }
 .upload-kind {
   font-size: var(--fs-xs); color: var(--fg-muted);
@@ -1029,6 +1032,10 @@ ul.cards .meta .foil { color: var(--accent); }
    printing across the oracle), refreshed with the card data — not live. */
 .deck-cost { white-space: nowrap; }
 
+.deck-card-cost span { white-space: nowrap; }
+.deck-shared { margin-top: var(--sp-3); }
+.deck-shared a { color: inherit; }
+.deck-shared ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); }
 /* D19.31: price column. Distinct from `.deck-card-cost`, which is MANA cost. */
 .deck-card-price { text-align: right; white-space: nowrap; }
 
@@ -1252,17 +1259,18 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-card-main .role-edit, .build-card-main .role-tags, .build-card-main .land-tags { margin-left: 0; }
 .build-add, .build-rm { white-space: nowrap; }
 .build-rm { color: var(--fg-muted); }
-/* Step 6 radar: colour NEED (pips) vs HAVE (sources), overlaid. */
-.build-radar { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; margin: 0.6rem 0 1rem; }
-.radar-grid { fill: none; stroke: var(--border); stroke-width: 1; }
-.radar-need { fill: color-mix(in srgb, var(--radar-need) 16%, transparent); stroke: var(--radar-need); stroke-width: 1.5; }
-.radar-have { fill: color-mix(in srgb, var(--radar-have) 18%, transparent); stroke: var(--radar-have); stroke-width: 1.5; }
-.radar-val { fill: var(--fg-muted); font-size: var(--fs-xs); }
-.radar-lbl { fill: var(--fg-muted); font-size: var(--fs-xs); }
-.radar-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; font-size: 0.8em; }
-.radar-key::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
-.radar-need-key::before { background: var(--radar-need); }
-.radar-have-key::before { background: var(--radar-have); }
+/* Colour balance: each colour's share of costs over its share of sources. */
+.colour-bars { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0 var(--sp-4); }
+.colour-track { display: grid; gap: 2px; }
+.colour-track i { height: 5px; border-radius: 3px; min-width: 2px; }
+.colour-track .need { background: var(--chart-need); }
+.colour-track .have { background: var(--chart-have); }
+.colour-share { display: flex; gap: var(--sp-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.colour-share span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; }
+.colour-share .need::before { background: var(--chart-need); }
+.colour-share .have::before { background: var(--chart-have); }
+.check { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.check input[type="checkbox"] { flex: none; width: auto; min-width: 0; margin: 0; }
 /* Per-step "find your own card" search panel. */
 .build-search { margin: 0.8rem 0; border: 1px solid var(--border); border-radius: 6px; padding: 0 0.7rem; }
 .build-search summary { cursor: pointer; font-weight: 600; font-size: 0.9em; padding: 0.5rem 0; }

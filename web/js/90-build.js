@@ -17,7 +17,7 @@ const BUILD_STEP_SLOTS = { 2: ["card_advantage"], 3: ["ramp"], 4: ["targeted_dis
 // Search projection for wizard card rows — base cols plus usd price so
 // rows can show cmc + $ (suggest/manabase already return full cards).
 const _BUILD_LIST_PROJ = LIST_PROJECTION_BASE
-  + ",price_usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
+  + ",layout,price_usd,oracle_text,land_profile,produced_mana,image_uris.normal,card_faces.0.image_uris.normal,card_faces.1.image_uris.normal";
 
 // A land counts as ramp only if it makes extra mana or puts more lands on
 // the battlefield — plain fixing/utility lands (Command Tower, Reliquary
@@ -415,66 +415,18 @@ async function _buildManaSources() {
   return counts;
 }
 
-// One WUBRG radar overlaying colour NEED (pips) and HAVE (sources). Each
-// series is normalised to its OWN max, so the two polygons compare by
-// SHAPE — a colour where "have" bulges past "need" is over-sourced. The
-// raw need/have counts sit at each axis tip so absolute values survive.
-function _renderManaRadar(pips, sources) {
-  const axes = ["W", "U", "B", "R", "G"];
-  const need = axes.map((k) => pips[k] || 0);
-  const have = axes.map((k) => sources[k] || 0);
-  const needMax = Math.max(1, ...need);
-  const haveMax = Math.max(1, ...have);
-  const needSum = need.reduce((s, v) => s + v, 0);
-  const haveSum = have.reduce((s, v) => s + v, 0);
-  const pct = (v, sum) => (sum ? Math.round((v / sum) * 100) : 0);
-  const cx = 120, cy = 120, R = 78, n = axes.length;
-  const pt = (i, frac) => {
-    const ang = -Math.PI / 2 + i * 2 * Math.PI / n;
-    return [cx + R * frac * Math.cos(ang), cy + R * frac * Math.sin(ang)];
-  };
-  const poly = (vals, max, cls) => {
-    const p = vals.map((v, i) => pt(i, v / max).map((z) => z.toFixed(1)).join(",")).join(" ");
-    return `<polygon points="${p}" class="${cls}"/>`;
-  };
-  const rings = [0.5, 1].map((f) =>
-    `<polygon points="${axes.map((_, i) => pt(i, f).map((z) => z.toFixed(1)).join(",")).join(" ")}" class="radar-grid"/>`
-  ).join("");
-  // Five axes keep the shape; colours the deck neither has nor needs stay blank.
-  const ci = _buildCI() || axes;
-  const on = (i) => ci.includes(axes[i]) || need[i] > 0;
-  const spokes = axes.map((_, i) => {
-    if (!on(i)) return "";
-    const [x, y] = pt(i, 1);
-    return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="radar-grid"/>`;
-  }).join("");
-  const labels = axes.map((k, i) => {
-    if (!on(i)) return "";
-    // Side labels grow outward, so the shape never covers them.
-    const side = Math.round(Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n));
-    const anchor = ["end", "middle", "start"][side + 1];
-    const [x, y] = pt(i, side ? 1.1 : 1.22);
-    const sym = symbolMap["{" + k + "}"];
-    const glyph = sym
-      ? `<image href="${sym.svg}" x="${(x - 7 + side * 7).toFixed(1)}" y="${(y - 15).toFixed(1)}" width="14" height="14"/>`
-      : `<text x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="${anchor}" class="radar-lbl">${k}</text>`;
-    // Labels show each colour's SHARE of its series; hover gives the counts.
-    const tip = `${k} — need ${need[i]} (${pct(need[i], needSum)}%), have ${have[i]} (${pct(have[i], haveSum)}%)`;
-    return `<g><title>${escapeHtml(tip)}</title>${glyph}<text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="${anchor}" class="radar-val">${pct(need[i], needSum)}%/${pct(have[i], haveSum)}%</text></g>`;
-  }).join("");
-  return `<div class="build-radar">
-    <svg viewBox="-30 0 300 240" width="275" height="220" role="img" aria-label="Colour need versus sources radar">
-      ${rings}${spokes}
-      ${poly(have, haveMax, "radar-have")}
-      ${poly(need, needMax, "radar-need")}
-      ${labels}
-    </svg>
-    <div class="radar-legend">
-      <span class="radar-key radar-need-key">Need (pips)</span>
-      <span class="radar-key radar-have-key">Have (sources)</span>
-      <span class="help">% share per colour</span>
-    </div>
-  </div>`;
+// Each colour's share of the deck's costs against its share of the mana sources.
+function _renderColourBars(pips, sources) {
+  const ci = _buildCI() || [..."WUBRG"];
+  const colours = [..."WUBRG"].filter((c) => ci.includes(c) || pips[c]);
+  if (colours.length < 2) return "";  // one colour has nothing to balance
+  const sum = (o) => colours.reduce((n, c) => n + (o[c] || 0), 0);
+  const share = (o, c) => Math.round(((o[c] || 0) / (sum(o) || 1)) * 100);
+  return `<div class="colour-bars">${colours.map((c) => {
+    const need = share(pips, c), have = share(sources, c);
+    return `${renderSymbols(`{${c}}`)}<span class="colour-track" aria-hidden="true"><i class="need" style="width: ${need}%"></i><i class="have" style="width: ${have}%"></i></span>
+      <span class="colour-share"><span class="need">costs ${need}%</span> <span class="have">sources ${have}%</span></span>`;
+  }).join("")}</div>`;
 }
 
 async function _buildPost(path, body) {
@@ -520,6 +472,7 @@ async function _buildAnalyze() {
   _buildHealth = _healthMap(await cutsReq);
   _renderBuildScoreboard();
   _refreshLandGoals();
+  _advanceLandGap();
   // Refresh only the review step's analysis-driven summary (colour balance,
   // unresolved, ownership) when a later analyze lands — cheap and it avoids
   // re-firing the step's heavy goldfish/combos fetch.
@@ -592,7 +545,8 @@ function _buildLandGoalsHtml() {
   const cats = Object.keys(mix).filter((k) => mix[k] || have[k])
     .map((k) => {
       const n = have[k] || 0, short = n < mix[k];
-      return `<span class="${short ? "land-short" : ""}">${k === "utility" ? "mono" : k} ${n}${short ? `/${mix[k]}` : ""}</span>`;
+      const facet = (_LAND_GAP_FACETS[k] || [k])[0];  // the chip below by the same name
+      return `<span class="${short ? "land-short" : ""}">${_LAND_LABEL[facet] || facet} ${n}${short ? `/${mix[k]}` : ""}</span>`;
     })
     .join(" · ");
   const cd = (_buildAnalysis && _buildAnalysis.curve_deltas) || {};
@@ -959,6 +913,15 @@ function _landFacetQuery() {
   return _LAND_FACETS.map((g) => _fChips(sel.filter((f) => g.includes(f.replace(_fNeg, ""))), (f) => `land:${f}`)).filter(Boolean);
 }
 
+// The land step takes lands and spell // land cards, not an artifact that turns into a land.
+const _playsAsLand = (c) => _isLandType((c.type_line || "").split(" // ")[0]) || c.layout === "modal_dfc";
+// Every role this card fills is full while another is still short.
+function _onlyFullRoles(c) {
+  const d = (_buildAnalysis && _buildAnalysis.deltas) || {};
+  const roles = c.predicted_labels || [];
+  return roles.length > 0 && roles.every((r) => d[r] >= 0) && Object.values(d).some((v) => v < 0);
+}
+
 const _BUILD_PAGE = 20;
 let _buildSearchAll = [];
 let _buildShown = _BUILD_PAGE;
@@ -1012,7 +975,11 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
       });
       if (mine !== _buildSearchSeq) return;
       top.more = topLimit < _TOP_LIMITS[1] && top.sections.some((s) => s.cards.length === topLimit);
-      if (rampMode) for (const s of top.sections) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+      for (const s of top.sections) {
+        if (rampMode) s.cards = s.cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+        if (slotPred === "t:land") s.cards = s.cards.filter(_playsAsLand);
+        if (!slotPred && s.key === "similar") s.cards = s.cards.filter((c) => !_onlyFullRoles(c));
+      }
       _buildLastTop = top;
       out.innerHTML = _topSectionsHtml(top);
       return;
@@ -1027,6 +994,7 @@ async function _runBuildSearch(topLimit = _TOP_LIMITS[0]) {
       let cards = res.data || [];
       if ($("#bsHide") && $("#bsHide").checked) cards = cards.filter((c) => !_buildMaxed(c.name));
       if (rampMode) cards = cards.filter((c) => !_isLandType(c.type_line) || _landRamps(c));
+      if (slotPred === "t:land") cards = cards.filter(_playsAsLand);
       return cards;
     };
     const cards = await fetchPage(1);
@@ -1238,6 +1206,7 @@ function _renderBuildStep1(body) {
     <h3>Suggest a commander</h3>
     <div class="build-cmd">
       <input type="text" id="buildCmdColors" spellcheck="false" autocapitalize="off" placeholder="Colours (blank = any)" maxlength="5">
+      <label class="check"><input type="checkbox" id="buildCmdOwned"${_buildPrefs.bsOwned ? " checked" : ""}> Owned</label>
       <button type="button" id="buildSuggestCmd">Suggest commanders</button>
     </div>
     <div id="buildCmdSuggest"></div>
@@ -1347,7 +1316,7 @@ async function _renderPartnerField() {
   }, _setPartner);
 }
 
-const _themeLabel = (t) => escapeHtml(t.replace(/-/g, " "));
+const _themeLabel = (t) => escapeHtml(t.replace(/^typal-/, "").replace(/-/g, " "));
 function _themeChip(t) {
   const v = escapeHtml(t);
   return `<span class="chip build-theme${_selClass(_buildOtagSel, _buildOtagNot, t)}"><button type="button" data-build-otag="${v}">${_themeLabel(t)} <span class="chip-count">${(_buildThemeCards[t] || []).length}</span></button><button type="button" data-build-theme-rm="${v}" aria-label="Remove ${_themeLabel(t)}">×</button></span>`;
@@ -1419,17 +1388,16 @@ async function _renderBuildStep6(body, entering) {
   await Promise.all([_buildAnalyze(), _ensureCmdCard()]);
   if (entering) {
     _clearLandFacets();
-    for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
-    _buildLandAuto = true;
+    _pickLandGap();
   }
   body.innerHTML = `
     <div id="buildLandGoals">${_buildLandGoalsHtml()}</div>
-    <div id="buildRadar"></div>
+    <div id="buildColours"></div>
     <span id="buildFill">${_fillBasicsHtml()}</span>
     <div id="buildSwapNote" class="help"></div>
     ${_landFacetChipsHtml()}
     ${_buildSearchPanelHtml("t:land", true)}`;
-  await Promise.all([_renderLandRadar(), _runBuildSearch()]);
+  await Promise.all([_renderLandColours(), _runBuildSearch()]);
 }
 
 // Basics to add: up to the mix first, then whatever the land total still lacks.
@@ -1448,18 +1416,35 @@ function _fillBasicsHtml() {
   const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
   return `<button type="button" id="buildFillBasics">Add ${escapeHtml(allocTxt)}</button>`;
 }
+function _pickLandGap() {
+  _clearLandFacets();
+  for (const f of _buildLandGapFacets()) _buildLandSel.add(f);
+  _buildLandAuto = true;
+}
+// Our pick has done its job once its goal is met: move on to the next short one.
+function _advanceLandGap() {
+  if (_build.step !== _LAND_STEP || !_buildLandAuto) return;
+  const have = ((_buildAnalysis && _buildAnalysis.lands) || {}).categories || {};
+  const mix = _buildLandMix();
+  const picked = Object.keys(_LAND_GAP_FACETS).find((k) => _buildLandSel.has(_LAND_GAP_FACETS[k][0]));
+  if (!picked || (have[picked] || 0) < mix[picked]) return;
+  _pickLandGap();
+  const el = buildPaneEl.querySelector(".build-land-facets");
+  if (el) el.outerHTML = _landFacetChipsHtml();
+  _runBuildSearch();
+}
 function _refreshLandGoals() {
   const goals = $("#buildLandGoals");
   if (goals) goals.innerHTML = _buildLandGoalsHtml();
   const fill = $("#buildFill");
   if (fill) fill.innerHTML = _fillBasicsHtml();
-  if ($("#buildRadar")) _renderLandRadar();
+  if ($("#buildColours")) _renderLandColours();
 }
-async function _renderLandRadar() {
+async function _renderLandColours() {
   if (_colourless()) return;  // no colours to balance
   await symbolsReady;
-  const html = _renderManaRadar((_buildAnalysis && _buildAnalysis.pips) || {}, await _buildManaSources());
-  const el = $("#buildRadar");
+  const html = _renderColourBars((_buildAnalysis && _buildAnalysis.pips) || {}, await _buildManaSources());
+  const el = $("#buildColours");
   if (el) el.innerHTML = html;
 }
 
@@ -1611,13 +1596,17 @@ const _planCount = (plan) => plan.reduce((s, [, n]) => s + n, 0);
 let _buildLastCut = null;  // the last one-tap cut, for Undo; gone on step change
 function _cutPanelHtml(cuts, inc, exc, undo) {
   const undoBtn = undo ? `<button type="button" data-build-cut-undo>Undo ${_planCount(undo)} cuts</button>` : "";
-  if (!cuts || cuts.over <= 0) return `<p class="empty">Nothing to cut.</p>${undoBtn}`;
+  if (!cuts || cuts.over <= 0) {
+    const cut = (undo || []).map(([name, n]) => escapeHtml(n > 1 ? `${n} ${name}` : name)).join(", ");
+    return `<p class="empty">${cut ? `Cut ${cut}.` : "Nothing to cut."}</p>${undoBtn}`;
+  }
   const list = _cutList(cuts, inc, exc);
   const n = _planCount(_cutPlan(cuts, list));
   let html = `<h3 class="build-decklist-head">${cuts.over} to cut${n ? `<button type="button" class="btn btn--primary btn--sm" data-build-cut-all>Cut top ${n}</button>` : ""}${undoBtn}${_dlSortSelect("cutSort")}${_viewToggle("dlView")}</h3>`;
   html += _cutRows(cuts.flags.map((f) =>
     _cutRow(f.name, f.cut, `<span class="cut-why">${escapeHtml(_CUT_FLAG_LABEL[f.reason] || f.reason)}</span>`)));
-  html += `<div class="cut-slots">` + cuts.slots.map((s) =>
+  const ranked = new Set(cuts.ranked.map((c) => c.name));  // lands rank only when over target
+  html += `<div class="cut-slots">` + cuts.slots.filter((s) => s.slot !== "land" || s.cards.some((c) => ranked.has(c))).map((s) =>
     `<button type="button" class="chip${s.count > s.target ? "" : " cut-slot-under"}${exc.has(s.slot) ? " not" : ""}" data-build-cut-slot="${s.slot}" aria-pressed="${inc.has(s.slot) || exc.has(s.slot)}">${s.slot === "land" ? "LAND" : roleTags([s.slot])} ${s.count} / ${s.target}</button>`).join("") + `</div>`;
   return html + _cutRows(list.map((c) => _cutRow(c.name, 1, c.reasons.map((r) =>
     `<span class="cut-why${r.weight < 0 ? " keep" : ""}">${escapeHtml(r.text)}</span>`).join(""), c.vs)));
@@ -1786,8 +1775,7 @@ async function _renderFinishCost(missing) {
 }
 
 // Analysis-driven half of the review: colour balance, unresolved names, and
-// inventory coverage. The colour chart is the SAME need-vs-have radar step 6
-// draws (_renderManaRadar over pips + mana sources), so the two steps agree.
+// inventory coverage. The colour bars are the ones step 6 draws, so the two steps agree.
 // Idempotent, so it can repaint on its own when a debounced analyze lands.
 async function _renderReviewSummary() {
   const el = $("#buildReviewSummary");
@@ -1813,7 +1801,7 @@ async function _renderReviewSummary() {
   el2.innerHTML = `
     ${sources ? `<div class="build-review-block"><h3>Colour balance</h3>
       <p class="help">Mana base: <strong>${lands}</strong> / ${_buildLandTarget()} lands.</p>
-      ${_renderManaRadar(a.pips || {}, sources)}</div>` : ""}
+      ${_renderColourBars(a.pips || {}, sources)}</div>` : ""}
     ${unresolved}
     ${invBlock}`;
   _renderFinishCost(a.missing_cards);
@@ -2009,6 +1997,7 @@ buildPaneEl.addEventListener("change", async (e) => {
 buildPaneEl.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.defaultPrevented) return;  // the suggestion list took it
   if (e.target.id === "bsQ") { e.preventDefault(); _runBuildSearch(); }
+  if (e.target.id === "buildCmdColors") { e.preventDefault(); $("#buildSuggestCmd").click(); }
   if (e.target.id === "buildCmdInput") _setCommander(e.target.value);
   if (e.target.id === "buildPartnerInput") _setPartner(e.target.value);
   if (e.target.id === "buildThemeQ") { e.preventDefault(); _pickTheme(e.target); }
@@ -2022,7 +2011,7 @@ async function _pickTheme(input) {
   const v = input.value.trim();
   if (!v) return;
   clearTimeout(_buildThemeTimer);
-  const words = (s) => s.toLowerCase().replace(/-/g, " ");
+  const words = (s) => s.toLowerCase().replace(/^typal-/, "").replace(/-/g, " ");
   const found = await _findThemes(v);
   const pick = found.find((t) => words(t.slug) === words(v)) || found[0];
   if (!pick) { input.setCustomValidity(`No theme called “${v}”`); input.reportValidity(); return; }
@@ -2197,13 +2186,14 @@ buildPaneEl.addEventListener("click", async (e) => {
 
   if (e.target.closest("#buildSuggestCmd")) {
     const colors = ($("#buildCmdColors").value || "").trim();
-    const qs = colors ? `?colors=${encodeURIComponent(colors)}&limit=10` : "?limit=10";
+    const qs = `?limit=10&owned=${$("#buildCmdOwned").checked}${colors ? `&exact=true&colors=${encodeURIComponent(colors)}` : ""}`;
     const out = $("#buildCmdSuggest");
     try {
-      const res = await api(`/commanders/suggest${qs}`);
-      out.innerHTML = `<ul class="build-cards">${(res.data || []).map((c) =>
-        `<li data-id="${escapeHtml(c.id)}" data-preview=""><span class="build-card-name">${escapeHtml(c.name)}</span>
-          <span class="help">${escapeHtml(c.type_line || "")}</span>
+      const [res] = await Promise.all([api(`/commanders/suggest${qs}`), symbolsReady]);
+      if (!(res.data || []).length) { out.innerHTML = `<p class="empty">No commanders found.</p>`; return; }
+      out.innerHTML = `<ul class="build-cards">${res.data.map((c) =>
+        `<li data-id="${escapeHtml(c.id)}" data-preview=""><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>
+          <span class="help">${renderSymbols((c.color_identity || []).map((x) => `{${x}}`).join("") || "{C}")} · ${escapeHtml(c.type_line || "")}</span>
           <button type="button" class="build-add" data-build-use-cmd="${escapeHtml(c.name)}">use</button></li>`).join("")}</ul>`;
     } catch (err) { out.innerHTML = `<p class="empty">${escapeHtml(err.message || "error")}</p>`; }
     return;

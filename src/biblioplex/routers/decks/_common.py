@@ -697,6 +697,7 @@ async def _analyze_pipeline(
         "counts": t.counts,
         "targets": t.targets,
         "deltas": t.deltas,
+        "flexed": t.flexed,
         "curve": t.curve,
         "curve_targets": dict(_CURVE_TARGETS),
         "curve_deltas": _curve_deltas(t.curve),

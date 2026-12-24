@@ -18,7 +18,7 @@ def _fn(name: str, src: str = BUILD) -> str:
 def test_adding_a_card_refreshes_type_counts_and_the_colour_chart() -> None:
     analyze = _fn("_buildAnalyze")
     assert analyze.index("await _renderDeckPanel()") < analyze.index("_renderTypeChips()")
-    assert "_renderLandRadar()" in _fn("_refreshLandGoals")
+    assert "_renderLandColours()" in _fn("_refreshLandGoals")
 
 
 def test_saving_clears_the_newer_version_banner() -> None:
