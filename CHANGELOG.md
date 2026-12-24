@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.50.0 (2026-12-24)
+
+### Features
+
+- **decks**: Creature type themes, land scoring, and playtest fixes
+  ([#86](https://github.com/dgspai/biblioplex/pull/86),
+  [`0a407d7`](https://github.com/dgspai/biblioplex/commit/0a407d7ea421659c26e1d379570983bab4fb30fc))
+
+### Additional Release Information
+
+- **decks**: On first start the api re-scores every card's role in the background. Roles you edited
+  yourself are kept.
+
+- Importing the other Deckbox list (a wishlist file as inventory, or the reverse) now answers 409
+  `wrong_list`. Scripts that mean it can send `allow_shrink=true`.
+
+
 ## v0.49.1 (2026-12-23)
 
 ### Bug Fixes
