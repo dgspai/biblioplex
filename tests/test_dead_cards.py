@@ -98,3 +98,13 @@ def test_a_discount_with_another_job_or_no_colour_is_kept(text: str) -> None:
 def test_unknown_commander_judges_nothing_and_every_code_has_words() -> None:
     assert _code(IDENTITY, None, produced=ANY) == ""
     assert set(DEAD_TEXT) == {"no_usable_mana", "no_land_to_find", "no_spell_to_discount"}
+
+
+VERGE = "{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Search your library for a Forest card and a Plains card."
+
+
+def test_a_colourless_land_whose_search_finds_nothing_is_dead() -> None:
+    assert _code(VERGE, ["U", "B"], produced=["C"]) == "no_land_to_find"
+    assert _code(VERGE, ["G"], produced=["C"]) == ""
+    assert _code("{T}: Add {C}. " + BASIC, ["U"], produced=["C"]) == ""
+    assert _code("{T}: Add {C}.", ["U"], produced=["C"]) == ""

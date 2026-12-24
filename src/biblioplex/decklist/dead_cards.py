@@ -54,7 +54,9 @@ def dead_code(
     if discount and _COLOR_OF_NAME[discount[1].lower()] not in ci:
         return "no_spell_to_discount"
     only_ramp = list(labels) == ["ramp"] and not _OTHER_JOB_RE.search(type_line)
-    if produced or not ("Land" in type_line or only_ramp):
+    colored = set(produced or ()) - {"C"}
+    pays = colored or (produced and not ("Land" in type_line and ci))
+    if pays or not ("Land" in type_line or only_ramp):
         return ""
     targets = _SEARCH_RE.findall(text)
     if targets and not any(_finds_a_land(t, ci, has_wastes) for t in targets):
