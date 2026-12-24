@@ -53,3 +53,8 @@ def test_a_feeder_is_filed_for_the_commander_and_says_why() -> None:
     by_key = {s["key"]: s["cards"] for s in out}
     assert by_key["commander"][0]["reason"] == "feeds landfall"
     assert by_key["commander"][0]["score"] > by_key["staples"][0]["score"]
+
+
+def test_a_reanimator_is_fed_by_cards_that_fill_the_graveyard_by_name() -> None:
+    feeds = next(x for x in lifts_for({"reanimate-creature"}) if x.reason == "feeds reanimation")
+    assert feeds.tags == ("tutor-to-graveyard",)
