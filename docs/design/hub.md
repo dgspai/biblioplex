@@ -15,6 +15,7 @@ removed.
 | **Shared card** | Used by two or more decks in the pool. Kept in the pool box, marked for each of them |
 | **Solo card** | Used by one deck in the pool. Kept in that deck's box, unmarked |
 | **Missing card** | A deck needs it and there is no copy left for this pool |
+| **Ready deck** | The one deck of a pool that is put together to play |
 | **Spare copy** | Owned, but no pool needs it |
 | **Mark** | A spot (1 to 56) and a stroke (`\|`, `—`, `(` or `)`). It stands for one deck |
 
@@ -56,6 +57,25 @@ removed.
 
 **Remove a deck** gives the same list as removing all its cards.
 
+**Switch decks**
+
+1. One deck of the pool is marked as ready.
+2. **Switch** to another deck of the same pool lists what to do:
+
+| The card is in | To do |
+|---|---|
+| Both decks | Keep it in the deck |
+| The ready deck only, shared | Take out, to the pool box |
+| The ready deck only, solo | Take out, to its deck's box |
+| The new deck only, shared | Add, from the pool box |
+| The new deck only, solo | Add, from the new deck's box |
+
+3. Basic lands show how many to add or take out of each.
+4. **Done** makes the new deck the ready one.
+
+Taking the ready deck apart gives the same list with no new deck. Without a ready deck, **Switch** lists all the new
+deck's cards.
+
 ## Rules
 
 **Pools and decks**
@@ -73,8 +93,8 @@ removed.
   counted.
 - Any printing counts.
 - Basic lands are not marked. They stay in one stack, and the Hub shows how many of each to keep.
-- A commander stays in its deck's box with only that deck's mark, as the legend. If another deck in the pool uses
-  the same card, that takes another copy.
+- A commander is shared like any other card, with one copy. It always carries its own deck's mark, even when it is
+  solo, and the Hub shows which deck it leads.
 
 **Marks and colours**
 
@@ -85,6 +105,13 @@ removed.
 - Once **Done** is used, a deck's mark and colour are fixed while it stays in the pool. Moving to another pool keeps
   the mark if it is free there.
 - Marks are optional. Pools, boxes and moves work without them.
+
+**Ready deck**
+
+- A pool has one ready deck or none.
+- While a deck is ready, every list says which of the cards it names are in that deck.
+- For a second deck at the same time, the Hub lists its cards that are in the ready one. Two full decks every time need
+  two pools.
 
 **To-do lists**
 
@@ -97,7 +124,7 @@ removed.
 
 - **Hub**: the pools, each with its decks, its counts, and a badge when something needs updating.
 - **Pool**: its decks with mark, colour and state (**Not marked**, **Marked**, **N changes**), then the lists:
-  shared, solo, missing, basic lands.
+  shared, solo, missing, basic lands. It shows the ready deck, with **Switch**.
 - **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
 
 ## Check against real decks
@@ -106,20 +133,22 @@ Five current decks in one pool, counted on 2026-12-26: 500 deck slots need **344
 carrying 217 marks, 14 shared basic lands and 253 solo cards. Nothing is missing, and 63 owned copies become spare,
 16 of them basics.
 
-With one copy of each card, usually only one deck per pool can be built at a time.
+With one copy of each card, usually only one deck per pool can be ready at a time. Switching from Aminatou to Tivit
+keeps 46 cards, moves 23 to or from the pool box, and swaps the solo cards as stacks. Very different decks keep far
+fewer: Aminatou to Karn keeps 8.
 
 ## First build
 
 1. One pool: add a deck, its mark and colour, the to-do list and **Done**.
-2. The notice for a new deck version, and updating the pool with it.
-3. Several pools, moving and removing decks, and undo.
+2. The ready deck and **Switch**.
+3. The notice for a new deck version, and updating the pool with it.
+4. Several pools, moving and removing decks, and undo.
 
 ## Later
 
-- Build and put-away lists for one deck
 - Looking up a card to see its box and marks
 - Printing or copying a list
-- Lending, and which deck is built right now
+- Lending
 - Suggesting which decks should share a pool
 
 ## For the plan
