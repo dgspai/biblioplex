@@ -2,9 +2,11 @@
 
 **Status: approved on 2026-12-26. Nothing is built.**
 
-The Hub is a page, opened from Decks, for decks that share one copy of each card. It says which cards are
-shared, which mark each one carries, and what to change on the real cards when a deck is added, updated or
-removed.
+The Hub is a page, opened from Decks, for decks that share cards instead of each having its own copies. It says
+which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,
+updated or removed.
+
+Commander is the focus, but nothing here depends on it: a pool can hold decks of any format, or of several.
 
 ## Names
 
@@ -83,12 +85,23 @@ deck's cards.
 - There can be several pools. The main one opens first.
 - A deck is in one pool or none, and the user picks which decks go in.
 - A deck to keep whole, such as a precon, can have a pool of its own: all its cards are solo.
-- Sideboards are ignored. Deleting a deck that is in a pool warns first.
+- A sideboard counts as part of the deck, except in Commander, where it is ignored.
+- Deleting a deck that is in a pool warns first.
 
 **Copies**
 
 - A pool needs as many copies of a card as the deck that uses most of them: one for most cards, five Islands if
   its decks run 2, 3, 4 and 5.
+- Shared and solo are decided for each copy. The first copy is for every deck that uses the card, the second for the
+  decks that use two or more, and so on. A copy that only one deck needs is solo: unmarked, in that deck's box.
+- Lists say how many copies: "add the mark to 2 of the 4 copies".
+
+| Lightning Bolt | Needs | Copy 1 | Copy 2 | Copies 3 and 4 |
+|---|---|---|---|---|
+| Modern deck | 4 | Mark | Mark | In its box, unmarked |
+| Pauper deck | 2 | Mark | Mark | |
+| Commander deck | 1 | Mark | | |
+
 - Each pool needs its own copies. Missing and spare are counted across all pools. Decks outside pools are not
   counted.
 - Any printing counts.
@@ -100,6 +113,7 @@ deck's cards.
 
 - No two decks in a pool have the same mark.
 - The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
+  A deck without a commander uses the colours of its cards.
 - The suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
   It is only a suggestion.
 - Once **Done** is used, a deck's mark and colour are fixed while it stays in the pool. Moving to another pool keeps
@@ -133,7 +147,7 @@ Five current decks in one pool, counted on 2026-12-26: 500 deck slots need **344
 carrying 217 marks, 14 shared basic lands and 253 solo cards. Nothing is missing, and 63 owned copies become spare,
 16 of them basics.
 
-With one copy of each card, usually only one deck per pool can be ready at a time. Switching from Aminatou to Tivit
+Because decks share cards, usually only one deck per pool can be ready at a time. Switching from Aminatou to Tivit
 keeps 46 cards, moves 23 to or from the pool box, and swaps the solo cards as stacks. Very different decks keep far
 fewer: Aminatou to Karn keeps 8.
 
@@ -153,6 +167,8 @@ fewer: Aminatou to Karn keeps 8.
 
 ## For the plan
 
+- Store how many of each card a deck needs, never a yes or no, and read the deck's format to decide whether its
+  sideboard counts.
 - Decklists are stored per version, so a pool can keep a version number for each deck and work out the lists from it.
   Missing cards and undo need a little more stored.
 - The order of the 56 spots exists only in the stencil's `generate.py`. The app needs its own copy.
