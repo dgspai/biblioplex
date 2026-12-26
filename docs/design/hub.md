@@ -95,6 +95,7 @@ deck's cards.
 - Shared and solo are decided for each copy. The first copy is for every deck that uses the card, the second for the
   decks that use two or more, and so on. A copy that only one deck needs is solo: unmarked, in that deck's box.
 - Lists say how many copies: "add the mark to 2 of the 4 copies".
+- The tables under **Main path** apply to each copy. Going from 2 copies to 4 is two cards added; from 4 to 2, two removed.
 
 | Lightning Bolt | Needs | Copy 1 | Copy 2 | Copies 3 and 4 |
 |---|---|---|---|---|
