@@ -14,4 +14,5 @@ the [README](../../README.md), [EDH guide](../edh-guide.md) and [changelog](../.
 | [zero-shot-classify-experiment.md](zero-shot-classify-experiment.md) | Zero-shot embedding classifier (killed). |
 | [embedding-model-experiment.md](embedding-model-experiment.md) | Swapping the embedding model (killed). |
 | [experiments.md](experiments.md) | Running register of all experiments with verdicts. |
+| [hub.md](hub.md) | Spec for the Hub: pools of decks that share one copy of each card. |
 | [archive/index.md](archive/index.md) | Retired process docs and the old work log. |
