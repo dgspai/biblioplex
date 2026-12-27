@@ -289,6 +289,8 @@ async def overview(conn: _Connection) -> dict[str, Any]:
             "identity": marks.RING[e["spot"] - 1],
             "state": deck_state,
             "ready": deck_id in ready,
+            # Only a retired mark can outlive its deck.
+            "deleted": deck_state == "retired" and await store.get_deck(conn, deck_id) is None,
             "cards": cards,
             "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in e["commanders"]

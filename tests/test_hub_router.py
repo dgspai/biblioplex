@@ -418,3 +418,12 @@ async def test_changing_a_mark_unticks_the_rows_that_draw_it(
     draft = (await call(app, "PUT", "/hub/draft", moved)).json()
     for action in draft["actions"]:
         assert action["ticked"] is all(m["deck_id"] != A for m in action["marks"]), action["name"]
+
+
+@pytest.mark.asyncio
+async def test_a_retired_mark_says_when_its_deck_is_gone(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    await done(app, retired=(A,))
+    del fake.decks[A]
+    hub = (await call(app, "GET", "/hub")).json()
+    assert [d["deleted"] for d in hub["decks"]] == [True, False]
