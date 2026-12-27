@@ -786,6 +786,7 @@ ul.cards .meta .foil { color: var(--accent); }
 .hub-bar h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); }
 .hub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; }
 a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: var(--radius-sm); text-decoration: none; }
+.hub-switch-pick { width: 9.5em; }
 .hub-counts { max-width: 360px; }
 ul.hub-counts li { display: flex; align-items: center; justify-content: space-between; margin: 0 -10px; font-variant-numeric: tabular-nums; }
 ul.hub-counts .help { font-size: var(--fs-sm); }
@@ -891,7 +892,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   :is(.cards-split, .decks-split) > * { grid-area: 2 / 1; min-height: 0; overflow-y: auto; border: 0; }
   .splitter { display: none; }
   .segments button, .deck-head .btn, .hub-split > .split-back,
-  .hub-split :is(.btn, .hub-name, .hub-row, .hub-fold > summary, .hub-group h3 label, .hub-choices span, input:not([type="checkbox"], [type="radio"])),
+  .hub-split :is(.btn, .hub-switch-pick, .hub-name, .hub-row, .hub-fold > summary, .hub-group h3 label, .hub-choices span, input:not([type="checkbox"], [type="radio"])),
   :is(#hubCardsForm, .hub-bar) :is(.btn, .chip, .icon-btn, select),
   dialog[id^="hub"] :is(.icon-btn, button, .hub-row, .hub-choices span, input:not([type="checkbox"], [type="radio"])),
   .hub-colours :is(input, button), .hub-colours + .btn { min-height: 44px; }

@@ -516,17 +516,29 @@ function _hubButton(action, label, kind = "", extra = "") {
   return `<button type="button" class="btn ${kind}" data-hub="${action}"${extra}>${escapeHtml(label)}</button>`;
 }
 
+// One possible deck is a button; several are a list, whose choice opens the Switch screen.
+function _hubSwitchPick(way, ids, names) {
+  if (ids.length < 2) {
+    return ids.map((id) => _hubButton("switch", `Switch ${way} ${names[id]}`, "", ` data-way="${way}" data-switch="${escapeHtml(id)}"`)).join("");
+  }
+  return `<select class="hub-switch-pick" data-way="${way}" aria-label="Switch ${way}"><option value="">Switch ${way}…</option>`
+    + `${ids.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(names[id])}</option>`).join("")}</select>`;
+}
+
+function _hubSwitchWith(way, id) {
+  return _hubGo("switch", way === "from" ? { from: id, to: _hubDeck } : { from: _hubDeck, to: id });
+}
+
 function _hubDeckHtml(d) {
   const names = _hubNames();
   const readyIds = _hubData.ready.map((r) => r.deck_id);
   const buttons = [];
-  if (d.state === "marked" && d.ready) buttons.push(_hubButton("apart", "Take apart", "btn--primary"));
-  else if (d.state === "marked") {
+  if (d.state === "marked" && d.ready) {
+    const others = _hubData.decks.filter((o) => o.state === "marked" && !o.ready).map((o) => o.deck_id);
+    buttons.push(_hubButton("apart", "Take apart", "btn--primary"), _hubSwitchPick("to", others, names));
+  } else if (d.state === "marked") {
     buttons.push(_hubButton("build", "Build", "btn--primary"));
-    for (const id of readyIds) {
-      const label = readyIds.length > 1 ? `Switch from ${names[id]}` : "Switch to";
-      buttons.push(_hubButton("switch", label, "", ` data-from="${escapeHtml(id)}"`));
-    }
+    buttons.push(_hubSwitchPick("from", readyIds, names));
     buttons.push(_hubButton("retire", "Retire", "btn--ghost"));
   } else if (d.state === "not_marked") {
     buttons.push(_hubButton("todo", "To do", "btn--primary"), _hubButton("remove", "Remove", "btn--ghost"));
@@ -1174,7 +1186,7 @@ async function _hubClick(e) {
   else if (action === "start") await _hubEdit({});
   else if (action === "build") await _hubGo("switch", { to: id });
   else if (action === "apart") await _hubGo("switch", { from: id });
-  else if (action === "switch") await _hubGo("switch", { from: btn.dataset.from, to: id });
+  else if (action === "switch") await _hubSwitchWith(btn.dataset.way, btn.dataset.switch);
   else if (action === "retire") await _hubEdit({ retire: [id] });
   else if (action === "readd") await _hubEdit({ add: [id] });
   else if (action === "remove") await _hubEdit({ remove: [id] }, false);
@@ -1191,6 +1203,8 @@ function _hubChange(e) {
     _hubFilter[box.id === "hubDeckSel" ? "deck" : "section"] = box.value;
     _hubRenderCards();
     _syncUrl();
+  } else if (box.matches(".hub-switch-pick")) {
+    if (box.value) _hubSwitchWith(box.dataset.way, box.value);
   } else if (box.id === "hubSwapSort") {
     hubSortEl.value = box.value;
     hubSortEl.dispatchEvent(new Event("change", { bubbles: true }));

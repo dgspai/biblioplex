@@ -463,3 +463,16 @@ def test_a_solo_card_shows_its_decks_tag_without_the_ink_fill(tmp_path: Path) ->
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}, false))));")
     assert solo.count("9 |") == 1 and "no-ink" in solo
     assert shared.count("9 |") == 1 and "no-ink" not in shared
+
+
+def test_switch_is_a_list_when_several_decks_are_possible(tmp_path: Path) -> None:
+    got = _node(tmp_path, "const escapeHtml = String;" + _fn("_hubButton") + _fn("_hubSwitchPick")
+                + "const n = { a: 'Aminatou', k: 'Karn' };"
+                "console.log(JSON.stringify([[], ['a'], ['a', 'k']].map((i) => _hubSwitchPick('from', i, n))));")
+    none, one, several = got
+    assert none == ""
+    assert "<button" in one and "Switch from Aminatou" in one and 'data-switch="a"' in one
+    assert several.count("<option") == 3 and "<button" not in several
+    assert 'data-way="from"' in several and 'aria-label="Switch from"' in several
+    deck = _fn("_hubDeckHtml")
+    assert '_hubSwitchPick("from"' in deck and '_hubSwitchPick("to"' in deck
