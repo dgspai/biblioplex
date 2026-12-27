@@ -1,0 +1,290 @@
+"""Hub marks, the draft comparison and Switch: pure functions, no database."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from biblioplex.hub import marks
+from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, plan, switch
+
+RED = {"name": "red", "hex": "#ff0000"}
+CARDS = {
+    "bolt": Card("Lightning Bolt"),
+    "sol": Card("Sol Ring"),
+    "rift": Card("Cyclonic Rift"),
+    "tivit": Card("Tivit"),
+    "pako": Card("Pako"),
+    "haldan": Card("Haldan"),
+    "island": Card("Island", basic=True),
+}
+PLENTY = dict.fromkeys(CARDS, 99)
+
+
+def deck(deck_id: str, cards: dict[str, int], commanders: tuple[str, ...] = ()) -> Deck:
+    spot = "ABCDEFGH".index(deck_id) + 1
+    return Deck(deck_id, f"Deck {deck_id}", 1, spot, "|", RED, cards, commanders)
+
+
+def run(state: dict[str, Any], *decks: Deck, owned: dict[str, int] | None = None) -> Any:
+    return plan(state, list(decks), CARDS, PLENTY if owned is None else owned)
+
+
+def moves(result: Any) -> list[tuple[Any, ...]]:
+    """(card, copies, from, to, marks drawn, new sleeve)"""
+    def place(p: dict[str, Any]) -> str:
+        return f"solo:{p['deck_id']}" if p["place"] == "solo" else p["place"]
+
+    return [
+        (a["oracle_id"], a["copies"], place(a["from"]), place(a["to"]),
+         "".join(m["deck_id"] for m in a["marks"]), a["new_sleeve"])
+        for a in result.actions
+    ]
+
+
+def copies(state: dict[str, Any], oracle_id: str) -> list[tuple[Any, ...]]:
+    return [
+        (c["copy"], c["place"], c["deck_id"], "".join(c["marks"]))
+        for c in state["copies"]
+        if c["oracle_id"] == oracle_id
+    ]
+
+
+def test_stencil_order_matches_the_printed_frame() -> None:
+    assert len(marks.RING) == 56 and len(set(marks.RING)) == 32
+    assert (marks.RING[8], marks.RING[23], marks.RING[39]) == ("WUB", "C", "URG")
+
+
+def test_suggestion_fills_a_spot_then_the_next_then_neighbours() -> None:
+    assert marks.suggest("WUB", set()) == (9, "|")
+    assert marks.suggest("WUB", {(9, "|")}) == (9, "—")
+    assert marks.suggest("WUB", {(9, s) for s in marks.STROKES}) == (10, "|")
+    full = {(spot, s) for spot in (9, 10) for s in marks.STROKES}
+    assert marks.suggest("WUB", full) == (8, "|")
+    assert marks.suggest("C", {(s, t) for s in range(1, 57) for t in marks.STROKES}) is None
+
+
+def test_identity_is_wubrg_ordered_and_colourless_is_c() -> None:
+    assert marks.identity(["G", "W"]) == "WG"
+    assert marks.identity([]) == "C"
+
+
+def test_first_deck_goes_solo_without_ink() -> None:
+    out = run(EMPTY_STATE, deck("A", {"sol": 1}))
+    assert moves(out) == [("sol", 1, "collection", "solo:A", "", False)]
+    assert copies(out.state, "sol") == [(1, "solo", "A", "")]
+
+
+def test_solo_card_used_twice_gets_both_marks_and_moves_to_shared() -> None:
+    a = deck("A", {"sol": 1})
+    first = run(EMPTY_STATE, a)
+    out = run(first.state, a, deck("B", {"sol": 1}))
+    assert moves(out) == [("sol", 1, "solo:A", "shared", "AB", False)]
+    assert copies(out.state, "sol") == [(1, "shared", None, "AB")]
+
+
+def test_card_already_shared_only_gets_the_new_mark() -> None:
+    a, b, c = (deck(i, {"sol": 1}) for i in "ABC")
+    out = run(run(EMPTY_STATE, a, b).state, a, b, c)
+    assert moves(out) == [("sol", 1, "shared", "shared", "C", False)]
+
+
+def test_unchanged_decks_give_an_empty_list() -> None:
+    decks = (deck("A", {"sol": 1, "island": 3, "tivit": 1}, ("tivit",)), deck("B", {"sol": 2}))
+    state = run(EMPTY_STATE, *decks).state
+    again = run(state, *decks)
+    assert again.actions == [] and again.state == state
+
+
+def test_card_with_old_ink_stays_shared_and_gets_the_new_mark() -> None:
+    a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
+    retired = run(run(EMPTY_STATE, a, b).state)
+    assert retired.actions == []  # retiring draws nothing
+    out = run(retired.state, deck("C", {"sol": 1}))
+    assert moves(out) == [("sol", 1, "shared", "shared", "C", False)]
+    assert copies(out.state, "sol") == [(1, "shared", None, "ABC")]
+
+
+def test_commander_is_inked_and_shared_alone() -> None:
+    out = run(EMPTY_STATE, deck("A", {"tivit": 1}, ("tivit",)))
+    assert moves(out) == [("tivit", 1, "collection", "shared", "A", False)]
+
+
+def test_two_commanders_both_get_the_mark() -> None:
+    out = run(EMPTY_STATE, deck("A", {"pako": 1, "haldan": 1}, ("pako", "haldan")))
+    assert moves(out) == [
+        ("haldan", 1, "collection", "shared", "A", False),
+        ("pako", 1, "collection", "shared", "A", False),
+    ]
+
+
+def test_lightning_bolt_table() -> None:
+    out = run(
+        EMPTY_STATE, deck("A", {"bolt": 4}), deck("B", {"bolt": 2}), deck("C", {"bolt": 1})
+    )
+    assert copies(out.state, "bolt") == [
+        (1, "shared", None, "ABC"), (2, "shared", None, "AB"),
+        (3, "solo", "A", ""), (4, "solo", "A", ""),
+    ]
+    assert moves(out) == [
+        ("bolt", 1, "collection", "shared", "ABC", False),
+        ("bolt", 1, "collection", "shared", "AB", False),
+        ("bolt", 2, "collection", "solo:A", "", False),
+    ]
+    assert {a["of"] for a in out.actions} == {4}
+
+
+def test_two_to_four_to_two_copies_across_retire_and_readd() -> None:
+    other = deck("B", {"bolt": 2})
+    two = run(EMPTY_STATE, deck("A", {"bolt": 2}), other)
+    without = run(two.state, other)
+    four = run(without.state, deck("A", {"bolt": 4}), other)
+    assert moves(four) == [("bolt", 2, "collection", "solo:A", "", False)]
+    gone = run(four.state, other)
+    assert moves(gone) == [("bolt", 2, "solo:A", "collection", "", False)]
+    back = run(gone.state, deck("A", {"bolt": 2}), other)
+    assert back.actions == []
+
+
+def test_retire_keeps_ink_drops_solo_and_readding_returns_the_mark() -> None:
+    a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
+    state = run(EMPTY_STATE, a, b).state
+    retired = run(state, b)
+    assert moves(retired) == [("rift", 1, "solo:A", "collection", "", False)]
+    assert copies(retired.state, "sol") == [(1, "shared", None, "AB")]
+    assert [(d["deck_id"], d["retired"], d["spot"]) for d in retired.state["decks"]] == [
+        ("A", True, 1), ("B", False, 2),
+    ]
+    back = run(retired.state, a, b)
+    assert moves(back) == [("rift", 1, "collection", "solo:A", "", False)]
+    assert not any(d["retired"] for d in back.state["decks"])
+
+
+def test_readd_with_changed_list_needs_a_new_sleeve_without_retired_marks() -> None:
+    a, b, c, d = (deck(i, {"sol": 1}) for i in "ABCD")
+    state = run(run(EMPTY_STATE, a, b, c, d).state, b, c).state  # D and A retired
+    out = run(state, deck("A", {"rift": 1}), b, c)
+    assert ("sol", 1, "shared", "shared", "BC", True) in moves(out)
+    assert copies(out.state, "sol") == [(1, "shared", None, "BC")]
+
+
+def test_new_sleeve_to_the_one_other_deck_or_to_the_collection() -> None:
+    a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
+    both = run(EMPTY_STATE, a, b).state
+    one_left = run(run(both, b).state, deck("A", {}), b)
+    assert moves(one_left) == [("sol", 1, "shared", "solo:B", "", True)]
+    none_left = run(run(both).state, deck("A", {}))
+    assert moves(none_left) == [("sol", 1, "shared", "collection", "", True)]
+
+
+def test_new_sleeve_keeps_the_mark_of_a_commander() -> None:
+    a = deck("A", {"tivit": 1})
+    b = deck("B", {"tivit": 1}, ("tivit",))
+    state = run(run(EMPTY_STATE, a, b).state, b).state
+    out = run(state, deck("A", {}), b)
+    assert moves(out) == [("tivit", 1, "shared", "shared", "B", True)]
+
+
+def test_unused_inked_cards_stay_in_shared() -> None:
+    a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
+    out = run(run(EMPTY_STATE, a, b).state)
+    assert copies(out.state, "sol") == [(1, "shared", None, "AB")]
+    assert out.actions == []
+
+
+def test_missing_is_not_saved_and_becomes_work_once_owned() -> None:
+    a, b = deck("A", {"sol": 1, "bolt": 3}), deck("B", {"sol": 1})
+    short = run(EMPTY_STATE, a, b, owned={"bolt": 1})
+    assert [(m["oracle_id"], m["copies"], m["deck_ids"]) for m in short.missing] == [
+        ("bolt", 2, ["A"]), ("sol", 1, ["A", "B"]),
+    ]
+    assert copies(short.state, "sol") == [] and len(copies(short.state, "bolt")) == 1
+    still = run(short.state, a, b, owned={"bolt": 1})
+    assert still.actions == [] and still.missing == short.missing
+    bought = run(short.state, a, b, owned={"bolt": 3, "sol": 1})
+    assert moves(bought) == [
+        ("sol", 1, "collection", "shared", "AB", False),
+        ("bolt", 2, "collection", "solo:A", "", False),
+    ]
+    assert bought.missing == []
+
+
+def test_basics_are_counted_never_marked() -> None:
+    a, b = deck("A", {"island": 5}), deck("B", {"island": 2})
+    out = run(EMPTY_STATE, a, b)
+    assert moves(out) == [("island", 5, "collection", "shared", "", False)]
+    assert out.state["copies"] == []
+    assert out.state["basics"] == [{"oracle_id": "island", "name": "Island", "qty": 5}]
+    less = run(out.state, b)
+    assert moves(less) == [("island", 3, "shared", "collection", "", False)]
+    short = run(EMPTY_STATE, a, owned={"island": 1})
+    assert short.state["basics"][0]["qty"] == 1
+    assert short.missing[0]["copies"] == 4
+
+
+def test_several_decks_in_one_draft_handle_each_card_once() -> None:
+    a = deck("A", {"sol": 1})
+    state = run(EMPTY_STATE, a).state
+    out = run(state, a, deck("B", {"sol": 1}), deck("C", {"sol": 1}))
+    assert moves(out) == [("sol", 1, "solo:A", "shared", "ABC", False)]
+
+
+def test_keys_are_stable_and_unique_and_order_groups_by_place() -> None:
+    a, b = deck("A", {"sol": 1}), deck("B", {"rift": 1})
+    state = run(EMPTY_STATE, a, b).state
+    wanted = (a, b, deck("C", {"sol": 1, "rift": 1, "bolt": 1}))
+    out = run(state, *wanted)
+    assert [x["key"] for x in out.actions] == [x["key"] for x in run(state, *wanted).actions]
+    assert len({x["key"] for x in out.actions}) == 3
+    assert [(x["from"]["place"], x["from"]["deck_id"]) for x in out.actions] == [
+        ("collection", None), ("solo", "A"), ("solo", "B"),
+    ]
+
+
+def _built(*decks: Deck) -> dict[str, Any]:
+    return run(EMPTY_STATE, *decks).state
+
+
+def _items(result: Any) -> set[tuple[Any, ...]]:
+    return {(i["oracle_id"], i["action"], i["place"], i["copies"]) for i in result.items}
+
+
+A = deck("A", {"sol": 1, "rift": 1, "bolt": 1, "island": 5})
+B = deck("B", {"sol": 1, "bolt": 1, "tivit": 1, "island": 3}, ("tivit",))
+C = deck("C", {"sol": 1, "island": 4})
+
+
+def test_switch_between_two_decks() -> None:
+    state = _built(A, B)
+    held = switch(state, None, A, CARDS, {}).held
+    out = switch(state, "A", B, CARDS, {"A": held})
+    assert _items(out) == {
+        ("sol", "keep", "shared", 1), ("bolt", "keep", "shared", 1),
+        ("island", "keep", "shared", 3), ("island", "take_out", "shared", 2),
+        ("rift", "take_out", "solo", 1), ("tivit", "add", "shared", 1),
+    }
+    assert out.held == {"sol": 1, "bolt": 1, "tivit": 1, "island": 3}
+
+
+def test_switch_build_only_and_take_apart_only() -> None:
+    state = _built(A, B)
+    build = switch(state, None, A, CARDS, {})
+    assert _items(build) == {
+        ("sol", "add", "shared", 1), ("bolt", "add", "shared", 1),
+        ("rift", "add", "solo", 1), ("island", "add", "shared", 5),
+    }
+    apart = switch(state, "A", None, CARDS, {"A": build.held})
+    assert _items(apart) == {
+        ("sol", "take_out", "shared", 1), ("bolt", "take_out", "shared", 1),
+        ("rift", "take_out", "solo", 1), ("island", "take_out", "shared", 5),
+    }
+    assert apart.held == {}
+
+
+def test_switch_leaves_cards_in_another_ready_deck() -> None:
+    state = _built(A, B, C)
+    ready = {"A": switch(state, None, A, CARDS, {}).held}
+    out = switch(state, None, C, CARDS, ready)
+    blocked = {i["oracle_id"]: i for i in out.items if i["action"] == "in_ready_deck"}
+    assert blocked["sol"]["ready_decks"] == ["A"] and blocked["sol"]["copies"] == 1
+    assert blocked["island"]["copies"] == 4  # the stack holds 5 and A has them all
+    assert out.held == {}

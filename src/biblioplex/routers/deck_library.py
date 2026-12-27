@@ -29,6 +29,7 @@ from biblioplex.decklist.sections import parse_sections
 from biblioplex.decks import service as deck_service
 from biblioplex.errors import ErrorEnvelope
 from biblioplex.errors import scryfall_error as _scryfall_error
+from biblioplex.hub import service as hub_service
 from biblioplex.routers.cards import get_read_engine
 from biblioplex.routers.decks import DECKLIST_MAX_LEN
 from biblioplex.routers.decks._common import _analyze_pipeline
@@ -870,7 +871,8 @@ async def update_deck(
     description=(
         "Removes the deck and every version it has ever had, via "
         "`ON DELETE CASCADE`. This is not recoverable — download any version "
-        "worth keeping first. Errors: 404 `not_found`. "
+        "worth keeping first. A deck in the Hub is retired there, so its mark "
+        "is not reused. Errors: 404 `not_found`. "
         "Auto-registered as MCP tool `delete_deck`."
     ),
     responses={404: _ERROR_RESPONSE},
@@ -885,6 +887,7 @@ async def delete_deck(
     if not _is_uuid(deck_id):
         return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
     async with engine.begin() as conn:
+        await hub_service.retire_deleted_deck(conn, deck_id)
         deleted = await deck_service.delete_deck(conn, deck_id)
     if not deleted:
         return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")

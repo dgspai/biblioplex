@@ -35,7 +35,7 @@ def test_dependencies_survive_as_tooltips() -> None:
 def test_sections_are_groups_not_a_card_grid() -> None:
     pane = _pane()
     assert "settings-grid" not in pane and "settings-card" not in pane
-    assert pane.count('class="settings-group"') == 3
+    assert pane.count('class="settings-group"') == 4
 
 
 def test_status_lines_sit_inside_their_form() -> None:

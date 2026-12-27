@@ -1,0 +1,269 @@
+# Hub: sharing cards between decks
+
+**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 3 of the First build are built.**
+
+The Hub is its own section, next to Decks, for decks that share cards instead of each having its own copies. It says
+which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,
+updated or retired.
+
+It replaces a system where a shared card has one mark and every other deck holds a placeholder that is swapped by
+hand. The slow part there is hunting for cards one at a time. A feature belongs here if it saves searching, or saves
+work when building a new deck.
+
+Commander is the focus, but nothing here depends on it: a pool can hold decks of any format, or of several.
+
+## Names
+
+| Name | Meaning |
+|---|---|
+| **Hub** | The page |
+| **Pool** | A group of decks that share cards, and the box that holds them all |
+| **Mark** | A spot (1 to 56) and a stroke (`\|`, `—`, `(` or `)`). It stands for one deck |
+| **Shared** | The section for every card with ink on it, plus the basic lands |
+| **Solo** | The section for cards without ink, with a divider for each deck |
+| **Ready** | The section for decks that are put together to play |
+| **Missing card** | A deck needs it and there is no copy left for this pool |
+| **Spare copy** | Owned, but no pool needs it |
+| **Retired mark** | The mark of a deck that was taken out of the pool. It stays on the cards and is not given to another deck |
+| **Version** | A saved state of the pool |
+| **Draft** | A planned change to the pool, with its to-do list |
+
+## The box
+
+The pool is one box, a Gamegenic Game's Lair that holds 600 double-sleeved cards. It will probably go to game night,
+so changing decks has to be fast at the table.
+
+| Section | Holds | Arranged |
+|---|---|---|
+| **Shared** | Every card with ink, and the basic lands | One group, basic lands at the end |
+| **Solo** | Cards without ink, each used by one deck | A divider for each deck |
+| **Ready** | Complete decks | One after another |
+
+- **Build a deck**: its Solo cards, its marked cards from Shared, and its basic lands.
+- **Put it away**: cards with ink and basic lands go to Shared, the rest behind the deck's Solo divider.
+
+Two AFIING 200 boxes, for two decks each, are another place for ready decks when the big box stays at home.
+
+## Main path
+
+Every change to a pool is a draft. The to-do list is the difference between the draft and the current version, and
+**Done** saves the draft as the new version.
+
+**Add a deck**
+
+A draft can hold several added decks. Each card is then handled once, with all its new marks.
+
+1. Build the deck as today, then choose **Add to pool**.
+2. The Hub suggests a mark, and the user picks one of the pool's pen colours. Both can be changed.
+3. The draft shows the size of the job: marks to draw, cards to move, cards missing. It can be discarded.
+4. The to-do list says what to do with each card:
+
+| The card is | To do |
+|---|---|
+| In Shared | Add the mark |
+| In another deck's Solo cards | Draw both marks, move it to Shared |
+| In the collection, without ink | Put it behind this deck's Solo divider |
+| In the collection, with old ink | Add the mark, put it in Shared |
+| This deck's commander | Draw the mark, put it in Shared |
+| Missing | Buy it, or change the deck |
+
+5. **Done** records that the real cards now match.
+
+**Update a deck**
+
+1. A pool keeps the version of each deck it was last given. When a deck gets a new version with different
+   cards, the Hub shows a notice: "Tivit has a new version: 4 cards to update", with **Review** and **Later**.
+2. **Review** shows the changes. **Update pool** makes a draft fixed to that version, so further edits cannot change
+   the list halfway. A newer version gives a new notice after **Done**.
+3. **Later** leaves a badge. The pool keeps using the version it has.
+4. Added cards follow the table above. For removed cards:
+
+| The card | To do |
+|---|---|
+| Has ink, other decks still use it | New inner sleeve with only their marks, back to Shared |
+| Has ink, one other deck still uses it | New inner sleeve without marks, to that deck's Solo cards |
+| Has ink, no other deck uses it | New inner sleeve without marks, back to the collection |
+| Has no ink | Back to the collection |
+
+A swapped card needs a new sleeve because the deck is still in use, and its mark would bring the wrong card.
+A single other deck keeps its mark, and the card stays in Shared, if the card is that deck's commander.
+
+**Retire a deck**
+
+1. Its mark stays on the cards and is not given to another deck in the pool. Nothing is drawn or re-sleeved.
+2. Its Solo cards go back to the collection. Its marked cards stay in Shared, even when only one deck, or none, still
+   uses them. The Hub shows the ones no deck uses, so they can be taken out for space.
+3. Adding the deck again brings its mark back. Only cards that changed since then need work.
+
+A new deck being tried out is an ordinary deck: mark it, and retire it if it does not work out.
+
+**Switch decks**
+
+1. **Switch** takes one ready deck apart and builds another deck of the same pool:
+
+| The card is in | To do |
+|---|---|
+| Both decks | Keep it in the deck |
+| The old deck only, with ink | Take out, to Shared |
+| The old deck only, without ink | Take out, behind its Solo divider |
+| The new deck only, with ink | Add, from Shared |
+| The new deck only, without ink | Add, from its Solo cards |
+
+2. Basic lands show how many to add or take out of each.
+3. **Done** makes the new deck the ready one.
+
+Taking a deck apart gives the same list with no new deck, and building one gives it with no old deck.
+
+## Rules
+
+**Pools and decks**
+
+- There can be several pools. The main one opens first.
+- A deck is in one pool or none, and the user picks which decks go in.
+- A sideboard counts as part of the deck, except in Commander, where it is ignored.
+- Deleting a deck that is in a pool warns first, and retires its mark.
+
+**Copies**
+
+- A pool needs as many copies of a card as the deck that uses most of them: one for most cards, five Islands if
+  its decks run 2, 3, 4 and 5.
+- Each copy is decided on its own. The first copy is for every deck that uses the card, the second for the decks that
+  use two or more, and so on.
+- Lists say how many copies: "add the mark to 2 of the 4 copies".
+- The tables under **Main path** apply to each copy. Going from 2 copies to 4 is two cards added; from 4 to 2, two
+  removed.
+
+| Lightning Bolt | Needs | Copy 1 | Copy 2 | Copies 3 and 4 |
+|---|---|---|---|---|
+| Modern deck | 4 | Mark | Mark | Solo, no mark |
+| Pauper deck | 2 | Mark | Mark | |
+| Commander deck | 1 | Mark | | |
+
+- Each pool needs its own copies. Missing and spare are counted across all pools. Decks outside pools are not
+  counted.
+- Any printing counts.
+
+**Ink**
+
+- Every card with ink lives in Shared, even if only one deck uses it now. Cards can then be sorted by eye.
+- A card gets ink when a second deck uses it, or when it is a commander. The commander always carries its own deck's
+  mark, and the Hub shows which deck it leads.
+- A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
+- The Hub remembers every mark on each copy, retired ones included.
+- Basic lands never get ink. They stay in one stack, and the Hub shows how many of each to keep.
+
+**Marks and colours**
+
+- No two decks in a pool have the same mark, counting retired ones.
+- The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
+  A deck without a commander uses the colours of its cards. When all of them are taken, it is the nearest free spot.
+- The pen colours, how many and which, are set in Settings. A new pool starts with those, and can then change its own.
+  They start as red, orange, yellow and violet. Changing the list does not change decks that are already marked.
+- Later, the suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
+  It is only a suggestion.
+- Once **Done** is used, a deck's mark and colour are fixed in that pool. Moving to another pool retires the mark in
+  the old one, and keeps the same mark in the new one if it is free there.
+
+**Versions**
+
+- A version records the decks in the pool, the version of each deck, their marks and colours, and the retired marks.
+- Versions are kept in order, with no branches, because the real cards can only be in one state. The history shows
+  what changed in each.
+- A pool has one draft at a time. Discarding it warns first if any card is ticked.
+- Going back makes a draft that leads to an earlier version, and **Done** saves it as a new one. Nothing in the history
+  is lost. Ink cannot be erased: a deck that leaves this way is retired.
+- Getting rid of one deck is **Retire**, not going back, which would also undo later changes to other decks.
+- Which decks are ready is not part of a version. It can change several times a night.
+
+**Ready decks**
+
+- Several decks can be ready. The Hub shows which cards two of them both need. For each one the user can use another
+  copy, replace it, or leave it out.
+- Every list says which of its cards are in a ready deck.
+
+**To-do lists**
+
+- They compare with the last **Done**, so several deck versions in a row give one list with the final difference.
+- Cards can be ticked while working. Ticks only keep the place; **Done** is what saves.
+- Missing cards do not block **Done**. They stay on the list until a copy is owned.
+
+**While building a deck**
+
+- Each card shows where it is: Shared, Solo and whose, Ready and in which deck, free, or missing.
+- The total shows how much of the new deck the pool already has.
+
+## Pages
+
+Navigation goes pool, deck, card. There is one pool for now, so there is no pool picker.
+
+- **Hub**: the pool and its decks, with a search field for any card of the pool by part of its name.
+- **Pool**: titled with its name. Its decks with mark and state, then the cards by section and the missing ones.
+- **Deck**: its mark, then **Shared**, **Solo** and **Basic lands** with that deck's own quantities. A commander is
+  labelled.
+- **Card**: a preview opened from any card name. One card drawn with all its marks at their spots, as an outline or
+  over the card image, with where the card is and which decks use it. The outline has the stencil's spot numbers.
+  Marks still to draw have a dashed ring.
+- **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
+
+Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
+Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.
+
+## Check against real decks
+
+Five current decks in one pool, counted on 2026-12-26: 500 deck slots need **344** cards. Nothing is missing, and 63
+owned copies become spare, 16 of them basic lands.
+
+| Section | Cards | Marks |
+|---|---|---|
+| Shared: used by two or more decks | 77 | 217 |
+| Shared: commanders, six because one deck has two | 6 | 6 |
+| Shared: basic lands | 18 | |
+| Solo | 243 | |
+| **Total** | **344** | **223** |
+
+That leaves room for 256 more in the box.
+
+Switching from Aminatou to Tivit keeps 46 cards and 4 basic lands, moves 25 to or from Shared, and swaps the Solo cards as stacks. Very
+different decks keep far fewer, and are easier to have ready together: Aminatou and Karn have 8 cards in common.
+
+## Plan
+
+The marks are tested before the Hub is built, because a few decks can be marked from a plain list.
+
+1. Print the stencil and the test strip, and try the pens on a sleeve: does the ink rub off, and can it be read?
+2. Pick three decks that are played but rarely change, and that share a good number of cards. With only two, every
+   shared card carries both marks, so telling the marks apart is never tested. Mark them from a list made from
+   the saved decks. A deck outside the trial that uses one of those cards keeps its placeholder, which now points to
+   the pool.
+3. Switch between them a few times, and time it against the current system.
+4. Correct this spec with what the trial showed, then build **First build**, one step at a time.
+5. Test each step with the same three decks. In the end that includes updating one of them, and adding a new deck
+   and retiring it.
+
+## First build
+
+1. One pool, with versions: add a deck, its mark and colour, the to-do list and **Done**.
+2. Ready decks and **Switch**.
+3. Retiring a deck, and adding it again.
+4. Where each card is, while building a deck.
+5. The notice for a new deck version, and updating the pool with it.
+
+Then: the history and going back, the cards two ready decks both need, several pools, and colour suggestions.
+
+## Later
+
+- Precons, and other decks to keep whole
+- Trying a deck without marking it, if marking every new deck turns out to be tiring
+- Printing or copying a list
+- Lending
+- Suggesting which decks should share a pool
+
+## For the plan
+
+- Store how many of each card a deck needs, never a yes or no, and read the deck's format to decide whether its
+  sideboard counts.
+- Decklists are stored per version, so a pool version can keep a version number for each deck and work out the lists
+  from it. The marks on each copy have to be stored, because retired marks and new sleeves cannot be worked out from
+  the decks. Missing cards need a little more stored too.
+- The order of the 56 spots exists only in the stencil's `generate.py`. The app needs its own copy.
+- How to guess a deck's archetype. If there is no good way, ask the user and suggest nothing.

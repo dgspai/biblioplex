@@ -2,7 +2,7 @@
 
 ## Install on an AI agent (MCP)
 
-Biblioplex exposes its HTTP API as Model Context Protocol tools at `/mcp` (streamable HTTP transport, via `fastapi-mcp`): every route except `POST /admin/refresh` and `GET /health/live`, which is 86 tools. **22 of them write data**, including `delete_deck`, `clear_inventory_collection` and `clear_wishlist_collection`, so an MCP client can change or wipe your collection and deck library. One command to wire it into Claude Code against a running stack:
+Biblioplex exposes its HTTP API as Model Context Protocol tools at `/mcp` (streamable HTTP transport, via `fastapi-mcp`): every route except `POST /admin/refresh` and `GET /health/live`, which is 96 tools. **28 of them write data**, including `delete_deck`, `clear_inventory_collection` and `clear_wishlist_collection`, so an MCP client can change or wipe your collection and deck library. One command to wire it into Claude Code against a running stack:
 
 ```bash
 claude mcp add --transport http biblioplex http://localhost:8000/mcp
@@ -42,7 +42,7 @@ The tool contract (for contributors): every new endpoint's function name = its O
 
 ## Tools
 
-87 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
+96 tools, one per route, named after the route function. **Writes data?** "yes" means the tool changes stored state; "no (read-only compute)" is a `POST` that only computes over the body you send.
 
 By group:
 
@@ -53,6 +53,7 @@ By group:
 - **Deck library (20):** `create_deck`, `upload_deck`, `list_decks`, `get_deck`, `update_deck`, `delete_deck`, `evaluate_stored_deck`, `get_deck_shared_cards`, `list_deck_cards`, `get_deck_completion_plan`, `list_deck_folders`, `rename_deck_folder`, `add_deck_version`, `list_deck_versions`, `get_deck_version`, `download_deck_version`, `restore_deck_version`, `list_deck_branches`, `fork_deck`, `set_deck_head`
 - **Collection (17):** `sync_deckbox_inventory`, `upload_deckbox_inventory`, `list_inventory_cards`, `get_inventory_summary_stats`, `list_owned_oracle_ids`, `upsert_inventory_card`, `clear_inventory_collection`, `sync_wishlist_csv`, `upload_wishlist_csv`, `list_wishlist_cards`, `get_wishlist_summary_stats`, `list_wanted_oracle_ids`, `upsert_wishlist_card`, `clear_wishlist_collection`, `list_favorite_oracle_ids`, `add_favorite_card`, `remove_favorite_card`
 - **Import history (3):** `list_uploads_history`, `download_upload`, `delete_upload_row`
+- **Hub (9):** `get_hub`, `set_hub_colours`, `get_hub_draft`, `set_hub_draft`, `discard_hub_draft`, `tick_hub_draft`, `complete_hub_draft`, `get_hub_switch`, `switch_hub_decks`
 - **Health (1):** `health`
 
 Full list, in `tools/list` order:
@@ -146,6 +147,15 @@ Full list, in `tools/list` order:
 | 85 | `list_uploads_history` | GET `/uploads` | no | List previously imported CSV files |
 | 86 | `download_upload` | GET `/uploads/{upload_id}/download` | no | Download a previously imported CSV verbatim |
 | 87 | `delete_upload_row` | DELETE `/uploads/{upload_id}` | **yes** | Delete one stored import |
+| 88 | `get_hub` | GET `/hub` | no | The pool, its decks, marks and cards |
+| 89 | `set_hub_colours` | PUT `/hub/colours` | **yes** | Set the pen colours, by default or for the pool |
+| 90 | `get_hub_draft` | GET `/hub/draft` | no | The draft and its to-do list |
+| 91 | `set_hub_draft` | PUT `/hub/draft` | **yes** | Replace the draft |
+| 92 | `discard_hub_draft` | DELETE `/hub/draft` | **yes** | Discard the draft |
+| 93 | `tick_hub_draft` | PATCH `/hub/draft/ticks` | **yes** | Tick or untick to-do items |
+| 94 | `complete_hub_draft` | POST `/hub/draft/done` | **yes** | Save the draft as the pool's new version |
+| 95 | `get_hub_switch` | GET `/hub/switch` | no | What to move to switch ready decks |
+| 96 | `switch_hub_decks` | POST `/hub/switch` | **yes** | Record a finished switch |
 
 ## Example prompts
 
