@@ -359,6 +359,11 @@ async def save_draft(
     for deck_id in retired:
         if deck_id not in known or known[deck_id]["retired"]:
             raise HubError(422, f"Deck {deck_id} is not in the pool")
+    if pool and retired:
+        ready = await store.get_ready(conn, pool["id"])
+        for deck_id in retired:
+            if deck_id in ready:
+                raise HubError(409, f"Take {known[deck_id]['name']} apart first")
 
     taken = {(e["spot"], e["stroke"]) for e in state["decks"]}
     chosen: dict[str, tuple[int, str]] = {}
@@ -465,8 +470,6 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     if not await store.insert_version(conn, pool["id"], version + 1, result.state):
         raise stale
     await store.delete_draft(conn, pool["id"])
-    for deck_id in draft["retired"]:
-        await store.delete_ready(conn, pool["id"], deck_id)
     return await overview(conn)
 
 
@@ -491,6 +494,10 @@ async def switch_decks(
         raise HubError(409, f"Deck {old} is not ready")
     if new is not None and new in ready:
         raise HubError(409, f"Deck {new} is already ready")
+    if new is not None:
+        draft = await store.get_draft(conn, pool["id"])
+        if draft and new in draft["retired"]:
+            raise HubError(409, f"{decks[new].name} is being retired")
     result = switch(
         state, old, decks[new] if new else None, now.info,
         {d: r["cards"] for d, r in ready.items()},

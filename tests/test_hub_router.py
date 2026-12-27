@@ -188,7 +188,7 @@ async def test_draft_creates_the_pool_and_several_decks_get_distinct_marks(
 ) -> None:
     draft = await put_draft(app, A, B)
     assert fake.writes == ["create_pool", "save_draft"]
-    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (10, "|")]
+    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (9, "—")]
     assert len({d["colour"]["name"] for d in draft["added"]}) == 2
     sol = next(a for a in draft["actions"] if a["name"] == "Sol Ring")
     assert sol["to"]["place"] == "shared" and len(sol["marks"]) == 2
@@ -356,11 +356,18 @@ async def test_switch_builds_takes_apart_and_refuses_bad_requests(
 
 
 @pytest.mark.asyncio
-async def test_retiring_unreadies_the_deck(app: FastAPI, fake: FakeStore) -> None:
-    await done(app, A)
-    await call(app, "POST", "/hub/switch", {"to": A})
-    await done(app, retired=(A,))
-    assert fake.ready == {}
+async def test_a_ready_deck_is_taken_apart_before_it_is_retired(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    assert (await call(app, "POST", "/hub/switch", {"to": A})).status_code == 200
+    refused = await call(app, "PUT", "/hub/draft", {"added": [], "retired": [A]})
+    assert refused.status_code == 409
+    assert "Tivit" in refused.json()["details"]
+
+    assert (await call(app, "POST", "/hub/switch", {"from": A})).status_code == 200
+    await put_draft(app, retired=(A,))
+    assert (await call(app, "POST", "/hub/switch", {"to": A})).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -369,7 +376,7 @@ async def test_deleting_a_pool_deck_retires_it_in_the_same_transaction(
 ) -> None:
     await done(app, A, B)
     await call(app, "POST", "/hub/switch", {"to": A})
-    await put_draft(app, C, retired=(A,))
+    await put_draft(app, C, retired=(B,))
     app.state.read_engine.begin.reset_mock()
     with patch.object(deck_service, "delete_deck", new=AsyncMock(return_value=True)):
         assert (await call(app, "DELETE", f"/decks/{A}")).status_code == 200
@@ -378,7 +385,7 @@ async def test_deleting_a_pool_deck_retires_it_in_the_same_transaction(
     assert [(d["deck_id"], d["retired"]) for d in state["decks"]] == [(A, True), (B, False)]
     assert all(c["marks"] for c in state["copies"])  # ink stays, no new copies
     assert fake.ready == {} and fake.draft
-    assert fake.draft["base_version"] == 2 and fake.draft["retired"] == []
+    assert fake.draft["base_version"] == 2 and fake.draft["retired"] == [B]
     del fake.decks[A]
     hub = (await call(app, "GET", "/hub")).json()
     assert hub["decks"][0]["name"] == "Tivit" and hub["decks"][0]["state"] == "retired"

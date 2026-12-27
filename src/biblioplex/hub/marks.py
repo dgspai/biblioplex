@@ -27,10 +27,8 @@ def suggest(colour_identity: str, taken: set[tuple[int, str]]) -> tuple[int, str
         return min(min((i - j) % 56, (j - i) % 56) for j in own)
 
     others = sorted((i for i in range(56) if i not in own), key=lambda i: (distance(i), i))
-    for group in ([own], [[i] for i in others]):
-        for spots in group:
-            for stroke in STROKES:
-                for i in spots:
-                    if (i + 1, stroke) not in taken:
-                        return i + 1, stroke
+    for i in own + others:
+        for stroke in STROKES:
+            if (i + 1, stroke) not in taken:
+                return i + 1, stroke
     return None
