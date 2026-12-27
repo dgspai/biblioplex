@@ -504,3 +504,19 @@ def test_cards_page_like_collection() -> None:
         assert f'id="{el}"' in INDEX
     body = _fn("_hubRenderCards")
     assert "HUB_PAGE_SIZE" in body and "pagerRange(" in body
+
+
+def test_arrow_keys_step_only_when_nothing_else_uses_them(tmp_path: Path) -> None:
+    got = _node(tmp_path, "let steps = []; const _hubStep = (s, focus) => steps.push([s, focus]);"
+                "let visible = true; let dialog = null; const document = { querySelector: () => dialog };"
+                "const _hubPickPane = () => ({ querySelector: () => visible ? { offsetParent: {} } : null });"
+                + _fn("_hubArrow")
+                + "const press = (key, extra = {}, uses = false) => _hubArrow({ key, preventDefault() {}, "
+                "target: { closest: () => uses }, ...extra });"
+                "press('ArrowRight'); press('ArrowLeft'); press('ArrowUp'); press('ArrowLeft', { altKey: true });"
+                "press('ArrowRight', {}, true); dialog = {}; press('ArrowRight'); dialog = null;"
+                "visible = false; press('ArrowRight'); console.log(JSON.stringify(steps));")
+    assert got == [[1, False], [-1, False]]
+    # Up and down still switch Outline and Image, so left and right are free there.
+    assert "[name=hubFace]" in _fn("_hubArrow")
+    assert "checkbox" in _fn("_hubArrow") and "separator" in _fn("_hubArrow")

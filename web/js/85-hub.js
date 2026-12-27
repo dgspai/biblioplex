@@ -1042,7 +1042,7 @@ function _hubStepsHtml(at) {
     + `<span>${at + 1} / ${_hubList.length}</span>${button(1, "Next card", "→")}</span>`;
 }
 
-function _hubStep(step) {
+function _hubStep(step, focus = true) {
   const at = _hubAt(_hubPick) + step;
   const next = _hubList[at];
   if (!next) return;
@@ -1052,8 +1052,21 @@ function _hubStep(step) {
   }
   _hubSelect(next.id, next.action, at);
   const pane = _hubPickPane();
-  (pane.querySelector(`[data-step="${step}"]:not(:disabled)`) || pane.querySelector("[data-step]:not(:disabled)"))?.focus();
+  if (focus) (pane.querySelector(`[data-step="${step}"]:not(:disabled)`) || pane.querySelector("[data-step]:not(:disabled)"))?.focus();
   document.querySelector("#hubCardsList li.selected, #hubSwapList li.selected")?.scrollIntoView({ block: "nearest" });
+}
+
+// Left and right arrows step too, unless a field, the splitter or a dialog uses them.
+function _hubArrow(e) {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest('input:not([type="checkbox"], [name=hubFace]), select, textarea, [role="separator"]')) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (!_hubPickPane().querySelector(`[data-step="${step}"]:not(:disabled)`)?.offsetParent) return;
+  e.preventDefault();
+  const onFace = e.target.name === "hubFace";
+  _hubStep(step, false);
+  if (onFace) _hubPickPane().querySelector("[name=hubFace]:checked").focus();
 }
 
 function _hubPaintPick() {
@@ -1289,6 +1302,7 @@ for (const pane of [hubPaneEl, hubCardsPaneEl]) {
     e.target.click();
   });
 }
+document.addEventListener("keydown", _hubArrow);
 hubQEl.addEventListener("input", () => _hubFind(250));
 for (const [id, step] of [["#hubPrev", -1], ["#hubNext", 1]]) {
   $(id).addEventListener("click", () => { _hubPage += step; _hubRenderCards(); hubCardsListEl.scrollTop = 0; });
