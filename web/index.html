@@ -340,6 +340,12 @@
 
   <section id="hubPane" aria-label="Hub" hidden>
     <div id="hubStatus" class="deck-lib-status" role="status" aria-live="polite"></div>
+    <div id="hubTools" hidden>
+      <label for="hubSearch" class="visually-hidden">Find a card</label>
+      <input id="hubSearch" type="search" placeholder="Find a card" autocomplete="off">
+      <span id="hubMainSort"></span>
+    </div>
+    <div id="hubHits" class="hub-work" hidden></div>
     <div id="hubMain" class="decks-split">
       <div class="decks-list-col"><div id="hubList"></div></div>
       <div class="decks-detail-col"><div id="hubDetail"></div></div>
@@ -359,6 +365,14 @@
         <div id="hubAddList"></div>
         <div class="dialog-actions"><button type="submit">Add</button></div>
       </form>
+    </dialog>
+
+    <dialog id="hubCardDialog" aria-labelledby="hubCardH">
+      <div class="dialog-head">
+        <h2 id="hubCardH"></h2>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </div>
+      <div id="hubCardBody"></div>
     </dialog>
 
     <dialog id="hubMarkDialog" aria-labelledby="hubMarkH">

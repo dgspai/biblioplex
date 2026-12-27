@@ -8,7 +8,14 @@ const hubTodoEl = $("#hubTodo");
 const hubSwitchEl = $("#hubSwitch");
 const hubAddDialogEl = $("#hubAddDialog");
 const hubMarkDialogEl = $("#hubMarkDialog");
+const hubCardDialogEl = $("#hubCardDialog");
+const hubToolsEl = $("#hubTools");
+const hubSearchEl = $("#hubSearch");
+const hubHitsEl = $("#hubHits");
 const HUB_STROKES = ["|", "—", "(", ")"];
+const HUB_SORTS = { name: "Name", colour: "Colour", type: "Type", cmc: "Mana value", marks: "Marks" };
+const HUB_SORT_KEY = "bx.hubSort.v1";
+const HUB_FACE_KEY = "bx.hubFace.v1";
 
 let _hubData = null;
 let _hubDraft = null;
@@ -20,6 +27,15 @@ let _hubSwapTicks = new Set();
 let _hubSwapFor = ""; // the switch those ticks belong to
 let _hubSeq = 0;
 let _hubChain = Promise.resolve();
+let _hubSortBy = "name";
+let _hubFace = "outline";
+let _hubCard = null; // what the preview shows
+const _hubLookups = new Map();
+try {
+  const sort = localStorage.getItem(HUB_SORT_KEY);
+  if (Object.hasOwn(HUB_SORTS, sort)) _hubSortBy = sort;
+  if (localStorage.getItem(HUB_FACE_KEY) === "image") _hubFace = "image";
+} catch (_e) { /* private mode */ }
 
 // ---- pure helpers (tests/test_web_hub.py) ----
 
@@ -126,6 +142,55 @@ function _hubSwitchPlan(items) {
   }
   plan.basics = [...basics.values()].filter((b) => b.copies);
   return plan;
+}
+
+// The order the physical box may be in; ties by name, most marks first.
+function _hubSorted(items, sort = _hubSortBy, cards = (_hubData && _hubData.cards) || {}) {
+  const value = (item) => {
+    const card = cards[item.oracle_id] || {};
+    if (sort === "colour") return card.colour ?? 99;
+    if (sort === "type") return _DECK_TYPE_ORDER.indexOf(_typeBucket(card.type_line));
+    if (sort === "cmc") return card.cmc ?? 99;
+    if (sort === "marks") return -(item.result || card.marks || []).length;
+    return 0;
+  };
+  return [...items].sort((a, b) => value(a) - value(b) || a.name.localeCompare(b.name));
+}
+
+function _hubHits(cards, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return Object.entries(cards).filter(([, c]) => c.name.toLowerCase().includes(q))
+    .map(([oracle_id, c]) => ({ ...c, oracle_id }));
+}
+
+// A to-do row shows the marks of its own copies, which may not be copy 1.
+function _hubCardView(card, action) {
+  if (!action) return card;
+  const { from, to } = action;
+  return {
+    ...card, place: to.place, deck_id: to.deck_id, marks: action.result,
+    draw: action.marks.map((m) => m.deck_id),
+    from: from.place === to.place && from.deck_id === to.deck_id ? null : from,
+    copies: action.copies, of: action.of,
+  };
+}
+
+// One card with every mark at its true spot; a dashed ring means still to draw.
+// Layer by layer, so strokes sharing a spot cross instead of hiding each other.
+function _hubDrawing(marks, href) {
+  const layer = (list, body) => list.map((m) => {
+    const [x, y] = _hubSpotXY(m.spot);
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--ink:${_hubHex(m.colour.hex)}">${body(m)}</g>`;
+  }).join("");
+  const stroke = (cls) => (m) => `<g transform="scale(0.34)"><path class="${cls}" d="${_hubStrokePath(m.stroke)}"/></g>`;
+  const fresh = marks.filter((m) => m.draw);
+  return `<svg viewBox="-9 -9 83 108" aria-hidden="true" focusable="false">`
+    + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : "")
+    + `<rect width="65" height="90" rx="3.2"/>`
+    + layer(fresh, () => `<circle class="hub-ring-under" r="8.5"/><circle class="hub-ring" r="8.5"/>`)
+    + ["hub-under", "hub-halo", "hub-ink"].map((cls) => layer(marks, stroke(cls))).join("")
+    + `</svg>`;
 }
 
 // PUT takes the whole draft, so every change is merged with what is there.
@@ -299,7 +364,7 @@ function _hubRenderList() {
   hubListEl.innerHTML = `${top}<div class="hub-actions">${todo}`
     + `<button type="button" class="btn${todo ? "" : " btn--primary"}" data-hub="add">Add decks</button></div>`
     + `<ul class="deck-list"><li><button type="button" class="deck-row hub-deck${_hubDeck === "pool" ? " selected" : ""}" data-hub-deck="pool">`
-    + `<span class="deck-name">All cards</span><span class="help">${_hubData.counts.total}</span></button></li>`
+    + `<span class="deck-name">${escapeHtml(_hubPoolName())}</span><span class="help">${_hubData.counts.total}</span></button></li>`
     + `${current.map(_hubDeckRow).join("")}</ul>`
     + (retired.length ? `<h3>Retired</h3><ul class="deck-list">${retired.map(_hubDeckRow).join("")}</ul>` : "");
 }
@@ -310,8 +375,14 @@ function _hubFold(title, count, body, open = false) {
     + `<summary>${escapeHtml(title)} <span class="chip-count">${count}</span></summary>${body}</details>`;
 }
 
+function _hubName(c, extra = "") {
+  return c.oracle_id
+    ? `<button type="button" class="hub-name" data-card="${escapeHtml(c.oracle_id)}"${extra}>${escapeHtml(c.name)}</button>`
+    : escapeHtml(c.name);
+}
+
 function _hubCardList(cards, extra = () => "") {
-  return `<ul class="hub-cards">${cards.map((c) => `<li><span>${escapeHtml(c.name)}`
+  return `<ul class="hub-cards">${_hubSorted(cards).map((c) => `<li><span>${_hubName(c)}`
     + `${c.copies > 1 ? ` ×${c.copies}` : ""}</span>${extra(c)}</li>`).join("")}</ul>`;
 }
 
@@ -323,19 +394,24 @@ function _hubSharedList(cards, names, self = null) {
   const byId = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   return _hubCardList(cards.map((c) => ({ ...c, copies: c.copies.length, inked: c.copies })), (c) => {
     const ids = [...new Set(c.inked.flatMap((i) => i.marks))];
-    const leads = c.commander_of.length
-      ? `<span class="help">Commander: ${escapeHtml(c.commander_of.map((i) => names[i]).join(", "))}</span>` : "";
+    const label = c.commander_of.includes(self) ? "Commander"
+      : c.commander_of.length ? `Commander: ${c.commander_of.map((i) => names[i]).join(", ")}` : "";
+    const leads = label ? `<span class="help">${escapeHtml(label)}</span>` : "";
     return `${leads}${_hubReadyIn(c.ready_decks.filter((i) => i !== self), names)}<span class="hub-marks">${ids.filter((i) => byId[i]).map((i) => _hubMark(byId[i])).join("")}</span>`;
   });
 }
 
 function _hubMissing(missing, names) {
-  return _hubCardList(missing.map((m) => ({ name: m.name, copies: m.copies, decks: m.deck_ids })),
+  return _hubCardList(missing.map((m) => ({ ...m, decks: m.deck_ids })),
     (c) => `<span class="help">${escapeHtml(c.decks.map((i) => names[i]).join(", "))}</span>`);
 }
 
 function _hubUnresolved(list, names) {
   return _hubCardList(list, (c) => `<span class="help">${escapeHtml(names[c.deck_id] || "")}</span>`);
+}
+
+function _hubPoolName() {
+  return (_hubData.pool && _hubData.pool.name) || "Pool";
 }
 
 function _hubPoolHtml() {
@@ -344,8 +420,10 @@ function _hubPoolHtml() {
   const ready = (c) => _hubReadyIn(c.ready_decks, names);
   const solo = sections.solo.map((s) => _hubFold(`Solo · ${names[s.deck_id]}`,
     s.cards.reduce((n, c) => n + c.copies, 0), _hubCardList(s.cards, ready))).join("");
-  return `<div class="deck-head"><h2>All cards</h2></div>`
+  const decks = _hubData.decks.filter((d) => d.state !== "retired");
+  return `<div class="deck-head"><h2>${escapeHtml(_hubPoolName())}</h2></div>`
     + `<p class="deck-sub">${plural(counts.total, "card")} · ${plural(counts.marks, "mark")}</p>`
+    + `<ul class="deck-list">${decks.map(_hubDeckRow).join("")}</ul>`
     + _hubFold("Missing", missing.reduce((n, m) => n + m.copies, 0), _hubMissing(missing, names))
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names))
     + _hubFold("Shared", counts.shared + counts.commanders, _hubSharedList(sections.shared, names))
@@ -377,7 +455,11 @@ function _hubDeckHtml(d) {
     buttons.push(_hubButton("todo", "To do", "btn--primary"), _hubButton("remove", "Keep in pool", "btn--ghost"));
   } else if (!d.deleted) buttons.push(_hubButton("readd", "Add again", "btn--primary"));
   const solo = _hubData.sections.solo.find((s) => s.deck_id === d.deck_id);
-  const shared = _hubData.sections.shared.filter((c) => c.copies.some((i) => i.marks.includes(d.deck_id)));
+  // Only the copies this deck uses, so the three lists add up to its card count.
+  const shared = _hubData.sections.shared
+    .map((c) => ({ ...c, copies: c.copies.filter((i) => i.marks.includes(d.deck_id)) }))
+    .filter((c) => c.copies.length);
+  const basics = d.basics || [];
   const missing = _hubData.missing.filter((m) => m.deck_ids.includes(d.deck_id));
   const unresolved = _hubData.unresolved.filter((u) => u.deck_id === d.deck_id);
   const commanders = d.commanders.map((c) => c.name).filter(Boolean).join(" · ");
@@ -388,8 +470,9 @@ function _hubDeckHtml(d) {
       : `<div class="hub-actions">${buttons.join("")}<a class="btn btn--ghost" href="?tab=decks&amp;deck=${encodeURIComponent(d.deck_id)}">Open deck</a></div>`)
     + _hubFold("Missing", missing.reduce((n, m) => n + m.copies, 0), _hubMissing(missing, names), true)
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names))
-    + _hubFold("Shared", shared.length, _hubSharedList(shared, names, d.deck_id))
-    + (solo ? _hubFold("Solo", solo.cards.reduce((n, c) => n + c.copies, 0), _hubCardList(solo.cards)) : "");
+    + _hubFold("Shared", shared.reduce((n, c) => n + c.copies.length, 0), _hubSharedList(shared, names, d.deck_id))
+    + (solo ? _hubFold("Solo", solo.cards.reduce((n, c) => n + c.copies, 0), _hubCardList(solo.cards)) : "")
+    + _hubFold("Basic lands", basics.reduce((n, c) => n + c.copies, 0), _hubCardList(basics));
 }
 
 function _hubRenderMain() {
@@ -406,9 +489,53 @@ function _hubRenderMain() {
   if (colours) {
     _hubColourEditor(colours, "pool", _hubData.pool.colours, (saved) => { _hubData.pool.colours = saved; });
   }
+  hubToolsEl.hidden = empty;
+  $("#hubMainSort").innerHTML = _hubSortSelect();
+  _hubPaintHits();
+}
+
+function _hubSortSelect() {
+  return `<select class="hub-sort" aria-label="Sort cards">${Object.entries(HUB_SORTS).map(([v, label]) =>
+    `<option value="${v}"${v === _hubSortBy ? " selected" : ""}>${label}</option>`).join("")}</select>`;
+}
+
+// ---- search ----
+
+function _hubPlaceText(view, names) {
+  if (view.place === "missing") return "Missing";
+  return view.from ? `${_hubPlace(view.from, names)} → ${_hubPlace(view, names)}` : _hubPlace(view, names);
+}
+
+function _hubHit(card, names, decks) {
+  const notes = [_hubPlaceText(card, names), card.draw.length ? `${card.draw.length} to draw` : ""]
+    .filter(Boolean).join(" · ");
+  return `<li><button type="button" class="hub-hit-row" data-card="${escapeHtml(card.oracle_id)}">`
+    + `<span class="hub-row-name">${escapeHtml(card.name)}${card.copies > 1 ? ` ×${card.copies}` : ""}`
+    + `<span class="help">${escapeHtml(notes)}</span></span>`
+    + `<span class="hub-marks">${card.marks.filter((i) => decks[i]).map((i) => _hubMark(decks[i])).join("")}</span></button></li>`;
+}
+
+// Filters what is loaded, so typing sends no request.
+function _hubPaintHits() {
+  const searching = _hubView === "main" && !!hubSearchEl.value.trim() && !hubToolsEl.hidden;
+  hubHitsEl.hidden = !searching;
+  hubMainEl.hidden = _hubView !== "main" || searching;
+  if (!searching) { hubHitsEl.innerHTML = ""; return; }
+  const names = _hubNames();
+  const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
+  const hits = _hubSorted(_hubHits(_hubData.cards, hubSearchEl.value));
+  hubHitsEl.innerHTML = hits.length
+    ? `<ul class="hub-cards">${hits.map((c) => _hubHit(c, names, decks)).join("")}</ul>`
+    : `<p class="empty">No card matches.</p>`;
 }
 
 // ---- to-do view ----
+
+// The whole row ticks through the label laid under it; only the name button sits above.
+function _hubRow(box, name, end = "") {
+  return `<div class="hub-row"><label class="hub-hit"><input type="checkbox" ${box}></label>`
+    + `<span class="hub-row-name">${name}</span>${end}</div>`;
+}
 
 function _hubBar(title, buttons) {
   return `<div class="hub-bar"><button type="button" class="icon-btn" data-hub="back" aria-label="Back">←</button>`
@@ -441,9 +568,9 @@ function _hubActionRow(a, i, names) {
     a.new_sleeve ? "New sleeve" : "",
     a.ready_decks.length ? `Ready: ${a.ready_decks.map((id) => names[id]).join(", ")}` : "",
   ].filter(Boolean).join(" · ");
-  return `<label class="hub-row"><input type="checkbox" data-i="${i}"><span class="hub-row-name">${escapeHtml(a.name)}`
-    + `${notes ? `<span class="help">${escapeHtml(notes)}</span>` : ""}</span>`
-    + `<span class="hub-marks">${a.marks.map(_hubMark).join("")}</span></label>`;
+  return _hubRow(`data-i="${i}" aria-label="${escapeHtml(a.name)}"`,
+    `${_hubName(a, ` data-action="${i}"`)}${notes ? `<span class="help">${escapeHtml(notes)}</span>` : ""}`,
+    `<span class="hub-marks">${a.marks.map(_hubMark).join("")}</span>`);
 }
 
 function _hubRenderTodo() {
@@ -453,13 +580,14 @@ function _hubRenderTodo() {
   hubTodoEl.innerHTML = _hubBar("To do",
     `<button type="button" class="btn btn--ghost" data-hub="discard">Discard</button>`
     + `<button type="button" class="btn btn--primary" data-hub="done">Done</button>`)
-    + `<p class="hub-job">${plural(summary.marks_to_draw, "mark")} to draw · ${plural(summary.cards_to_move, "card")} to move · ${summary.missing} missing</p>`
+    + `<div class="hub-job"><p>${plural(summary.marks_to_draw, "mark")} to draw · ${plural(summary.cards_to_move, "card")} to move · ${summary.missing} missing</p>${_hubSortSelect()}</div>`
     + _hubDraftDecks()
     + _hubFold("Missing", summary.missing, _hubMissing(missing, names), true)
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names), true)
     + groups.map((g, n) => `<section class="hub-group"><h3><label class="hub-row"><input type="checkbox" data-group="${n}">`
       + `<span class="hub-row-name">${escapeHtml(g.title)}</span><span class="help hub-count"></span></label></h3>`
-      + `<div class="hub-rows">${g.actions.map((a, k) => _hubActionRow(a, g.indices[k], names)).join("")}</div></section>`).join("");
+      + `<div class="hub-rows">${_hubSorted(g.indices.map((i) => ({ ...actions[i], i })))
+        .map((a) => _hubActionRow(a, a.i, names)).join("")}</div></section>`).join("");
   _hubPaintTicks();
 }
 
@@ -529,14 +657,14 @@ async function _hubDiscard() {
 function _hubSwapRow(item, sign = "") {
   const count = sign ? `${item.copies > 0 ? "+" : "−"}${Math.abs(item.copies)} ` : "";
   const after = !sign && item.copies > 1 ? ` ×${item.copies}` : "";
-  return `<label class="hub-row"><input type="checkbox" data-key="${escapeHtml(sign + item.key)}">`
-    + `<span class="hub-row-name">${count}${escapeHtml(item.name)}${after}</span></label>`;
+  return _hubRow(`data-key="${escapeHtml(sign + item.key)}" aria-label="${escapeHtml(item.name)}"`,
+    `${count}${_hubName(item)}${after}`);
 }
 
 function _hubSwapRows(title, items, sign) {
   if (!items.length) return "";
   return `<section class="hub-group"><h3>${escapeHtml(title)}</h3><div class="hub-grid">`
-    + `${items.map((i) => _hubSwapRow(i, sign)).join("")}</div></section>`;
+    + `${_hubSorted(items).map((i) => _hubSwapRow(i, sign)).join("")}</div></section>`;
 }
 
 // Solo cards move as one stack behind a divider, so they take one tick.
@@ -564,6 +692,7 @@ function _hubRenderSwitch() {
   const plan = _hubSwitchPlan(_hubSwap.items);
   const title = from && to ? `Switch to ${names[to]}` : to ? `Build ${names[to]}` : `Take apart ${names[from]}`;
   hubSwitchEl.innerHTML = _hubBar(title, `<button type="button" class="btn btn--primary" data-hub="swapped">Done</button>`)
+    + `<div class="hub-sort-float">${_hubSortSelect()}</div>`
     + _hubSwapRows("Take out → Shared", plan.outShared)
     + _hubStack("outSolo", `Take out → Solo · ${names[from]}`, plan.outSolo)
     + _hubSwapRows("Add from Shared", plan.addShared)
@@ -594,6 +723,10 @@ async function _hubSwitched(btn) {
 }
 
 function _hubRender() {
+  if (_hubView !== "main") {
+    hubToolsEl.hidden = true;
+    hubHitsEl.hidden = true;
+  }
   hubMainEl.hidden = _hubView !== "main";
   hubTodoEl.hidden = _hubView !== "todo";
   hubSwitchEl.hidden = _hubView !== "switch";
@@ -698,6 +831,78 @@ function _hubOpenMark(deckId) {
   hubMarkDialogEl.showModal();
 }
 
+// ---- card preview ----
+
+function _hubLookup(name) {
+  if (!_hubLookups.has(name)) {
+    const url = `/cards/named?exact=${encodeURIComponent(name)}&fields=id,image_uris.normal,card_faces.0.image_uris.normal`;
+    _hubLookups.set(name, api(url).catch((err) => { _hubLookups.delete(name); throw err; }));
+  }
+  return _hubLookups.get(name);
+}
+
+function _hubCardNote(text) {
+  const note = $("#hubCardNote");
+  note.textContent = text;
+  note.hidden = !text;
+}
+
+// The outline is drawn first and stays unless an image really loads.
+function _hubPaintCard() {
+  const shown = _hubCard;
+  const paint = (href) => { $("#hubCardFace").innerHTML = _hubDrawing(shown.marks, href); };
+  paint("");
+  _hubCardNote("");
+  if (_hubFace === "image") {
+    const current = () => shown === _hubCard && _hubFace === "image";
+    const fail = () => { if (current()) _hubCardNote("Image not available"); };
+    _hubLookup(shown.name).then((card) => {
+      const url = card.image_uris?.normal || card.card_faces?.[0]?.image_uris?.normal;
+      if (!url) { fail(); return; }
+      const img = new Image();
+      img.onload = () => { if (current()) paint(url); };
+      img.onerror = fail;
+      img.src = url;
+    }).catch(fail);
+  }
+}
+
+function _hubOpenCard(oracleId, actionIndex) {
+  const card = _hubData.cards[oracleId];
+  const action = actionIndex === undefined ? null : _hubDraft.actions[actionIndex];
+  if (!card) return;
+  const view = _hubCardView(card, action);
+  const names = _hubNames();
+  const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
+  const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
+  _hubCard = { name: card.name, marks };
+  const copies = action ? _hubCopies(view) : view.copies > 1 ? `${view.copies} copies` : "";
+  const deckLink = (id) => `<button type="button" class="hub-name" data-hub-deck="${escapeHtml(id)}">${escapeHtml(names[id] || "")}</button>`;
+  const lines = [
+    [_hubPlaceText(view, names), copies].filter(Boolean).join(" · "),
+    view.commander_of.length ? `Commander of ${view.commander_of.map((i) => names[i]).join(", ")}` : "",
+    view.ready_decks.length ? `Ready: ${view.ready_decks.map((i) => names[i]).join(", ")}` : "",
+  ].filter(Boolean);
+  $("#hubCardH").textContent = card.name;
+  $("#hubCardBody").innerHTML = `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
+    + ["outline", "image"].map((v) => `<label><input type="radio" name="hubFace" value="${v}"${v === _hubFace ? " checked" : ""}><span>${v === "image" ? "Image" : "Outline"}</span></label>`).join("")
+    + `</fieldset><div id="hubCardFace"></div><p id="hubCardNote" class="state-error" role="status"></p>`
+    + lines.map((l) => `<p class="deck-sub">${escapeHtml(l)}</p>`).join("")
+    + `<ul class="hub-marklist">${marks.map((m) => `<li><i class="hub-swatch" style="background:${_hubHex(m.colour.hex)}"></i>`
+      + `<span>${m.spot} ${m.stroke} ${escapeHtml(m.colour.name)}</span>`
+      + `${m.state === "retired" ? `<span class="deck-branch-chip-sm">Retired</span>` : ""}`
+      + `${m.draw ? `<strong>To draw</strong>` : ""}${deckLink(m.deck_id)}</li>`).join("")}</ul>`
+    + (marks.length ? "" : `<p class="deck-sub">No marks</p>`)
+    + `<div class="dialog-actions"><button type="button" class="btn" data-hub="details">Card details</button></div>`;
+  _hubPaintCard();
+  hubCardDialogEl.showModal();
+}
+
+function _hubDetails() {
+  _hubLookup(_hubCard.name).then((c) => openCardDialog(c.id))
+    .catch(() => _hubCardNote("Card details not available"));
+}
+
 // ---- pen colours (Settings default and the pool's own) ----
 
 function _hubColourEditor(el, scope, colours, onSaved = () => {}) {
@@ -798,7 +1003,21 @@ async function _hubRetiresMark(deckId) {
 // ---- events ----
 
 hubPaneEl.addEventListener("click", async (e) => {
+  const name = e.target.closest("[data-card]");
+  if (name) { _hubOpenCard(name.dataset.card, name.dataset.action); return; }
   const row = e.target.closest("[data-hub-deck]");
+  if (row && hubCardDialogEl.contains(row)) {
+    hubCardDialogEl.close();
+    hubSearchEl.value = "";
+    if (_hubView === "main") {
+      _hubDeck = row.dataset.hubDeck;
+      _hubRenderMain();
+      _syncUrl();
+    } else await _hubGo("main", { deck: row.dataset.hubDeck });
+    const title = hubDetailEl.querySelector("h2");
+    if (title) { title.tabIndex = -1; title.focus(); }
+    return;
+  }
   if (row || e.target.closest("#hubMain > .split-back")) {
     const was = _hubDeck;
     _hubDeck = row ? row.dataset.hubDeck : null;
@@ -831,10 +1050,20 @@ hubPaneEl.addEventListener("click", async (e) => {
   else if (action === "done") await _hubDone(btn);
   else if (action === "discard") await _hubDiscard();
   else if (action === "swapped") await _hubSwitched(btn);
+  else if (action === "details") _hubDetails();
 });
 hubPaneEl.addEventListener("change", (e) => {
   const box = e.target;
-  if (box.matches("#hubTodo input[data-i]")) _hubTick([box.dataset.i], box.checked);
+  if (box.matches(".hub-sort")) {
+    _hubSortBy = box.value;
+    try { localStorage.setItem(HUB_SORT_KEY, _hubSortBy); } catch (_e) { /* private mode */ }
+    _hubRender();
+    hubPaneEl.querySelector(`#${{ main: "hubTools", todo: "hubTodo", switch: "hubSwitch" }[_hubView]} .hub-sort`)?.focus();
+  } else if (box.name === "hubFace") {
+    _hubFace = box.value;
+    try { localStorage.setItem(HUB_FACE_KEY, _hubFace); } catch (_e) { /* private mode */ }
+    _hubPaintCard();
+  } else if (box.matches("#hubTodo input[data-i]")) _hubTick([box.dataset.i], box.checked);
   else if (box.matches("#hubTodo input[data-group]")) {
     const indices = [...box.closest(".hub-group").querySelectorAll("input[data-i]")].map((i) => i.dataset.i);
     _hubTick(indices, box.checked);
@@ -843,5 +1072,13 @@ hubPaneEl.addEventListener("change", (e) => {
     else _hubSwapTicks.delete(box.dataset.key);
     _hubPaintSwap();
   }
+});
+hubSearchEl.addEventListener("input", _hubPaintHits);
+hubSearchEl.addEventListener("keydown", (e) => {
+  const first = hubHitsEl.querySelector("[data-card]");
+  if (!first || (e.key !== "Enter" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  first.focus();
+  if (e.key === "Enter") first.click();
 });
 $("#tabHub").addEventListener("click", () => _setTab("hub"));

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HUB = (ROOT / "web" / "js" / "85-hub.js").read_text()
 DECKS = (ROOT / "web" / "js" / "80-decks.js").read_text()
 INDEX = (ROOT / "web" / "index.html").read_text()
+BUILD = (ROOT / "web" / "js" / "90-build.js").read_text()
 
 
 def _fn(name: str) -> str:
@@ -164,8 +165,8 @@ def test_cards_in_other_ready_decks_fold_into_one_line_per_deck(tmp_path: Path) 
         {"name": n, "copies": 1, "ready_decks": ids}
         for n, ids in (("Sol Ring", ["a"]), ("Opt", ["b"]), ("Duress", ["a"]))
     ]
-    got = _node(tmp_path, "const escapeHtml = String;"
-                + _fn("_hubFold") + _fn("_hubCardList") + _fn("_hubHeld")
+    got = _node(tmp_path, "const escapeHtml = String; const _hubSorted = (c) => c;"
+                + _fn("_hubFold") + _fn("_hubName") + _fn("_hubCardList") + _fn("_hubHeld")
                 + f"const h = _hubHeld({json.dumps(items)}, {{ a: 'Karn', b: 'Tivit' }});"
                 "console.log(JSON.stringify(h));")
     assert got.count("<details") == 2 and "checkbox" not in got
@@ -228,6 +229,89 @@ def test_a_large_tick_batch_is_not_sent_keepalive(tmp_path: Path) -> None:
 const _deckApiSend = (path, method, body, extra) => extra.keepalive;
 console.log(JSON.stringify([_hubPatch({ a: true }), _hubPatch({ ["k".repeat(70000)]: true })]));""")
     assert got == [True, False]
+
+
+FACTS = {
+    "s": {"colour": 0, "type_line": "Artifact", "cmc": 1, "marks": ["a", "b"]},
+    "b": {"colour": 4, "type_line": "Instant", "cmc": 1, "marks": ["a"]},
+    "w": {"colour": 1, "type_line": "Creature — Human", "cmc": 3, "marks": []},
+    "l": {"colour": 0, "type_line": "Land", "cmc": 0, "marks": ["a", "b", "c"]},
+}
+CARDS = [{"oracle_id": o, "name": n} for o, n in (
+    ("s", "Sol Ring"), ("b", "Brainstorm"), ("w", "Weathered Wayfarer"), ("l", "Ash Barrens"))]
+
+
+def _sorting() -> str:
+    types = BUILD[BUILD.index("function _typeBucket("):]
+    return ('const _LAND_GROUPS = []; const _DECK_TYPE_ORDER = ["Creatures", "Instants", '
+            '"Artifacts", "Lands", "Other"];' + types[: types.index("\n}\n") + 3]
+            + _fn("_hubSorted"))
+
+
+def test_every_sort_breaks_ties_by_name(tmp_path: Path) -> None:
+    got = _node(tmp_path, _sorting() + f"const c = {json.dumps(CARDS)}, f = {json.dumps(FACTS)};"
+                'console.log(JSON.stringify(["name","colour","type","cmc","marks"].map('
+                "(s) => _hubSorted(c, s, f).map((x) => x.oracle_id).join(''))));")
+    assert got == ["lbsw", "lswb", "wbsl", "lbsw", "lsbw"]
+
+
+def test_a_to_do_row_sorts_by_the_marks_it_will_have(tmp_path: Path) -> None:
+    rows = [{**CARDS[0], "result": []}, {**CARDS[1], "result": ["a", "b"]}]
+    got = _node(tmp_path, _sorting() + f"const c = {json.dumps(rows)}, f = {json.dumps(FACTS)};"
+                'console.log(JSON.stringify(_hubSorted(c, "marks", f).map((x) => x.oracle_id)));')
+    assert got == ["b", "s"]
+
+
+def test_sorted_to_do_rows_keep_their_own_tick_box() -> None:
+    assert "_hubSorted(g.indices" in _fn("_hubRenderTodo")
+
+
+def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
+    action = {"oracle_id": "s", "name": "Sol Ring", "copies": 1, "of": 1, "new_sleeve": False,
+              "ready_decks": [], "marks": []}
+    got = _node(tmp_path, "const escapeHtml = String; const _hubMark = () => '';"
+                + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubRow") + _fn("_hubActionRow")
+                + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
+    labels = re.findall(r"<label.*?</label>", got, re.S)
+    assert labels and not any("<button" in label for label in labels)
+    assert 'data-card="s"' in got and 'data-action="7"' in got and 'data-i="7"' in got
+
+
+def test_search_finds_part_of_a_name_in_any_case(tmp_path: Path) -> None:
+    cards = {o["oracle_id"]: {"name": o["name"]} for o in CARDS}
+    got = _node(tmp_path, _fn("_hubHits") + f"const c = {json.dumps(cards)};"
+                'console.log(JSON.stringify([_hubHits(c, " IN "), _hubHits(c, " ")]'
+                ".map((h) => h.map((x) => x.oracle_id))));")
+    assert got == [["s", "b"], []]
+
+
+def test_a_row_preview_shows_that_rows_marks_and_which_are_new(tmp_path: Path) -> None:
+    card = {"name": "Sol Ring", "place": "shared", "marks": ["a"], "draw": [], "copies": 2}
+    action = {"from": {"place": "shared", "deck_id": None},
+              "to": {"place": "shared", "deck_id": None}, "result": ["a", "b"],
+              "marks": [{"deck_id": "b"}], "copies": 1, "of": 2}
+    got = _node(tmp_path, _fn("_hubCardView") + f"const c = {json.dumps(card)};"
+                f"console.log(JSON.stringify([_hubCardView(c, null), _hubCardView(c, "
+                f"{json.dumps(action)})]));")
+    assert got[0]["marks"] == ["a"] and got[0]["draw"] == []
+    assert got[1]["marks"] == ["a", "b"] and got[1]["draw"] == ["b"] and got[1]["from"] is None
+
+
+def test_the_card_drawing_has_every_mark_and_rings_the_new_ones(tmp_path: Path) -> None:
+    deck = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
+    got = _node(tmp_path, _fn("_hubSpotXY") + _fn("_hubStrokePath") + _fn("_hubHex")
+                + _fn("_hubDrawing") + f"const d = {json.dumps(deck)};"
+                'console.log(JSON.stringify(_hubDrawing([{ ...d, draw: false }, '
+                '{ ...d, spot: 30, draw: true }], "")));')
+    assert got.count('class="hub-ink"') == 2 and got.count('class="hub-ring') == 2
+    assert "<image" not in got and 'viewBox="-' in got
+    assert 'translate(62.1 16.5)' in got
+
+
+def test_only_the_image_view_asks_for_a_card() -> None:
+    assert HUB.count("/cards/named?exact=") == 1
+    assert '_hubFace === "image"' in _fn("_hubPaintCard")
+    assert 'id="hubCardDialog"' in INDEX and 'id="hubSearch"' in INDEX
 
 
 def test_deck_ids_are_not_taken_for_cards_by_the_hover_preview() -> None:
