@@ -29,8 +29,8 @@ def tabs_in_markup() -> list[str]:
     return re.findall(r'data-tab="([a-z]+)"', INDEX.read_text())
 
 
-def test_markup_declares_nine_tabs(tabs_in_markup: list[str]) -> None:
-    assert len(tabs_in_markup) == 9
+def test_markup_declares_ten_tabs(tabs_in_markup: list[str]) -> None:
+    assert len(tabs_in_markup) == 10
     assert "build" in tabs_in_markup
     assert "deck" not in tabs_in_markup  # standalone Decklist tab removed
 

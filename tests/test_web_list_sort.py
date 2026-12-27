@@ -34,7 +34,9 @@ def test_each_list_offers_every_server_sort_key(prefix: str) -> None:
 
 def test_every_key_has_a_default_direction(js: str) -> None:
     table = js[js.index("const _LIST_SORT_DIR") :].split("};", 1)[0]
-    assert re.findall(r"(\w+): \"(?:asc|desc)\"", table) == list(get_args(ListSort))
+    assert re.findall(r"(\w+): \"(?:asc|desc)\"", table) == [
+        *get_args(ListSort), "colour", "type", "marks",  # the last three are the Hub's
+    ]
 
 
 @pytest.mark.parametrize(

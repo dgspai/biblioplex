@@ -146,8 +146,8 @@ function _renderInvList(list) {
   invNextBtn.disabled = !list.has_more;
 }
 
-// Inventory and wishlist sort: each key moves the direction to its natural one.
-const _LIST_SORT_DIR = { name: "asc", quantity: "desc", usd: "desc", cmc: "asc", edhrec: "asc" };
+// Inventory, wishlist and Hub sort: each key moves the direction to its natural one.
+const _LIST_SORT_DIR = { name: "asc", quantity: "desc", usd: "desc", cmc: "asc", edhrec: "asc", colour: "asc", type: "asc", marks: "desc" };
 const LIST_SORT_KEY = "bx.listSort.v1";
 
 function _wireListSort(view, sortEl, dirEl, onChange) {

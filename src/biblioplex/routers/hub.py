@@ -76,10 +76,20 @@ def _str(value: UUID | None) -> str | None:
     summary="The pool, its decks, marks and cards",
     description="Read only. `pool` is null before the first draft. MCP tool `get_hub`.",
 )
-async def get_hub(engine: _Engine = Depends(get_read_engine)) -> Any:
+async def get_hub(
+    q: str | None = Query(
+        default=None,
+        description=(
+            "Narrows `cards` by name text, or by search syntax when it uses a search key "
+            "(e.g. `t:artifact`). The rest of the answer stays whole."
+        ),
+        examples=["sol", "t:artifact"],
+    ),
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
     """Show the Hub."""
     async with engine.connect() as conn:
-        return await service.overview(conn)
+        return await service.overview(conn, q)
 
 
 @router.put(

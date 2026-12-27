@@ -68,18 +68,40 @@ def test_identity_is_wubrg_ordered_and_colourless_is_c() -> None:
     assert marks.identity([]) == "C"
 
 
-def test_first_deck_goes_solo_without_ink() -> None:
+def test_first_deck_goes_solo_with_its_mark() -> None:
     out = run(EMPTY_STATE, deck("A", {"sol": 1}))
-    assert moves(out) == [("sol", 1, "collection", "solo:A", "", False)]
-    assert copies(out.state, "sol") == [(1, "solo", "A", "")]
+    assert moves(out) == [("sol", 1, "collection", "solo:A", "A", False)]
+    assert copies(out.state, "sol") == [(1, "solo", "A", "A")]
 
 
-def test_solo_card_used_twice_gets_both_marks_and_moves_to_shared() -> None:
+def test_solo_card_used_twice_gets_the_second_mark_and_moves_to_shared() -> None:
     a = deck("A", {"sol": 1})
     first = run(EMPTY_STATE, a)
     out = run(first.state, a, deck("B", {"sol": 1}))
-    assert moves(out) == [("sol", 1, "solo:A", "shared", "AB", False)]
+    assert moves(out) == [("sol", 1, "solo:A", "shared", "B", False)]
     assert copies(out.state, "sol") == [(1, "shared", None, "AB")]
+
+
+def test_solo_cards_saved_without_ink_are_to_do_once() -> None:
+    a = deck("A", {"sol": 1})
+    state = run(EMPTY_STATE, a).state
+    state["copies"][0]["marks"] = []  # as saved before Solo cards were marked
+    out = run(state, a)
+    assert moves(out) == [("sol", 1, "solo:A", "solo:A", "A", False)]
+    assert run(out.state, a).actions == []
+
+
+def test_solo_card_its_deck_drops_needs_a_new_sleeve() -> None:
+    state = run(EMPTY_STATE, deck("A", {"sol": 1})).state
+    gone = run(state, deck("A", {}))
+    assert moves(gone) == [("sol", 1, "solo:A", "collection", "", True)]
+    moved = run(state, deck("A", {}), deck("B", {"sol": 1}))
+    assert moves(moved) == [("sol", 1, "solo:A", "solo:B", "B", True)]
+
+
+def test_former_commander_with_one_mark_goes_back_to_solo() -> None:
+    state = run(EMPTY_STATE, deck("A", {"tivit": 1}, ("tivit",))).state
+    assert moves(run(state, deck("A", {"tivit": 1}))) == [("tivit", 1, "shared", "solo:A", "", False)]
 
 
 def test_card_already_shared_only_gets_the_new_mark() -> None:
@@ -123,12 +145,12 @@ def test_lightning_bolt_table() -> None:
     )
     assert copies(out.state, "bolt") == [
         (1, "shared", None, "ABC"), (2, "shared", None, "AB"),
-        (3, "solo", "A", ""), (4, "solo", "A", ""),
+        (3, "solo", "A", "A"), (4, "solo", "A", "A"),
     ]
     assert moves(out) == [
         ("bolt", 1, "collection", "shared", "ABC", False),
         ("bolt", 1, "collection", "shared", "AB", False),
-        ("bolt", 2, "collection", "solo:A", "", False),
+        ("bolt", 2, "collection", "solo:A", "A", False),
     ]
     assert {a["of"] for a in out.actions} == {4}
 
@@ -138,7 +160,7 @@ def test_two_to_four_to_two_copies_across_retire_and_readd() -> None:
     two = run(EMPTY_STATE, deck("A", {"bolt": 2}), other)
     without = run(two.state, other)
     four = run(without.state, deck("A", {"bolt": 4}), other)
-    assert moves(four) == [("bolt", 2, "collection", "solo:A", "", False)]
+    assert moves(four) == [("bolt", 2, "collection", "solo:A", "A", False)]
     gone = run(four.state, other)
     assert moves(gone) == [("bolt", 2, "solo:A", "collection", "", False)]
     back = run(gone.state, deck("A", {"bolt": 2}), other)
@@ -155,7 +177,7 @@ def test_retire_keeps_ink_drops_solo_and_readding_returns_the_mark() -> None:
         ("A", True, 1), ("B", False, 2),
     ]
     back = run(retired.state, a, b)
-    assert moves(back) == [("rift", 1, "collection", "solo:A", "", False)]
+    assert moves(back) == [("rift", 1, "collection", "solo:A", "A", False)]
     assert not any(d["retired"] for d in back.state["decks"])
 
 
@@ -171,7 +193,7 @@ def test_new_sleeve_to_the_one_other_deck_or_to_the_collection() -> None:
     a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
     both = run(EMPTY_STATE, a, b).state
     one_left = run(run(both, b).state, deck("A", {}), b)
-    assert moves(one_left) == [("sol", 1, "shared", "solo:B", "", True)]
+    assert moves(one_left) == [("sol", 1, "shared", "solo:B", "B", True)]
     none_left = run(run(both).state, deck("A", {}))
     assert moves(none_left) == [("sol", 1, "shared", "collection", "", True)]
 
@@ -203,7 +225,7 @@ def test_missing_is_not_saved_and_becomes_work_once_owned() -> None:
     bought = run(short.state, a, b, owned={"bolt": 3, "sol": 1})
     assert moves(bought) == [
         ("sol", 1, "collection", "shared", "AB", False),
-        ("bolt", 2, "collection", "solo:A", "", False),
+        ("bolt", 2, "collection", "solo:A", "A", False),
     ]
     assert bought.missing == []
 
@@ -225,7 +247,7 @@ def test_several_decks_in_one_draft_handle_each_card_once() -> None:
     a = deck("A", {"sol": 1})
     state = run(EMPTY_STATE, a).state
     out = run(state, a, deck("B", {"sol": 1}), deck("C", {"sol": 1}))
-    assert moves(out) == [("sol", 1, "solo:A", "shared", "ABC", False)]
+    assert moves(out) == [("sol", 1, "solo:A", "shared", "BC", False)]
 
 
 def test_keys_are_stable_and_unique_and_order_groups_by_place() -> None:

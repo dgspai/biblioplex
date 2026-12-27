@@ -19,8 +19,8 @@ Commander is the focus, but nothing here depends on it: a pool can hold decks of
 | **Hub** | The page |
 | **Pool** | A group of decks that share cards, and the box that holds them all |
 | **Mark** | A spot (1 to 56) and a stroke (`\|`, `—`, `(` or `)`). It stands for one deck |
-| **Shared** | The section for every card with ink on it, plus the basic lands |
-| **Solo** | The section for cards without ink, with a divider for each deck |
+| **Shared** | The section for cards with the marks of several decks, commanders, and the basic lands |
+| **Solo** | The section for cards with the mark of one deck only, with a divider for each deck |
 | **Ready** | The section for decks that are put together to play |
 | **Missing card** | A deck needs it and there is no copy left for this pool |
 | **Spare copy** | Owned, but no pool needs it |
@@ -35,12 +35,15 @@ so changing decks has to be fast at the table.
 
 | Section | Holds | Arranged |
 |---|---|---|
-| **Shared** | Every card with ink, and the basic lands | One group, basic lands at the end |
-| **Solo** | Cards without ink, each used by one deck | A divider for each deck |
+| **Shared** | Cards with several marks, commanders, and the basic lands | One group, basic lands at the end |
+| **Solo** | Cards with one mark, each used by that deck | A divider for each deck |
 | **Ready** | Complete decks | One after another |
 
 - **Build a deck**: its Solo cards, its marked cards from Shared, and its basic lands.
-- **Put it away**: cards with ink and basic lands go to Shared, the rest behind the deck's Solo divider.
+- **Put it away**: commanders, cards with several marks and basic lands go to Shared, the rest behind the deck's Solo
+  divider.
+- **Switch without the app**: keep the cards with the new deck's mark and take out the rest. Basic lands have no mark, so
+  they are counted.
 
 Two AFIING 200 boxes, for two decks each, are another place for ready decks when the big box stays at home.
 
@@ -61,8 +64,8 @@ A draft can hold several added decks. Each card is then handled once, with all i
 | The card is | To do |
 |---|---|
 | In Shared | Add the mark |
-| In another deck's Solo cards | Draw both marks, move it to Shared |
-| In the collection, without ink | Put it behind this deck's Solo divider |
+| In another deck's Solo cards | Add the mark, move it to Shared |
+| In the collection, without ink | Draw the mark, put it behind this deck's Solo divider |
 | In the collection, with old ink | Add the mark, put it in Shared |
 | This deck's commander | Draw the mark, put it in Shared |
 | Missing | Buy it, or change the deck |
@@ -81,9 +84,8 @@ A draft can hold several added decks. Each card is then handled once, with all i
 | The card | To do |
 |---|---|
 | Has ink, other decks still use it | New inner sleeve with only their marks, back to Shared |
-| Has ink, one other deck still uses it | New inner sleeve without marks, to that deck's Solo cards |
+| Has ink, one other deck still uses it | New inner sleeve with only its mark, to that deck's Solo cards |
 | Has ink, no other deck uses it | New inner sleeve without marks, back to the collection |
-| Has no ink | Back to the collection |
 
 A swapped card needs a new sleeve because the deck is still in use, and its mark would bring the wrong card.
 A single other deck keeps its mark, and the card stays in Shared, if the card is that deck's commander.
@@ -91,8 +93,8 @@ A single other deck keeps its mark, and the card stays in Shared, if the card is
 **Retire a deck**
 
 1. Its mark stays on the cards and is not given to another deck in the pool. Nothing is drawn or re-sleeved.
-2. Its Solo cards go back to the collection. Its marked cards stay in Shared, even when only one deck, or none, still
-   uses them. The Hub shows the ones no deck uses, so they can be taken out for space.
+2. Its Solo cards go back to the collection as they are. Its cards in Shared stay there, even when only one deck, or
+   none, still uses them. The Hub shows the ones no deck uses, so they can be taken out for space.
 3. Adding the deck again brings its mark back. Only cards that changed since then need work.
 
 A new deck being tried out is an ordinary deck: mark it, and retire it if it does not work out.
@@ -104,10 +106,10 @@ A new deck being tried out is an ordinary deck: mark it, and retire it if it doe
 | The card is in | To do |
 |---|---|
 | Both decks | Keep it in the deck |
-| The old deck only, with ink | Take out, to Shared |
-| The old deck only, without ink | Take out, behind its Solo divider |
-| The new deck only, with ink | Add, from Shared |
-| The new deck only, without ink | Add, from its Solo cards |
+| The old deck only, from Shared | Take out, to Shared |
+| The old deck only, one mark | Take out, behind its Solo divider |
+| The new deck only, in Shared | Add, from Shared |
+| The new deck only, one mark | Add, from its Solo cards |
 
 2. Basic lands show how many to add or take out of each.
 3. **Done** makes the new deck the ready one.
@@ -135,7 +137,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 | Lightning Bolt | Needs | Copy 1 | Copy 2 | Copies 3 and 4 |
 |---|---|---|---|---|
-| Modern deck | 4 | Mark | Mark | Solo, no mark |
+| Modern deck | 4 | Mark | Mark | Mark, Solo |
 | Pauper deck | 2 | Mark | Mark | |
 | Commander deck | 1 | Mark | | |
 
@@ -145,9 +147,10 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 **Ink**
 
-- Every card with ink lives in Shared, even if only one deck uses it now. Cards can then be sorted by eye.
-- A card gets ink when a second deck uses it, or when it is a commander. The commander always carries its own deck's
-  mark, and the Hub shows which deck it leads.
+- Every card except basic lands has ink, so a deck can be taken apart or built by eye, without the app.
+- A card with one mark lives in Solo, and one with more in Shared, retired marks included. A commander always lives in
+  Shared, and the Hub shows which deck it leads.
+- A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included.
 - Basic lands never get ink. They stay in one stack, and the Hub shows how many of each to keep.
@@ -194,16 +197,20 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 ## Pages
 
-Navigation goes pool, deck, card. There is one pool for now, so there is no pool picker.
+The Hub has two menus, with the layout of Collection: a list, and the detail of what is selected. There is one pool for
+now, so there is no pool picker.
 
-- **Hub**: the pool and its decks, with a search field for any card of the pool by part of its name.
-- **Pool**: titled with its name. Its decks with mark and state, then the cards by section and the missing ones.
-- **Deck**: its mark, then **Shared**, **Solo** and **Basic lands** with that deck's own quantities. A commander is
-  labelled.
-- **Card**: a preview opened from any card name. One card drawn with all its marks at their spots, as an outline or
-  over the card image, with where the card is and which decks use it. The outline has the stencil's spot numbers.
-  Marks still to draw have a dashed ring.
-- **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
+- **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
+  has in **Shared**, **Solo** and **Basic lands**. A count opens **Cards** filtered to it.
+- **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
+  all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. Both have
+  the stencil's spot numbers around them. Marks still to draw have a dashed ring.
+- **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
+  can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
+
+- **Switch** is one list without ticks: red cards come out, then green cards go in, and each row has its sign and says
+  where the card goes or comes from. The deck choices show how many cards differ, with a swap as one change. The card
+  detail repeats the move and steps to the previous and next card.
 
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
 Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.
@@ -218,8 +225,8 @@ owned copies become spare, 16 of them basic lands.
 | Shared: used by two or more decks | 77 | 217 |
 | Shared: commanders, six because one deck has two | 6 | 6 |
 | Shared: basic lands | 18 | |
-| Solo | 243 | |
-| **Total** | **344** | **223** |
+| Solo | 243 | 243 |
+| **Total** | **344** | **466** |
 
 That leaves room for 256 more in the box.
 

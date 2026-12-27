@@ -91,13 +91,13 @@ def _transition(
     """One copy: (place, solo deck, marks it ends with, marks to draw, new sleeve)."""
     old = record["marks"] if record else []
     sleeve = any(m in current and m not in ids for m in old)
-    if old and not sleeve:
-        draw = [i for i in ids if i not in old]
-        return "shared", None, old + draw, draw, False
-    if len(ids) >= 2 or commander:
-        return "shared", None, list(ids), list(ids), sleeve
-    if ids:
-        return "solo", ids[0], [], [], sleeve
+    ink = [] if sleeve else old
+    draw = [i for i in ids if i not in ink]
+    ends_with = ink + draw
+    if len(ids) == 1 and ends_with == ids and not commander:
+        return "solo", ids[0], ends_with, draw, sleeve
+    if ids or (ink and record and record["place"] == "shared"):
+        return "shared", None, ends_with, draw, sleeve
     return "collection", None, [], [], sleeve
 
 

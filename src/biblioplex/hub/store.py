@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import text
 
 from biblioplex.decks import service as deck_service
+from biblioplex.dsl.card_list_filter import dsl_where
+from biblioplex.dsl.cards_table import CARDS
 from biblioplex.hub.plan import EMPTY_STATE
 
 _Connection = Any
@@ -213,3 +216,13 @@ async def card_facts(conn: _Connection, oracle_ids: list[str]) -> dict[str, dict
         }
         for r in rows
     }
+
+
+async def matching_cards(conn: _Connection, q: str, oracle_ids: list[str]) -> set[str] | None:
+    """Which of these cards match the search syntax; None when `q` is name text."""
+    where = dsl_where(q)
+    if where is None:
+        return None
+    ids = sa.func.any(sa.cast(oracle_ids, sa.ARRAY(sa.Uuid(as_uuid=False))))
+    stmt = sa.select(CARDS.c.oracle_id).where(where, CARDS.c.oracle_id == ids)
+    return {str(o) for o in (await conn.execute(stmt)).scalars()}

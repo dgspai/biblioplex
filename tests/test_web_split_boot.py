@@ -29,6 +29,7 @@ def test_saved_split_applies_without_throwing(tmp_path: Path) -> None:
         """
 const grid = () => ({ style: { v: {}, setProperty(k, x) { this.v[k] = x; } } });
 const cardsSplitEl = grid(), invSplitEl = grid(), wlSplitEl = grid();
+const document = { querySelectorAll: () => [] };
 const localStorage = { getItem: () => "40" };
 const window = { bibliohelpers: { clampSplit: (p) => Number(p) } };
 """
