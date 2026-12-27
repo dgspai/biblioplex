@@ -503,3 +503,25 @@ def test_the_to_do_list_keeps_a_filtered_decks_missing_cards(tmp_path: Path) -> 
                 ".filter((m) => _hubMissingShown(m, { ...f, match: f.match && new Set(['m1']) })).map((m) => m.oracle_id))));")
     assert got == [["m1", "m2"], ["m1"], ["m2"], ["m1"], ["m1", "m2"], []]
     assert _fn("_hubTodoHtml").count("_hubMissingShown(") == 2
+
+
+def test_a_deck_lists_its_cards_by_type_with_the_commander_first(tmp_path: Path) -> None:
+    cards = [
+        {"oracle_id": "isl", "name": "Island", "copy": 1, "type_line": "Basic Land — Island", "commander_of": []},
+        {"oracle_id": "isl", "name": "Island", "copy": 2, "type_line": "Basic Land — Island", "commander_of": []},
+        {"oracle_id": "urz", "name": "Urza", "copy": 1, "type_line": "Legendary Creature", "commander_of": ["u"]},
+        {"oracle_id": "kar", "name": "Karn", "copy": 1, "type_line": "Legendary Creature", "commander_of": ["k"]},
+    ]
+    order = BUILD[BUILD.index("const _DECK_TYPE_ORDER") : BUILD.index("];", BUILD.index("const _DECK_TYPE_ORDER")) + 2]
+    start = BUILD.index("function _typeBucket(")
+    bucket = BUILD[start : BUILD.index("\n}\n", start) + 3]
+    got = _node(tmp_path, "const _LAND_GROUPS = [];" + order + bucket + _fn("_hubByType")
+                + f"console.log(JSON.stringify(_hubByType({json.dumps(cards)}, 'u')"
+                ".map(([label, rows]) => [label, rows.map((r) => r.name + r.copy)])));")
+    assert got == [["Commander", ["Urza1"]], ["Creatures", ["Karn1"]], ["Lands", ["Island1", "Island2"]]]
+
+
+def test_a_card_in_the_deck_list_opens_in_the_cards_menu() -> None:
+    assert "_hubDeckCards(" in _fn("_hubDeckHtml")
+    assert "_hubFiltered(_hubData.cards, { deck" in _fn("_hubDeckCards")
+    assert re.search(r"_hubShowCards\(\{ deck: _hubDeck \}, false, \{ id:", _fn("_hubClick"))

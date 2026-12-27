@@ -52,7 +52,7 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 
 Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour.
 
-**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, and how many Shared and Solo cards it has. A count opens **Cards** with that filter.
+**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has, and its card list by type, commander first. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
 
 - **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. A returning deck keeps its old mark.
 - **Build**, **Take apart**, **Switch from** and **Switch to** (`?tab=hub&view=switch&from=&to=`) show one card list: red rows come out, then green rows go in, Shared before Solo, and each says where the card goes or comes from. Cards in another ready deck and missing ones follow, uncoloured. Nothing is recorded until **Done**. The deck choices show how many cards differ, counting a swap as one change and including cards another ready deck holds.

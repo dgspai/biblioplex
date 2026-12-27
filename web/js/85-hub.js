@@ -169,6 +169,12 @@ function _hubFiltered(cards, { q = "", match = null, deck = "", section = "" } =
     .filter((c) => (!deck || c.decks.includes(deck)) && (!section || _hubSection(c) === section));
 }
 
+// A decklist's groups: commander first, then by type.
+function _hubByType(rows, deckId) {
+  return ["Commander", ..._DECK_TYPE_ORDER.filter((l) => l !== "Commander")].map((label) => [label, rows.filter((c) =>
+    label === (c.commander_of.includes(deckId) ? "Commander" : _typeBucket(c.type_line)))]).filter(([, list]) => list.length);
+}
+
 // A move concerns a section or a Solo deck at either end.
 function _hubActionShown(a, { q = "", match = null, deck = "", section = "" }) {
   if (match ? !match.has(a.oracle_id) : !a.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
@@ -344,12 +350,14 @@ async function _hubGo(view, { deck = null, from = null, to = null } = {}) {
   if (view === "switch") $("#hubSwapDetail").innerHTML = DETAIL_PLACEHOLDER;
 }
 
-function _hubShowCards(filter = {}, todo = false) {
+function _hubShowCards(filter = {}, todo = false, pick = null) {
   _hubFilter = { deck: "", section: "", ...filter };
   _hubTodoOn = todo;
   _hubMatch = null;
   hubQEl.value = "";
   _hubClearPick();
+  _hubPick = pick;
+  _hubPageFor = "";
   _hubSay("");
   _setTab("hubcards");
 }
@@ -482,6 +490,13 @@ function _hubSwitchWith(way, id) {
   return _hubGo("switch", way === "from" ? { from: id, to: _hubDeck } : { from: _hubDeck, to: id });
 }
 
+function _hubDeckCards(d, names) {
+  const decks = Object.fromEntries(_hubData.decks.map((o) => [o.deck_id, o]));
+  const rows = _hubSortedList(_hubFiltered(_hubData.cards, { deck: d.deck_id }));
+  return _hubByType(rows, d.deck_id).map(([label, list]) => `<section class="hub-group"><h3>${label} · ${list.length}</h3>`
+    + `<ul class="cards">${list.map((c) => _hubCardRow({ ...c, type_line: "" }, names, decks)).join("")}</ul></section>`).join("");
+}
+
 function _hubDeckHtml(d) {
   const names = _hubNames();
   const readyIds = _hubData.ready.map((r) => r.deck_id);
@@ -508,7 +523,7 @@ function _hubDeckHtml(d) {
     + `<p class="hub-face-name">${d.spot} ${d.stroke} ${escapeHtml(d.colour.name)}</p></div><div>`
     + (d.state === "retired" ? "" : _hubCounts(d.deck_id))
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names))
-    + `</div></div>`;
+    + `</div></div>${d.state === "retired" ? "" : _hubDeckCards(d, names)}`;
 }
 
 function _hubRenderPools() {
@@ -606,7 +621,9 @@ function _hubRenderCards() {
   $("#hubSummary").textContent = `${plural(rows.length, "card")} · ${formatInt(new Set(rows.map((r) => r.oracle_id)).size)} unique`;
   _hubList = rows.map((c) => ({ id: c.oracle_id, copy: c.copy }));
   const shownFor = JSON.stringify([_hubActiveFilter().q, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
-  if (shownFor !== _hubPageFor) _hubPage = 1;
+  const opened = !_hubPageFor && _hubAt(_hubPick) >= 0;
+  if (opened) _hubPage = Math.floor(_hubAt(_hubPick) / HUB_PAGE_SIZE) + 1;
+  else if (shownFor !== _hubPageFor) _hubPage = 1;
   _hubPageFor = shownFor;
   const pages = Math.max(1, Math.ceil(rows.length / HUB_PAGE_SIZE));
   _hubPage = Math.min(_hubPage, pages);
@@ -619,6 +636,7 @@ function _hubRenderCards() {
     ? `<ul class="cards">${page.map((c) => _hubCardRow(c, names, decks)).join("")}</ul>`
     : _hubData.decks.length ? emptyStateHtml("No matches", "No pool card matches that filter.")
       : `<div class="state-empty"><h3>No decks yet</h3><button type="button" class="btn btn--primary" data-hub="add">Add decks</button></div>`;
+  if (opened) hubCardsListEl.querySelector("li.selected")?.scrollIntoView({ block: "center" });
 }
 
 // Names filter what is loaded; search syntax needs the server.
@@ -1173,7 +1191,9 @@ async function _hubClick(e) {
   if (section) { _hubShowCards({ deck: section.dataset.for, section: section.dataset.hubSection }); return; }
   const card = e.target.closest("[data-card]");
   if (card) {
-    _hubSelect(card.dataset.card, Number(card.dataset.copy) || undefined);
+    const copy = Number(card.dataset.copy) || undefined;
+    if (hubDetailEl.contains(card)) _hubShowCards({ deck: _hubDeck }, false, { id: card.dataset.card, copy });
+    else _hubSelect(card.dataset.card, copy);
     return;
   }
   const row = e.target.closest("[data-hub-deck]");

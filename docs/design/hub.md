@@ -199,7 +199,8 @@ The Hub has two menus, with the layout of Collection: a list, and the detail of 
 now, so there is no pool picker.
 
 - **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
-  has in **Shared** and **Solo**. A count opens **Cards** filtered to it.
+  has in **Shared** and **Solo**. A count opens **Cards** filtered to it. Below is the
+  deck's card list by type, one row per real card, and a card opens in **Cards**.
 - **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
   all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. Both have
   the stencil's spot numbers around them. Marks still to draw have a dashed ring.
