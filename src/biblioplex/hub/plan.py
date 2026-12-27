@@ -148,7 +148,7 @@ def plan(
                 missing.append(_missing(oracle_id, name, need - after, wanting))
             if after != before:
                 ends = ("collection", "shared") if after > before else ("shared", "collection")
-                key = (oracle_id, ends[0], None, ends[1], None, (), False)
+                key: tuple[Any, ...] = (oracle_id, ends[0], None, ends[1], None, (), False)
                 grouped[key] = list(range(min(before, after) + 1, max(before, after) + 1))
                 totals[oracle_id] = max(need, after) if after > before else before
             continue
