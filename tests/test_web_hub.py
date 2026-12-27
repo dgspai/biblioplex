@@ -228,3 +228,7 @@ def test_a_large_tick_batch_is_not_sent_keepalive(tmp_path: Path) -> None:
 const _deckApiSend = (path, method, body, extra) => extra.keepalive;
 console.log(JSON.stringify([_hubPatch({ a: true }), _hubPatch({ ["k".repeat(70000)]: true })]));""")
     assert got == [True, False]
+
+
+def test_deck_ids_are_not_taken_for_cards_by_the_hover_preview() -> None:
+    assert "data-id=" not in HUB

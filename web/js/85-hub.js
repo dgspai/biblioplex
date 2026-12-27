@@ -426,11 +426,11 @@ function _hubDraftDecks() {
   const added = _hubDraft.added.map((d) => {
     const mark = d.fixed
       ? `<span class="hub-mark-fixed">${_hubMark(d)}</span>`
-      : `<button type="button" class="btn hub-mark-btn" data-hub="mark" data-id="${escapeHtml(d.deck_id)}" aria-label="Change mark of ${escapeHtml(d.name)}: ${d.spot} ${d.stroke} ${escapeHtml(d.colour.name)}">${_hubMark(d)}</button>`;
-    return `<li>${mark}<span>${escapeHtml(d.name)}</span><button type="button" class="icon-btn" data-hub="remove" data-id="${escapeHtml(d.deck_id)}" aria-label="Remove ${escapeHtml(d.name)}">✕</button></li>`;
+      : `<button type="button" class="btn hub-mark-btn" data-hub="mark" data-deck="${escapeHtml(d.deck_id)}" aria-label="Change mark of ${escapeHtml(d.name)}: ${d.spot} ${d.stroke} ${escapeHtml(d.colour.name)}">${_hubMark(d)}</button>`;
+    return `<li>${mark}<span>${escapeHtml(d.name)}</span><button type="button" class="icon-btn" data-hub="remove" data-deck="${escapeHtml(d.deck_id)}" aria-label="Remove ${escapeHtml(d.name)}">✕</button></li>`;
   });
   const retired = _hubDraft.retired.map((id) => `<li><span class="deck-branch-chip-sm">Retiring</span>`
-    + `<span>${escapeHtml(names[id] || "")}</span>${_hubButton("remove", "Keep", "btn--sm", ` data-id="${escapeHtml(id)}"`)}</li>`);
+    + `<span>${escapeHtml(names[id] || "")}</span>${_hubButton("remove", "Keep", "btn--sm", ` data-deck="${escapeHtml(id)}"`)}</li>`);
   const rows = [...added, ...retired].join("");
   return rows ? `<ul class="hub-draft">${rows}</ul>` : "";
 }
@@ -687,7 +687,7 @@ function _hubOpenMark(deckId) {
       await _hubChangeDraft({ mark: read() });
       hubMarkDialogEl.close();
       await _hubLoad();
-      hubTodoEl.querySelector(`[data-hub="mark"][data-id="${CSS.escape(deckId)}"]`)?.focus();
+      hubTodoEl.querySelector(`[data-hub="mark"][data-deck="${CSS.escape(deckId)}"]`)?.focus();
     } catch (err) {
       const error = form.querySelector(".state-error");
       error.textContent = err.message || "failed";
@@ -815,7 +815,7 @@ hubPaneEl.addEventListener("click", async (e) => {
   }
   const btn = e.target.closest("[data-hub]");
   if (!btn) return;
-  const id = btn.dataset.id || _hubDeck;
+  const id = btn.dataset.deck || _hubDeck;
   const action = btn.dataset.hub;
   if (action === "add") await _hubOpenAdd();
   else if (action === "todo") await _hubGo("todo");
