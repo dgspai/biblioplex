@@ -7,7 +7,7 @@ from typing import Any
 
 from biblioplex.decks.service import effective_commander
 from biblioplex.hub import marks, store
-from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, Plan, State, plan, switch
+from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, Plan, State, placed, plan, switch
 
 _Connection = Any
 
@@ -129,8 +129,16 @@ def _unused(state: State) -> list[dict[str, Any]]:
     return sorted(found.values(), key=lambda e: e["name"].lower())
 
 
-def _holders(ready: dict[str, dict[str, Any]], oracle_id: str) -> list[str]:
-    return [d for d, r in ready.items() if r["cards"].get(oracle_id)]
+def _held(state: State, ready: dict[str, dict[str, Any]]) -> dict[tuple[str, int], str]:
+    return placed(state, {d: r["cards"] for d, r in ready.items()})
+
+
+def _holder(
+    held: dict[tuple[str, int], str], copy: dict[str, Any], source: dict[str, Any] | None
+) -> list[str]:
+    """The ready deck a copy is in now, unless it is still in the collection."""
+    deck_id = held.get((copy["oracle_id"], copy["copy"]))
+    return [deck_id] if deck_id and (source or {}).get("place") != "collection" else []
 
 
 def _draft_payload(
@@ -143,14 +151,11 @@ def _draft_payload(
 ) -> dict[str, Any]:
     saved = {d["deck_id"] for d in state["decks"]}
     ticks = draft["ticks"]
-    actions = []
-    for a in result.actions:
-        holding = _holders(ready, a["oracle_id"])
-        if a["from"]["place"] == "solo":
-            holding = [d for d in holding if d == a["from"]["deck_id"]]
-        elif a["from"]["place"] == "collection":
-            holding = []
-        actions.append({**a, "ready_decks": holding, "ticked": bool(ticks.get(a["key"]))})
+    held = _held(state, ready)
+    actions = [
+        {**a, "ready_decks": _holder(held, a, a["from"]), "ticked": bool(ticks.get(a["key"]))}
+        for a in result.actions
+    ]
     names = {oid: card.name for oid, card in pool.info.items()}
     return {
         "object": "hub_draft",
@@ -170,9 +175,9 @@ def _draft_payload(
         "summary": {
             "actions": len(actions),
             "ticked": sum(a["ticked"] for a in actions),
-            "marks_to_draw": sum(a["copies"] * len(a["marks"]) for a in actions),
-            "cards_to_move": sum(a["copies"] for a in actions if a["from"] != a["to"]),
-            "missing": sum(m["copies"] for m in result.missing),
+            "marks_to_draw": sum(len(a["marks"]) for a in actions),
+            "cards_to_move": sum(a["from"] != a["to"] for a in actions),
+            "missing": len(result.missing),
         },
     }
 
@@ -188,91 +193,73 @@ async def _require_pool(conn: _Connection) -> dict[str, Any]:
     return pool
 
 
-def _sections(
-    state: State, ready: dict[str, dict[str, Any]]
-) -> tuple[dict[str, Any], dict[str, int]]:
+def _counts(state: State) -> dict[str, int]:
     current = {d["deck_id"]: d for d in state["decks"] if not d["retired"]}
-    shared: dict[str, dict[str, Any]] = {}
-    solo: dict[str, dict[str, dict[str, Any]]] = {}
     counts = dict.fromkeys(("shared", "commanders", "solo", "total", "marks"), 0)
     for c in state["copies"]:
-        oid = c["oracle_id"]
-        base = {"oracle_id": oid, "name": c["name"]}
         counts["marks"] += len(c["marks"])
-        if c["place"] == "solo":
-            counts["solo"] += 1
-            entry = solo.setdefault(c["deck_id"], {}).setdefault(
-                oid, {**base, "copies": 0, "ready_decks": _holders(ready, oid)}
-            )
-            entry["copies"] += 1
-            continue
-        leads = [i for i, d in current.items() if oid in d["commanders"] and i in c["marks"]]
-        counts["commanders" if leads and c["copy"] == 1 else "shared"] += 1
-        entry = shared.setdefault(oid, {
-            **base, "copies": [], "commander_of": leads, "ready_decks": _holders(ready, oid),
-        })
-        entry["copies"].append({"copy": c["copy"], "marks": c["marks"]})
-    counts["total"] = sum(counts[k] for k in ("shared", "commanders", "solo"))
-
-    def by_name(cards: Any) -> list[dict[str, Any]]:
-        return sorted(cards, key=lambda c: c["name"].lower())
-
-    return {
-        "shared": by_name(shared.values()),
-        "solo": [{"deck_id": d, "cards": by_name(solo[d].values())} for d in current if d in solo],
-    }, counts
-
-
-def _places(state: State) -> dict[str, dict[str, Any]]:
-    """Where each card's first copy is, and the place and marks of every copy."""
-    current = {d["deck_id"]: d for d in state["decks"] if not d["retired"]}
-    out: dict[str, dict[str, Any]] = {}
-    for c in sorted(state["copies"], key=lambda c: c["copy"]):
-        entry = out.setdefault(c["oracle_id"], {
-            "place": c["place"], "deck_id": c["deck_id"], "marks": c["marks"], "copies": 0,
-            "slots": [],
-        })
-        entry["copies"] += 1
-        entry["slots"].append({k: c[k] for k in ("place", "deck_id", "marks")})
-    for oid, entry in out.items():
-        entry["commander_of"] = [
-            i for i, d in current.items() if oid in d["commanders"] and i in entry["marks"]
-        ]
-    return out
-
-
-def _nowhere(place: str) -> dict[str, Any]:
-    return {
-        "place": place, "deck_id": None, "marks": [], "copies": 0, "slots": [], "commander_of": [],
-    }
+        leads = any(
+            c["oracle_id"] in d["commanders"] and i in c["marks"] for i, d in current.items()
+        )
+        section = "commanders" if leads and c["copy"] == 1 else c["place"]
+        counts[section] += 1
+    counts["total"] = len(state["copies"])
+    return counts
 
 
 def _card_views(
-    state: State, planned: Plan | None, missing: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """Each card as saved, or as the draft will leave it with the marks still to draw."""
-    views: dict[str, dict[str, Any]] = {
-        o: {**v, "draw": [], "from": None} for o, v in _places(state).items()
-    }
-    if planned:
-        after = _places(planned.state)
-        first = {a["oracle_id"]: a for a in planned.actions if a["copy"] == 1}
-        for a in planned.actions:
-            oid = a["oracle_id"]
-            top = first.get(oid)
-            views[oid] = {
-                **(after.get(oid) or _nowhere("collection")),
-                "draw": [m["deck_id"] for m in top["marks"]] if top else [],
-                "from": top["from"] if top and top["from"] != top["to"] else None,
-            }
+    state: State,
+    planned: Plan | None,
+    missing: list[dict[str, Any]],
+    ready: dict[str, dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Every copy of each card as saved, or as the draft will leave it."""
+    after = planned.state if planned else state
+    current = {d["deck_id"]: d for d in after["decks"] if not d["retired"]}
+    changes = {(a["oracle_id"], a["copy"]): a for a in planned.actions} if planned else {}
+    held = _held(state, ready)
+    views: dict[str, list[dict[str, Any]]] = {}
+
+    def view(
+        copy: dict[str, Any], where: dict[str, Any], inked: list[str], decks: list[str],
+        source: dict[str, Any] | None = None, draw: list[str] | None = None,
+    ) -> None:
+        oracle_id = copy["oracle_id"]
+        views.setdefault(oracle_id, []).append({
+            "copy": copy["copy"],
+            "place": where["place"],
+            "deck_id": where["deck_id"],
+            "decks": decks,
+            "marks": inked,
+            "draw": draw or [],
+            "from": source,
+            "commander_of": [
+                i for i in inked if i in current and oracle_id in current[i]["commanders"]
+            ],
+            "ready_decks": _holder(held, copy, source),
+        })
+
+    for c in after["copies"]:
+        a = changes.pop((c["oracle_id"], c["copy"]), None)
+        users = [c["deck_id"]] if c["place"] == "solo" else [i for i in c["marks"] if i in current]
+        view(
+            c, c, c["marks"], users,
+            a["from"] if a and a["from"] != a["to"] else None,
+            [m["deck_id"] for m in a["marks"]] if a else [],
+        )
+    for a in changes.values():  # what leaves the pool
+        deck_id = a["from"]["deck_id"]
+        view(a, a["to"], [], [deck_id] if deck_id else [], a["from"])
     for m in missing:
-        views.setdefault(m["oracle_id"], {**_nowhere("missing"), "draw": [], "from": None})
+        view(m, {"place": "missing", "deck_id": None}, [], m["deck_ids"])
+    for copies in views.values():
+        copies.sort(key=lambda c: c["copy"])
     return views
 
 
 async def _narrow(
-    conn: _Connection, q: str, views: dict[str, dict[str, Any]], names: dict[str, str]
-) -> dict[str, dict[str, Any]]:
+    conn: _Connection, q: str, views: dict[str, list[dict[str, Any]]], names: dict[str, str]
+) -> dict[str, list[dict[str, Any]]]:
     found = await store.matching_cards(conn, q, list(views))
     if found is None:
         found = {o for o in views if q.lower() in names.get(o, "").lower()}
@@ -291,7 +278,6 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
         ready = await store.get_ready(conn, pool["id"])
     now = await _gather(conn, state)
     result = _compare(state, now)
-    sections, counts = _sections(state, ready)
 
     names = {**_names(state), **{o: c.name for o, c in now.info.items()}}
     entries = [(e, "retired" if e["retired"] else "marked") for e in state["decks"]]
@@ -308,7 +294,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             if e["deck_id"] not in adding
         ] + [(d, "not_marked") for d in adding.values()]
         planned = _compare(state, after)
-        missing = [*missing, *planned.missing]
+        missing = planned.missing
         full = _draft_payload(version, draft, after, planned, ready, state)
         summary = {
             "base_version": draft["base_version"],
@@ -345,7 +331,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             ],
         })
     deck_names = {d["deck_id"]: d["name"] for d in decks}
-    views = _card_views(state, planned, missing)
+    views = _card_views(state, planned, missing, ready)
     if q and q.strip() and views:
         views = await _narrow(conn, q.strip(), views, names)
     facts = await store.card_facts(conn, list(views)) if views else {}
@@ -355,15 +341,11 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
         "pool": {**pool, "version": version} if pool else None,
         "default_colours": await _default_colours(conn),
         "decks": decks,
-        "counts": counts,
+        "counts": _counts(state),
         "cards": {
-            o: {
-                "name": names.get(o, ""), **facts.get(o, unknown), **view,
-                "ready_decks": _holders(ready, o),
-            }
-            for o, view in views.items()
+            o: {"name": names.get(o, ""), **facts.get(o, unknown), "copies": copies}
+            for o, copies in views.items()
         },
-        "sections": sections,
         "unused": _unused(state),
         "missing": result.missing,
         "unresolved": now.unresolved,

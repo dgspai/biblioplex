@@ -65,7 +65,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 - **To do** switches the list to what is left to draw and move, grouped by where each card comes from and goes. The same filters apply. A tap ticks a row, or a whole group; the name opens the card. Ticks are saved as you go; nothing changes the pool until **Done**. The decks being added are at the top: tap a mark to change its spot, stroke or pen.
 - **Sort** (Name, Colour, Type, Mana value, Marks, either way) also applies to the to-do list and Switch, and is remembered.
 - **←** and **→** in the card detail, or the arrow keys, step through the list, in Cards, the to-do list and Switch. In Switch the detail also says what to do with the card.
-- Basic lands are marked like any other card: each copy carries the marks of the decks that use that many. The card detail says how many copies each deck uses.
+- **Every row is one real card**, in Cards, the to-do list and Switch. Copies are numbered ("2 of 5") and each has its own marks: with 3 Islands in one deck and 5 in another, three rows have both marks and two have one. Basic lands work the same way.
 - The **card detail** draws all its marks on one card, as an **Outline** (works offline) or over the card **Image** (the choice is remembered), with the stencil's spot numbers around it and each mark's deck. A dashed ring and "To draw" mark what the draft still adds.
 
 ### Decks tab detail pane

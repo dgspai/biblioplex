@@ -128,7 +128,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
   its decks run 2, 3, 4 and 5.
 - Each copy is decided on its own. The first copy is for every deck that uses the card, the second for the decks that
   use two or more, and so on.
-- Lists say how many copies: "add the mark to 2 of the 4 copies".
+- Every row in the Hub is one real card, with its own marks and tick. Of five Islands where Tivit needs 3 and Urza 5, three
+  rows have both marks and two only Urza's.
 - The tables under **Main path** apply to each copy. Going from 2 copies to 4 is two cards added; from 4 to 2, two
   removed.
 
@@ -210,7 +211,7 @@ now, so there is no pool picker.
   detail repeats the move and steps to the previous and next card.
 
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
-Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.
+Several copies of a card are separate rows, numbered "2 of 5".
 
 ## Check against real decks
 

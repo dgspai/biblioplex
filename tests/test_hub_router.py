@@ -217,7 +217,6 @@ async def test_done_saves_the_version_and_keeps_missing_out(
         "shared": 1, "commanders": 2, "solo": 3, "total": 6, "marks": 7,
     }
     assert [d["state"] for d in hub["decks"]] == ["marked", "marked"]
-    assert hub["sections"]["solo"][0]["cards"][0]["copies"] == 3  # its basic lands
     assert hub["unresolved"][0]["name"] == "Mystery Card" and hub["pending"] == 0
 
 
@@ -450,7 +449,7 @@ async def hub(app: FastAPI) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_a_draft_shows_the_marks_each_card_will_get(
+async def test_a_draft_shows_the_marks_each_copy_will_get(
     app: FastAPI, fake: FakeStore
 ) -> None:
     draft = await put_draft(app, A, B)
@@ -458,11 +457,14 @@ async def test_a_draft_shows_the_marks_each_card_will_get(
     sol = cards[SOL]
     assert (sol["name"], sol["type_line"], sol["cmc"], sol["colour"]) == (
         "Sol Ring", "Artifact", 2.0, 0)
-    assert sol["place"] == "shared" and sorted(sol["marks"]) == sorted(sol["draw"]) == [A, B]
-    assert sol["from"] == {"place": "collection", "deck_id": None}
-    assert cards[TIVIT]["commander_of"] == [A]
-    assert (cards[ISLAND]["place"], cards[ISLAND]["marks"], cards[ISLAND]["copies"]) == (
-        "solo", [A], 3)
+    [copy_] = sol["copies"]
+    assert copy_["place"] == "shared"
+    assert sorted(copy_["marks"]) == sorted(copy_["draw"]) == sorted(copy_["decks"]) == [A, B]
+    assert copy_["from"] == {"place": "collection", "deck_id": None}
+    assert cards[TIVIT]["copies"][0]["commander_of"] == [A]
+    assert [(c["copy"], c["place"], c["marks"]) for c in cards[ISLAND]["copies"]] == [
+        (n, "solo", [A]) for n in (1, 2, 3)
+    ]
     action = next(a for a in draft["actions"] if a["oracle_id"] == SOL)
     assert sorted(action["result"]) == [A, B]
 
@@ -470,13 +472,24 @@ async def test_a_draft_shows_the_marks_each_card_will_get(
 @pytest.mark.asyncio
 async def test_saved_cards_have_nothing_left_to_draw(app: FastAPI, fake: FakeStore) -> None:
     await done(app, A, B)
-    sol = (await hub(app))["cards"][SOL]
+    [sol] = (await hub(app))["cards"][SOL]["copies"]
     assert sol["draw"] == [] and sol["from"] is None and sorted(sol["marks"]) == [A, B]
 
     await done(app, retired=(A,))
-    body = await hub(app)
-    assert sorted(body["cards"][SOL]["marks"]) == [A, B]  # the retired ink stays
-    assert body["cards"][TIVIT]["commander_of"] == []
+    cards = (await hub(app))["cards"]
+    [sol], [tivit] = cards[SOL]["copies"], cards[TIVIT]["copies"]
+    assert sorted(sol["marks"]) == [A, B] and sol["decks"] == [B]  # the retired ink stays
+    assert tivit["commander_of"] == [] and tivit["decks"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_copy_that_leaves_is_still_listed_until_done(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    await put_draft(app, retired=(A,))
+    copies = (await hub(app))["cards"][ISLAND]["copies"]
+    assert [(c["place"], c["from"], c["decks"]) for c in copies] == [
+        ("collection", {"place": "solo", "deck_id": A}, [A])
+    ] * 3
 
 
 @pytest.mark.asyncio
@@ -484,7 +497,7 @@ async def test_a_new_mark_is_told_apart_from_the_old_ones(app: FastAPI, fake: Fa
     fake.add_deck(C, "Third", "1 Sol Ring\n")
     await done(app, A, B)
     draft = await put_draft(app, C)
-    sol = (await hub(app))["cards"][SOL]
+    [sol] = (await hub(app))["cards"][SOL]["copies"]
     assert sol["draw"] == [C] and sorted(sol["marks"]) == [A, B, C]
     action = next(a for a in draft["actions"] if a["oracle_id"] == SOL)
     assert [m["deck_id"] for m in action["marks"]] == [C] and sorted(action["result"]) == [A, B, C]
@@ -498,8 +511,9 @@ async def test_a_missing_card_can_still_be_looked_up(
     fake.add_deck(C, "Third", "1 Negate\n")
     await done(app, C)
     card = (await hub(app))["cards"][NEGATE]
-    assert (card["name"], card["place"], card["copies"], card["marks"]) == (
-        "Negate", "missing", 0, [])
+    [copy_] = card["copies"]
+    assert (card["name"], copy_["place"], copy_["marks"], copy_["decks"]) == (
+        "Negate", "missing", [], [C])
 
 
 @pytest.mark.asyncio
@@ -509,7 +523,7 @@ async def test_each_decks_copies_add_up_basics_included(app: FastAPI, fake: Fake
 
     def uses(body: Any, deck_id: str) -> int:
         return sum(
-            deck_id in slot["marks"] for c in body["cards"].values() for slot in c["slots"]
+            deck_id in one["decks"] for c in body["cards"].values() for one in c["copies"]
         )
 
     drafted = await hub(app)
@@ -517,7 +531,7 @@ async def test_each_decks_copies_add_up_basics_included(app: FastAPI, fake: Fake
     for deck in body["decks"]:
         assert uses(drafted, deck["deck_id"]) == uses(body, deck["deck_id"]) == deck["cards"]
     island = next(c for c in body["cards"].values() if c["name"] == "Snow-Covered Island")
-    assert [s["place"] for s in island["slots"]] == ["shared", "shared", "solo"]
+    assert [c["place"] for c in island["copies"]] == ["shared", "shared", "solo"]
 
 
 @pytest.mark.asyncio
@@ -530,4 +544,4 @@ async def test_cards_can_be_narrowed_by_search_syntax_or_name(
     name = (await call(app, "GET", "/hub?q=rIn")).json()
     assert list(syntax["cards"]) == [SOL] and len(everything["cards"]) > 1
     assert [c["name"] for c in name["cards"].values()] == ["Sol Ring"]
-    assert syntax["sections"] == everything["sections"]
+    assert syntax["counts"] == everything["counts"]

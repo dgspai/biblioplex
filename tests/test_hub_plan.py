@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from biblioplex.hub import marks
-from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, plan, switch, upgrade
+from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, placed, plan, switch, upgrade
 
 RED = {"name": "red", "hex": "#ff0000"}
 CARDS = {
@@ -30,15 +31,16 @@ def run(state: dict[str, Any], *decks: Deck, owned: dict[str, int] | None = None
 
 
 def moves(result: Any) -> list[tuple[Any, ...]]:
-    """(card, copies, from, to, marks drawn, new sleeve)"""
+    """(card, copies, from, to, marks drawn, new sleeve), alike copies counted together."""
     def place(p: dict[str, Any]) -> str:
         return f"solo:{p['deck_id']}" if p["place"] == "solo" else p["place"]
 
-    return [
-        (a["oracle_id"], a["copies"], place(a["from"]), place(a["to"]),
+    alike = Counter(
+        (a["oracle_id"], place(a["from"]), place(a["to"]),
          "".join(m["deck_id"] for m in a["marks"]), a["new_sleeve"])
         for a in result.actions
-    ]
+    )
+    return [(card, n, *rest) for (card, *rest), n in alike.items()]
 
 
 def copies(state: dict[str, Any], oracle_id: str) -> list[tuple[Any, ...]]:
@@ -216,8 +218,8 @@ def test_unused_inked_cards_stay_in_shared() -> None:
 def test_missing_is_not_saved_and_becomes_work_once_owned() -> None:
     a, b = deck("A", {"sol": 1, "bolt": 3}), deck("B", {"sol": 1})
     short = run(EMPTY_STATE, a, b, owned={"bolt": 1})
-    assert [(m["oracle_id"], m["copies"], m["deck_ids"]) for m in short.missing] == [
-        ("bolt", 2, ["A"]), ("sol", 1, ["A", "B"]),
+    assert [(m["oracle_id"], m["copy"], m["deck_ids"]) for m in short.missing] == [
+        ("bolt", 2, ["A"]), ("bolt", 3, ["A"]), ("sol", 1, ["A", "B"]),
     ]
     assert copies(short.state, "sol") == [] and len(copies(short.state, "bolt")) == 1
     still = run(short.state, a, b, owned={"bolt": 1})
@@ -238,7 +240,7 @@ def test_basics_are_marked_like_any_card() -> None:
         ("island", 3, "collection", "solo:A", "A", False),
     ]
     short = run(EMPTY_STATE, a, owned={"island": 1})
-    assert len(copies(short.state, "island")) == 1 and short.missing[0]["copies"] == 4
+    assert len(copies(short.state, "island")) == 1 and len(short.missing) == 4
 
 
 def test_a_pool_saved_with_unmarked_basics_gets_them_to_do() -> None:
@@ -284,7 +286,8 @@ def _built(*decks: Deck) -> dict[str, Any]:
 
 
 def _items(result: Any) -> set[tuple[Any, ...]]:
-    return {(i["oracle_id"], i["action"], i["place"], i["copies"]) for i in result.items}
+    alike = Counter((i["oracle_id"], i["action"], i["place"]) for i in result.items)
+    return {(*key, n) for key, n in alike.items()}
 
 
 A = deck("A", {"sol": 1, "rift": 1, "bolt": 1, "island": 5})
@@ -324,7 +327,35 @@ def test_switch_leaves_cards_in_another_ready_deck() -> None:
     state = _built(A, B, C)
     ready = {"A": switch(state, None, A, CARDS, {}).held}
     out = switch(state, None, C, CARDS, ready)
-    blocked = {i["oracle_id"]: i for i in out.items if i["action"] == "in_ready_deck"}
-    assert blocked["sol"]["ready_decks"] == ["A"] and blocked["sol"]["copies"] == 1
-    assert blocked["island"]["copies"] == 4  # the stack holds 5 and A has them all
+    blocked = [i for i in out.items if i["action"] == "in_ready_deck"]
+    assert Counter(i["oracle_id"] for i in blocked) == {"sol": 1, "island": 4}
+    assert all(i["ready_decks"] == ["A"] for i in blocked)
     assert out.held == {}
+
+
+def test_every_copy_is_its_own_row_with_its_own_marks() -> None:
+    tivit, urza = deck("A", {"island": 3}), deck("B", {"island": 5})
+    out = run(EMPTY_STATE, tivit, urza)
+    assert [("".join(a["result"]), a["copy"], a["of"]) for a in out.actions] == [
+        ("AB", 1, 5), ("AB", 2, 5), ("AB", 3, 5), ("B", 4, 5), ("B", 5, 5),
+    ]
+    assert len({a["key"] for a in out.actions}) == 5
+
+
+def test_switch_names_the_copies_by_their_marks() -> None:
+    tivit, urza = deck("A", {"island": 3}), deck("B", {"island": 5})
+    state = _built(tivit, urza)
+    out = switch(state, "B", tivit, CARDS, {"B": {"island": 5}})
+    assert [(i["action"], i["copy"], "".join(i["marks"])) for i in out.items] == [
+        ("take_out", 4, "B"), ("take_out", 5, "B"),
+        ("keep", 1, "AB"), ("keep", 2, "AB"), ("keep", 3, "AB"),
+    ]
+
+
+def test_a_ready_deck_holds_the_copies_with_its_mark() -> None:
+    state = _built(deck("A", {"island": 3}), deck("B", {"island": 5}))
+    held = placed(state, {"B": {"island": 2}, "A": {"island": 3}})
+    assert held == {
+        ("island", 1): "A", ("island", 2): "A", ("island", 3): "A",
+        ("island", 4): "B", ("island", 5): "B",
+    }
