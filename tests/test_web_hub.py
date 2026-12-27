@@ -281,7 +281,7 @@ def test_strokes_sharing_a_spot_keep_the_stencils_places(tmp_path: Path) -> None
     assert "_hubStencilPath(" in _fn("_hubDrawing")
 
 
-def test_the_outline_numbers_every_spot_like_the_frame_and_stresses_the_used(
+def test_both_views_number_every_spot_like_the_frame_and_stresses_the_used(
     tmp_path: Path,
 ) -> None:
     mark = {"spot": 9, "stroke": "|", "colour": {"hex": "#ff0000"}, "draw": False}
@@ -295,7 +295,7 @@ def test_the_outline_numbers_every_spot_like_the_frame_and_stresses_the_used(
     at = {int(t[3]): (float(t[1]), float(t[2])) for t in texts}
     assert at[1][1] < 0 and at[52][1] < 0 and at[24][1] > 90 and at[33][1] > 90
     assert at[6][0] > 65 and at[23][0] > 65 and at[34][0] < 0 and at[51][0] < 0
-    assert "<text" not in image
+    assert re.findall(r"<text.*?</text>", image) == re.findall(r"<text.*?</text>", outline)
     assert outline.split(">")[0] == image.split(">")[0]
 
 

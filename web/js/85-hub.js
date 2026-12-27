@@ -246,7 +246,8 @@ function _hubDrawing(marks, href) {
   const stroke = (cls) => (m) => `<path class="${cls}" transform="scale(1.1)" d="${_hubStencilPath(m.stroke)}"/>`;
   const fresh = marks.filter((m) => m.draw);
   return `<svg viewBox="-8 -7 81 104" aria-hidden="true" focusable="false">`
-    + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : _hubNumbers(marks.map((m) => m.spot)))
+    + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : "")
+    + _hubNumbers(marks.map((m) => m.spot))
     + `<rect width="65" height="90" rx="3.2"/>`
     + layer(fresh, () => `<circle class="hub-ring-under" r="3.9"/><circle class="hub-ring" r="3.9"/>`)
     + ["hub-under", "hub-halo", "hub-ink"].map((cls) => layer(marks, stroke(cls))).join("")
