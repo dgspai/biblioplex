@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.54.0 (2026-12-27)
+
+### Features
+
+- **hub**: Mark basic lands, and one row for every real card
+  ([#90](https://github.com/dgspai/biblioplex/pull/90),
+  [`5fce360`](https://github.com/dgspai/biblioplex/commit/5fce360fd03c0813a420b799b832b22045b8606f))
+
+
 ## v0.53.0 (2026-12-27)
 
 ### Features
