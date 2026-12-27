@@ -1,7 +1,7 @@
 """App shell: sidebar with four sections, sub-views as segments.
 
 Static pins over web/index.html, web/js/*.js and web/style.css (app.js has no
-JS unit harness). The eight internal tab ids are unchanged, so every existing
+JS unit harness). The internal tab ids are stable, so every existing
 `?tab=` deep-link keeps working; sections only group them.
 """
 
@@ -43,7 +43,7 @@ def test_every_tab_belongs_to_a_section() -> None:
 def test_segment_bars_cover_collection_and_decks() -> None:
     bars = dict(re.findall(r'class="segments" data-section="([a-z]+)"(.*?)</div>', INDEX, re.S))
     assert re.findall(r'data-tab="([a-z]+)"', bars["collection"]) == ["inventory", "wishlist"]
-    assert re.findall(r'data-tab="([a-z]+)"', bars["decks"]) == ["decks", "build", "compare"]
+    assert re.findall(r'data-tab="([a-z]+)"', bars["decks"]) == ["decks", "build", "compare", "hub"]
 
 
 def test_set_tab_is_table_driven_and_shows_the_section() -> None:

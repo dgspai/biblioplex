@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Shell: four sections. The eight data-tab ids are the routing truth
+  <!-- Shell: four sections. The data-tab ids are the routing truth
        (?tab=); a section groups them, and sub-views live in .segments. -->
   <nav class="sidebar" aria-label="Sections">
     <a href="/" class="brand">Biblioplex</a>
@@ -34,6 +34,7 @@
     <button type="button" id="tabDecks" data-tab="decks" aria-pressed="false">Library</button>
     <button type="button" id="tabBuild" data-tab="build" aria-pressed="false">Build</button>
     <button type="button" id="tabCompare" data-tab="compare" aria-pressed="false">Compare</button>
+    <button type="button" id="tabHub" data-tab="hub" aria-pressed="false">Hub</button>
   </div>
 
   <main id="searchPane">
@@ -337,6 +338,38 @@
 
   <section id="buildPane" class="page" aria-label="Guided deck builder" hidden></section>
 
+  <section id="hubPane" aria-label="Hub" hidden>
+    <div id="hubStatus" class="deck-lib-status" role="status" aria-live="polite"></div>
+    <div id="hubMain" class="decks-split">
+      <div class="decks-list-col"><div id="hubList"></div></div>
+      <div class="decks-detail-col"><div id="hubDetail"></div></div>
+      <button type="button" class="split-back">← Back</button>
+    </div>
+    <div id="hubTodo" class="hub-work" hidden></div>
+    <div id="hubSwitch" class="hub-work" hidden></div>
+
+    <dialog id="hubAddDialog" aria-labelledby="hubAddH">
+      <div class="dialog-head">
+        <h2 id="hubAddH">Add decks</h2>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </div>
+      <form id="hubAddForm">
+        <label for="hubAddFilter" class="visually-hidden">Filter decks</label>
+        <input id="hubAddFilter" type="search" placeholder="Filter" autocomplete="off">
+        <div id="hubAddList"></div>
+        <div class="dialog-actions"><button type="submit">Add</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="hubMarkDialog" aria-labelledby="hubMarkH">
+      <div class="dialog-head">
+        <h2 id="hubMarkH"></h2>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </div>
+      <form id="hubMarkForm"></form>
+    </dialog>
+  </section>
+
   <section id="settingsPane" class="page" aria-label="Settings" hidden>
     <section class="settings-group" aria-labelledby="setImportH">
       <h2 id="setImportH" title="Export from Deckbox while logged in, then upload the CSV here. Deckbox requires a session to export, so there is no URL sync.">Import from Deckbox</h2>
@@ -389,6 +422,11 @@
         </details>
         <div id="wlSyncStatus" role="status" aria-live="polite"></div>
       </form>
+    </section>
+
+    <section class="settings-group" aria-labelledby="setPenH">
+      <h2 id="setPenH">Pen colours</h2>
+      <div class="settings-row"><div id="hubDefaultColours"></div></div>
     </section>
 
     <section class="settings-group" aria-labelledby="setRefreshH">

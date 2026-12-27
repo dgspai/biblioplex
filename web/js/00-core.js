@@ -126,6 +126,7 @@ const deckDetailEl = $("#deckDetail");
 const tabSettingsEl = $("#tabSettings");
 const settingsPaneEl = $("#settingsPane");
 const tabBuildEl = $("#tabBuild");
+const hubPaneEl = $("#hubPane");
 const buildPaneEl = $("#buildPane");
 const uploadsListEl = $("#uploadsList");
 const cardsPagerEl = $("#cardsPager");
@@ -222,6 +223,8 @@ function _syncUrl() {
     search = "?tab=compare";
   } else if (_currentTab === "combos") {
     search = "?tab=combos" + _combosUrlSuffix();
+  } else if (_currentTab === "hub") {
+    search = "?tab=hub" + _hubUrlSuffix();
   } else if (_currentTab === "decks" && _deckSelectedId) {
     search = "?tab=decks&deck=" + encodeURIComponent(_deckSelectedId)
       + (_deckOpenVersion ? "&v=" + _deckOpenVersion : "");
@@ -266,13 +269,14 @@ const _TAB_LOADERS = {
   wishlist: () => { if (!_wlLoaded) { _wlLoaded = true; refreshWishlistView(); } },
   decks: () => { refreshDecksList(); if (_deckDetailData) _renderDeckStats(_deckDetailData); },
   build: () => { _renderBuild(); _checkBuildDrift(); },
-  settings: () => refreshUploadsList(),
+  settings: () => { refreshUploadsList(); _hubLoadDefaultColours(); },
+  hub: () => _hubLoad(),
 };
 
 const _TAB_PANES = {
   search: searchPaneEl, compare: comparePaneEl, combos: combosPaneEl,
   inventory: inventoryPaneEl, wishlist: wishlistPaneEl, decks: decksPaneEl,
-  build: buildPaneEl, settings: settingsPaneEl,
+  build: buildPaneEl, settings: settingsPaneEl, hub: hubPaneEl,
 };
 
 const _LAST_TAB_KEY = "bx.lastTab.v1";

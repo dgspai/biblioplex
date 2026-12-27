@@ -1,0 +1,216 @@
+"""The Hub in the web UI: mark geometry, to-do grouping, the tick queue and the shell."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from biblioplex.hub import marks
+from tests.web_assets import app_js
+
+ROOT = Path(__file__).resolve().parent.parent
+HUB = (ROOT / "web" / "js" / "85-hub.js").read_text()
+DECKS = (ROOT / "web" / "js" / "80-decks.js").read_text()
+INDEX = (ROOT / "web" / "index.html").read_text()
+
+
+def _fn(name: str) -> str:
+    start = HUB.index(f"function {name}(")
+    return HUB[start : HUB.index("\n}\n", start) + 3]
+
+
+def _node(tmp_path: Path, js: str) -> Any:
+    node = shutil.which("node")
+    if node is None:  # pragma: no cover
+        pytest.skip("node not available")
+    script = tmp_path / "t.js"
+    script.write_text(js)
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def _linspace(a: float, b: float, n: int) -> list[float]:
+    return [a + (b - a) * i / (n - 1) for i in range(n)]
+
+
+def _stencil_spots() -> list[tuple[float, float]]:
+    """SPOTS of docs/sleeve-kit/generate.py, turned to SVG's y-down."""
+    xs, ys = _linspace(62.1, 2.9, 11), _linspace(87.75, 2.25, 19)
+    spots = [
+        *[(x, ys[0]) for x in xs[5:0:-1]],
+        *[(xs[0], y) for y in ys[:-1]],
+        *[(x, ys[-1]) for x in xs[:-1]],
+        *[(xs[-1], y) for y in ys[:0:-1]],
+        *[(x, ys[0]) for x in xs[:5:-1]],
+    ]
+    return [(x, 90 - y) for x, y in spots]
+
+
+def test_marks_sit_on_the_stencil_spots(tmp_path: Path) -> None:
+    got = _node(tmp_path, _fn("_hubSpotXY")
+                + "console.log(JSON.stringify([...Array(56)].map((_, i) => _hubSpotXY(i + 1))));")
+    want = _stencil_spots()
+    assert len(got) == len(want) == len(marks.RING)
+    for (x, y), (wx, wy) in zip(got, want, strict=True):
+        assert x == pytest.approx(wx, abs=0.05) and y == pytest.approx(wy, abs=0.05)
+
+
+def test_mark_draws_every_stroke_and_refuses_a_bad_colour(tmp_path: Path) -> None:
+    html = _node(tmp_path, "const escapeHtml = (s) => String(s);\n"
+                 + _fn("_hubSpotXY") + _fn("_hubStrokePath") + _fn("_hubHex") + _fn("_hubMark")
+                 + "console.log(JSON.stringify(['|', '—', '(', ')'].map((stroke) => _hubMark("
+                 "{ spot: 9, stroke, colour: { name: 'red', hex: '\"><x' } }))));")
+    assert len({re.search(r' d="([^"]+)"', h).group(1) for h in html}) == 4
+    assert all("<x" not in h and "red" in h for h in html)
+    assert "9 |" in html[0] and "9 —" in html[1]
+
+
+def _action(name: str, src: tuple[str, str | None], dst: tuple[str, str | None]) -> dict[str, Any]:
+    where = lambda w: {"place": w[0], "deck_id": w[1]}  # noqa: E731
+    return {"key": name, "name": name, "from": where(src), "to": where(dst)}
+
+
+def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
+    actions = [
+        _action("a", ("collection", None), ("shared", None)),
+        _action("b", ("collection", None), ("solo", "d1")),
+        _action("c", ("collection", None), ("shared", None)),
+        _action("d", ("shared", None), ("shared", None)),
+    ]
+    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubGroups")
+                + f"console.log(JSON.stringify(_hubGroups({json.dumps(actions)}, {{ d1: 'Tivit' }})"
+                ".map((g) => [g.title, g.actions.map((a) => a.key)])));")
+    assert got == [
+        ["Collection → Shared", ["a", "c"]],
+        ["Collection → Solo · Tivit", ["b"]],
+        ["Shared", ["d"]],
+    ]
+
+
+def test_copies_are_named_only_when_they_matter(tmp_path: Path) -> None:
+    got = _node(tmp_path, _fn("_hubCopies")
+                + "console.log(JSON.stringify([[1, 1], [2, 4], [1, 4], [3, 3]]"
+                ".map(([copies, of]) => _hubCopies({ copies, of }))));")
+    assert got == ["", "2 of 4 copies", "1 of 4 copies", "3 copies"]
+
+
+def _queue(tmp_path: Path, body: str) -> Any:
+    return _node(tmp_path, _fn("_hubTickQueue") + """
+const sent = [], reverted = [];
+let fail = false, release = [];
+const q = _hubTickQueue(
+  (ticks) => new Promise((ok, no) => { sent.push(ticks); release.push(fail ? no : ok); }),
+  (entries) => reverted.push(...entries),
+);
+const step = async () => { await new Promise(setImmediate); release.shift()?.(new Error("x")); };
+(async () => {""" + body + """
+  console.log(JSON.stringify({ sent, reverted }));
+})();""")
+
+
+def test_quick_ticks_are_sent_one_request_at_a_time_and_none_is_lost(tmp_path: Path) -> None:
+    got = _queue(tmp_path, """
+  q.set({ a: true }); q.set({ b: true }); q.set({ a: false }); q.set({ c: true });
+  await step(); await step(); await q.idle();""")
+    assert got == {"sent": [{"a": True}, {"b": True, "a": False, "c": True}], "reverted": []}
+
+
+def test_a_failed_tick_reverts_to_what_the_server_has(tmp_path: Path) -> None:
+    got = _queue(tmp_path, """
+  q.load([["a", true]]);
+  fail = true; q.set({ a: false, b: true }); await step(); await q.idle();""")
+    assert got["reverted"] == [["a", True], ["b", False]]
+
+
+def test_a_newer_tick_survives_an_older_failure(tmp_path: Path) -> None:
+    got = _queue(tmp_path, """
+  fail = true; q.set({ a: true }); fail = false; q.set({ a: false });
+  await step(); await step(); await q.idle();""")
+    assert got == {"sent": [{"a": True}, {"a": False}], "reverted": []}
+
+
+def test_switch_list_stacks_solo_and_nets_basics(tmp_path: Path) -> None:
+    def item(name: str, action: str, place: str, copies: int = 1, basic: bool = False) -> Any:
+        return {"name": name, "action": action, "place": place, "copies": copies, "basic": basic}
+
+    items = [
+        item("Out", "take_out", "shared"), item("Own", "take_out", "solo", 2),
+        item("In", "add", "shared"), item("New", "add", "solo"),
+        item("Island", "add", "shared", 3, True), item("Swamp", "take_out", "shared", 2, True),
+        item("Held", "in_ready_deck", "shared"), item("Stay", "keep", "shared"),
+        item("Plains", "keep", "shared", 4, True),
+    ]
+    got = _node(tmp_path, _fn("_hubSwitchPlan")
+                + f"const p = _hubSwitchPlan({json.dumps(items)});"
+                "console.log(JSON.stringify(Object.fromEntries(Object.entries(p)"
+                ".map(([k, v]) => [k, v.map((i) => [i.name, i.copies])]))));")
+    assert got == {
+        "outShared": [["Out", 1]], "outSolo": [["Own", 2]],
+        "addShared": [["In", 1]], "addSolo": [["New", 1]],
+        "basics": [["Island", 3], ["Swamp", -2]],
+        "ready": [["Held", 1]], "keep": [["Stay", 1], ["Plains", 4]],
+    }
+
+
+def test_draft_changes_merge_with_what_is_there(tmp_path: Path) -> None:
+    mark = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
+    draft = {"added": [{"deck_id": "a", "name": "A", **mark}], "retired": ["r", "s"]}
+    got = _node(tmp_path, _fn("_hubDraftBody") + f"const d = {json.dumps(draft)};" + """
+console.log(JSON.stringify([
+  _hubDraftBody(d, { add: ["b", "r"] }),
+  _hubDraftBody(d, { retire: ["a", "t"] }),
+  _hubDraftBody(d, { remove: ["a", "s"] }),
+  _hubDraftBody(d, { mark: { deck_id: "a", spot: 3 } }),
+  _hubDraftBody(null, { add: ["b"] }),
+]));""")
+    a = {"deck_id": "a", **mark}
+    assert got == [
+        {"added": [a, {"deck_id": "b"}], "retired": ["s"]},  # "r" stays in the pool
+        {"added": [], "retired": ["r", "s", "a", "t"]},
+        {"added": [], "retired": ["r"]},
+        {"added": [{**a, "spot": 3}], "retired": ["r", "s"]},
+        {"added": [{"deck_id": "b"}], "retired": []},
+    ]
+
+
+def test_hub_is_a_deep_linkable_tab_of_the_decks_section() -> None:
+    bar = re.search(r'class="segments" data-section="decks"(.*?)</div>', INDEX, re.S).group(1)
+    assert re.findall(r'data-tab="([a-z]+)"', bar) == ["decks", "build", "compare", "hub"]
+    js = app_js()
+    assert '_setTab("hub")' in js and "hub: hubPaneEl" in js and "hub: () => _hubLoad()" in js
+    boot = js[js.index("function _bootFromUrl()"):]
+    assert boot.index("_hubStateFromUrl(params)") < boot.index("_setTab(tab)")
+    sync = js[js.index("function _syncUrl()"):]
+    assert "_hubUrlSuffix()" in sync[: sync.index("\n}")]
+
+
+def test_both_colour_lists_use_one_editor() -> None:
+    assert HUB.count("function _hubColourEditor(") == 1
+    assert '"default"' in HUB and '"pool"' in HUB and 'type="color"' in HUB
+    assert 'id="hubDefaultColours"' in INDEX
+
+
+def test_done_waits_for_ticks_and_handles_a_stale_list() -> None:
+    body = _fn("_hubDone")
+    assert body.index(".idle()") < body.index('"/hub/draft/done"')
+    assert "409" in body and "base_version" in body
+    assert "confirm(" in _fn("_hubDiscard")
+
+
+def test_deck_screen_offers_the_pool_and_warns_before_retiring_a_mark() -> None:
+    assert 'id="deckHubBtn"' in DECKS and "_hubDeckButton(" in DECKS
+    assert "mark will be retired" in DECKS
+
+
+def test_a_large_tick_batch_is_not_sent_keepalive(tmp_path: Path) -> None:
+    got = _node(tmp_path, _fn("_hubPatch") + """
+const _deckApiSend = (path, method, body, extra) => extra.keepalive;
+console.log(JSON.stringify([_hubPatch({ a: true }), _hubPatch({ ["k".repeat(70000)]: true })]));""")
+    assert got == [True, False]

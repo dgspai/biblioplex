@@ -294,6 +294,7 @@ function _bootFromUrl() {
   // Hydrate the combos form BEFORE _setTab: its loader runs the one search
   // from the form's current contents (a second call would race it).
   if (tab === "combos") _combosStateFromUrl(params);
+  if (tab === "hub") _hubStateFromUrl(params);
   _setTab(tab);
   if (tab === "decks" && params.get("deck")) _loadDeck(params.get("deck"), Number(params.get("v")) || null);
   if (tab === "combos") {
@@ -308,7 +309,7 @@ function _bootFromUrl() {
   selectedId = state.id;
   // Skip the auto-search when booting directly into another tab — no point
   // hitting the API for results that live behind a hidden pane.
-  if (tab === "compare") {
+  if (tab === "compare" || tab === "hub") {
     resultsEl.innerHTML = `<p class="empty">Switch back to search to load results.</p>`;
     return;
   }

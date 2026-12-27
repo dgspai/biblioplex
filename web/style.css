@@ -766,6 +766,84 @@ ul.cards .meta .foil { color: var(--accent); }
 .inv-missing-qty { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
 .inv-missing-name { font-weight: 500; }
 
+/* Hub. Rows, chips, folds and buttons are the shared ones; these add the mark,
+   44px tick rows and a sticky work header. */
+#hubPane { display: flex; flex-direction: column; overflow: hidden; }
+#hubDetail, .hub-work { max-width: 900px; }
+.hub-work { flex: 1; min-height: 0; overflow-y: auto; width: 100%; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-6); }
+.hub-mark { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); }
+.hub-mark svg { width: 40px; height: 48px; flex: none; fill: none; stroke-linecap: round; }
+.hub-mark rect { stroke: var(--fg-muted); stroke-width: 3; }
+.hub-mark .hub-halo { stroke: color-mix(in srgb, var(--ink) 40%, var(--fg)); stroke-width: 15; }
+.hub-mark .hub-ink { stroke: var(--ink); stroke-width: 11; }
+.hub-mark-id { min-width: 3.2em; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-marks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
+.hub-marks .hub-mark { flex-direction: column; gap: 0; min-width: 40px; }
+.hub-marks .hub-mark-id { min-width: 0; line-height: 1.2; }
+#hubMain.hub-empty { grid-template-columns: minmax(0, 1fr); }
+.hub-empty .decks-list-col { border: 0; padding-top: 20vh; }
+.hub-empty .decks-detail-col { display: none; }
+.hub-big svg { width: 90px; height: 120px; }
+.hub-big { display: flex; align-items: center; gap: var(--sp-2); }
+#hubPane .hub-deck { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; }
+.hub-deck .deck-name { flex: 1; min-width: 0; }
+.hub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); }
+.hub-actions .btn, .hub-bar .btn, #hubPane .hub-draft .btn, .hub-colours + .btn { min-height: 44px; }
+a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: var(--radius-sm); text-decoration: none; }
+.hub-fold > summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 500; }
+.hub-fold .chip-count { color: var(--fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.hub-cards, .hub-draft, .hub-colours { list-style: none; margin: 0; padding: 0; }
+.hub-cards li, .hub-draft li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
+.hub-cards li > :first-child, .hub-draft li > :nth-child(2) { flex: 1; min-width: 0; }
+.hub-cards li > .help { order: 1; flex-basis: 100%; }
+.hub-draft li > :first-child { min-width: 92px; }
+.hub-bar {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-2);
+  flex-wrap: wrap; padding: var(--sp-2) 0; background: var(--bg);
+}
+#hubTodo .hub-bar { height: 72px; }
+#hubTodo .hub-group h3 { position: sticky; top: 72px; z-index: 1; margin-top: var(--sp-3); background: var(--bg); }
+.hub-bar h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); }
+.hub-bar .inv-bar { flex-basis: 100%; height: 4px; }
+.hub-bar .icon-btn, .hub-draft .icon-btn, .hub-colours .icon-btn { min-width: 44px; min-height: 44px; }
+.hub-progress { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.hub-job { margin: var(--sp-1) 0 var(--sp-3); color: var(--fg-muted); }
+.hub-group h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-md); }
+.hub-row {
+  display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; padding: var(--sp-1) 0;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.hub-row input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0 var(--sp-1); accent-color: var(--accent); }
+.hub-row-name { flex: 1; min-width: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.hub-row-name .help { display: block; }
+.hub-rows .hub-row:has(input:checked) .hub-row-name { color: var(--fg-muted); text-decoration: line-through; }
+/* Switch is read at the table: as many rows per screen as fit. */
+.hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); column-gap: var(--sp-3); }
+.hub-grid .hub-row { gap: var(--sp-2); }
+.hub-grid .hub-row-name { font-size: var(--fs-md); }
+.hub-grid .hub-row:has(input:checked) { opacity: 0.45; }
+.hub-stack { display: flex; align-items: flex-start; gap: var(--sp-2); border-bottom: 1px solid var(--border); }
+.hub-stack > .hub-row { border: 0; min-width: 44px; }
+.hub-stack > details { flex: 1; min-width: 0; }
+#hubAddList { max-height: 50vh; overflow-y: auto; margin-top: var(--sp-2); }
+#hubAddFilter { width: 100%; }
+.hub-spot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.hub-spot .btn, .hub-spot input { min-width: 44px; min-height: 44px; }
+.hub-spot input { width: 5em; text-align: center; }
+.hub-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); border: 0; margin: 0 0 var(--sp-3); padding: 0; }
+.hub-choices label > input { position: absolute; opacity: 0; }
+.hub-choices label > span {
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 44px; min-height: 44px;
+  padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+}
+.hub-choices input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.hub-choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-swatch { width: 16px; height: 16px; border-radius: var(--radius-pill); border: 1px solid var(--fg-muted); }
+#hubDefaultColours, #hubPoolColours { min-width: 0; }
+.hub-colours li { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.hub-colours input[type="color"] { flex: none; width: 44px; height: 44px; padding: 2px; }
+.hub-colours input[type="text"] { flex: 1; min-width: 0; min-height: 44px; }
+
 /* Phone: bottom tab bar; list and detail take turns on one screen. */
 @media (max-width: 768px) {
   body, body.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
@@ -788,6 +866,9 @@ ul.cards .meta .foil { color: var(--accent); }
   :is(.cards-split, .decks-split) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   :is(.cards-split, .decks-split) > * { grid-area: 2 / 1; min-height: 0; overflow-y: auto; border: 0; }
   .splitter { display: none; }
+  .segments button, .deck-head .btn, #hubPane .split-back, dialog[id^="hub"] :is(.icon-btn, button[type="submit"], input[type="search"]) { min-height: 44px; }
+  dialog[id^="hub"] .icon-btn { min-width: 44px; }
+  #hubMain > .decks-list-col { border-right: 0; }
   /* visibility, not display, so the list keeps its scroll position. */
   :is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),
   .detail-open > :is(.split-pane:not(.detail-pane), .decks-list-col) { visibility: hidden; }

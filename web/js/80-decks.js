@@ -82,15 +82,15 @@ function _deckImportMeta(inputs) {
 // control. Elements are looked up by id at call time (like DECK_META_INPUTS
 // does for the top form) because `_renderDeckDetail` recreates this markup
 // on every deck load.
-async function _deckApiSend(path, method, body) {
-  const opts = { method };
+async function _deckApiSend(path, method, body, extra) {
+  const opts = { method, ...extra };
   if (body !== undefined) {
     opts.headers = { "content-type": "application/json" };
     opts.body = JSON.stringify(body);
   }
   const resp = await fetch("/api" + path, opts);
   const parsed = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(parsed.details || resp.statusText);
+  if (!resp.ok) throw Object.assign(new Error(parsed.details || resp.statusText), { status: resp.status });
   return parsed;
 }
 
@@ -519,6 +519,7 @@ function _renderDeckDetail(deck) {
       <button type="button" id="deckToWizardBtn" class="btn btn--ghost btn--sm">Open in Build</button>
       <button type="button" id="deckShareBtn" class="btn btn--ghost btn--sm">Share</button>
       <button type="button" id="deckForkBtn" class="btn btn--ghost btn--sm">Fork</button>
+      <button type="button" id="deckHubBtn" class="btn btn--ghost btn--sm" hidden></button>
       <select id="deckExportSel" class="btn btn--ghost btn--sm" aria-label="Export deck">
         <option value="">Export…</option>
         <option value="all">All cards</option>
@@ -936,6 +937,7 @@ async function _loadDeck(deckId, openVersion = null) {
     _deckVersions = versions.data || [];
     _renderDeckDetail(deck);
     _renderDeckStats(deck);
+    _hubDeckButton(deckId);
     // Scroll after the card table fills, or it pushes the deep-linked row away.
     _loadDeckCards(deckId).then(() =>
       deckDetailEl.querySelector("details.deck-version[open]")?.scrollIntoView({ block: "center" }));
@@ -1489,6 +1491,8 @@ if (deckDetailEl) {
       if (await _loadSavedDeck(_deckSelectedId)) _setTab("build");
       return;
     }
+    const hubBtn = e.target.closest("#deckHubBtn");
+    if (hubBtn) { await _hubFromLibrary(hubBtn); return; }
     const shareBtn = e.target.closest("#deckShareBtn");
     if (shareBtn) { await _shareDeck(shareBtn); return; }
     // D19.37: clears an existing head pin and resumes auto-follow.
@@ -1545,7 +1549,9 @@ if (deckDetailEl) {
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}/versions/${restore.dataset.version}/restore`, "POST");
         await _loadDeck(_deckSelectedId);
       } else if (delDeck) {
-        if (!window.confirm("Delete this deck and its entire version history? This cannot be undone.")) return;
+        const marked = await _hubRetiresMark(_deckSelectedId);
+        if (!window.confirm("Delete this deck and its entire version history? This cannot be undone."
+          + (marked ? " It is in the Hub pool: its mark will be retired." : ""))) return;
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}`, "DELETE");
         _deckSelectedId = null;
         _deckDetailData = null;
