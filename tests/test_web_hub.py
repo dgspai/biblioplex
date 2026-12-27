@@ -448,3 +448,18 @@ def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> No
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert INDEX.count('data-hub="done"') == 1 and INDEX.count('data-hub="discard"') == 1
     assert "hubTodoActions" in _fn("_hubRenderCards")
+
+
+def test_a_solo_card_shows_its_decks_tag_without_the_ink_fill(tmp_path: Path) -> None:
+    decks = {"t": {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}}
+    base = {"oracle_id": "x", "name": "X", "n": 1, "commander_of": [], "draw": [], "ready_decks": []}
+    cards = [{**base, "place": "solo", "deck_id": "t", "marks": []},
+             {**base, "place": "shared", "deck_id": None, "marks": ["t"]}]
+    solo, shared = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
+                         "hubSortDirEl = 0; const _listSortInfo = () => '';"
+                         + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText",
+                                             "_hubMeta", "_hubCardRow")))
+                         + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
+                         f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}, false))));")
+    assert solo.count("9 |") == 1 and "no-ink" in solo
+    assert shared.count("9 |") == 1 and "no-ink" not in shared

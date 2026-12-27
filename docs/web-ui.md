@@ -59,7 +59,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 - **Retire** keeps the deck's mark reserved. A ready deck has to be taken apart first. Deleting a pool deck from the Library retires its mark, and the confirmation says so.
 - **Pen colours** (1 to 12) are set in Settings, which new pools copy, and on the pool itself.
 
-**Cards** (`?tab=hubcards&q=&deck=&section=&todo=1`) lists the pool's cards with their marks and where each one is.
+**Cards** (`?tab=hubcards&q=&deck=&section=&todo=1`) lists the pool's cards with their marks and where each one is. A Solo card has no ink, so it shows its deck's tag without the fill.
 
 - **Filter** by part of a name, or with search syntax and the filter popup as in Collection. **Deck** keeps the cards that deck uses, Shared ones included, with its own quantities. **Section** is Shared, Solo or Basic lands, plus Missing and Unused when there are any.
 - **To do** switches the list to what is left to draw and move, grouped by where each card comes from and goes. The same filters apply. A tap ticks a row, or a whole group; the name opens the card. Ticks are saved as you go; nothing changes the pool until **Done**. The decks being added are at the top: tap a mark to change its spot, stroke or pen.

@@ -63,8 +63,8 @@ function _hubHex(hex) {
 }
 
 // A mark as a tag in its pen's colour, where Collection rows have role tags.
-function _hubChip(deck, named = false) {
-  return `<span class="role-tag hub-tag" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
+function _hubChip(deck, named = false, inked = true) {
+  return `<span class="role-tag hub-tag${inked ? "" : " no-ink"}" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
     + `<span${named ? "" : ` class="visually-hidden"`}> ${escapeHtml(deck.colour.name)}</span></span>`;
 }
 
@@ -575,7 +575,9 @@ function _hubMeta(parts) {
 }
 
 function _hubCardRow(c, names, decks, basic) {
-  const marks = c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("");
+  // A Solo card has no ink, so its deck's tag is not filled.
+  const solo = c.place === "solo" && decks[c.deck_id] ? _hubChip(decks[c.deck_id], false, false) : "";
+  const marks = c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("") + solo;
   return `<li class="${_hubPick && _hubPick.id === c.oracle_id ? "selected" : ""}" data-card="${escapeHtml(c.oracle_id)}" tabindex="0">`
     + `<div class="name"><span class="inv-qty-badge">${c.n}×</span>${escapeHtml(c.name)}<span class="role-tags">${marks}</span></div>`
     + _hubMeta([

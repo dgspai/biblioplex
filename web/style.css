@@ -776,6 +776,7 @@ ul.cards .meta .foil { color: var(--accent); }
 }
 /* Holds the visually hidden labels, which would otherwise stretch the page. */
 .hub-split > .split-pane { position: relative; }
+.hub-tag.no-ink { background: none; }
 .hub-split .role-tags { flex-wrap: wrap; }
 .hub-split ul.cards .deck-current { margin-left: 0.35rem; }
 #hubDeckSel, #hubSectionSel { max-width: 200px; text-overflow: ellipsis; }
