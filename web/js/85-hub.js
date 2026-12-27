@@ -24,8 +24,7 @@ let _hubFilter = { deck: "", section: "" };
 let _hubTodoOn = false;
 let _hubMatch = null; // oracle ids the server matched, when the text is search syntax
 let _hubPick = null; // { id, action } shown in the card detail
-let _hubSwapTicks = new Set();
-let _hubSwapFor = ""; // the switch those ticks belong to
+let _hubSwitchCounts = new Map(); // "from>to" -> cards that move
 let _hubSeq = 0;
 let _hubMatchSeq = 0;
 let _hubMatchTimer = 0;
@@ -122,24 +121,33 @@ function _hubTickQueue(send, revert) {
   };
 }
 
-// The Switch list at the table: two directions, two boxes, basics as one +/- number.
-function _hubSwitchPlan(items) {
-  const plan = { outShared: [], outSolo: [], addShared: [], addSolo: [], basics: [], ready: [], keep: [] };
+// The Switch list: what comes out, then what goes in, then what cannot be moved.
+// Shared before Solo, which moves as one stack; a basic counts once, as the difference.
+function _hubSwitchPlan(items, missing, sorted = _hubSortedList) {
   const basics = new Map();
+  const moves = [];
+  let stay = 0;
   for (const item of items) {
-    if (item.action === "keep") plan.keep.push(item);
-    else if (item.action === "in_ready_deck") plan.ready.push(item);
-    else if (item.basic) {
-      const sum = basics.get(item.name) || { ...item, copies: 0 };
-      sum.copies += item.action === "add" ? item.copies : -item.copies;
-      basics.set(item.name, sum);
-    } else {
-      const way = item.action === "add" ? "add" : "out";
-      plan[way + (item.place === "solo" ? "Solo" : "Shared")].push(item);
+    if (item.action === "keep") stay += item.copies;
+    else if (!item.basic || item.action === "in_ready_deck") moves.push(item);
+    else {
+      const net = basics.get(item.name) || { ...item, copies: 0 };
+      net.copies += item.action === "add" ? item.copies : -item.copies;
+      basics.set(item.name, net);
+      if (item.action === "take_out") stay += Math.min(item.copies, items
+        .filter((i) => i.name === item.name && i.action === "add").reduce((n, i) => n + i.copies, 0));
     }
   }
-  plan.basics = [...basics.values()].filter((b) => b.copies);
-  return plan;
+  for (const b of basics.values()) {
+    if (b.copies) moves.push({ ...b, action: b.copies > 0 ? "add" : "take_out", copies: Math.abs(b.copies) });
+  }
+  const pick = (kind, action, place) => sorted(moves.filter((m) => m.action === action && (!place || m.place === place)))
+    .map((m) => ({ ...m, kind }));
+  const rows = [...pick("out", "take_out", "shared"), ...pick("out", "take_out", "solo"),
+    ...pick("add", "add", "shared"), ...pick("add", "add", "solo"), ...pick("held", "in_ready_deck"),
+    ...sorted(missing).map((m) => ({ ...m, kind: "missing" }))];
+  const total = (kind) => rows.filter((r) => r.kind === kind).reduce((n, r) => n + r.copies, 0);
+  return { rows, out: total("out"), add: total("add"), stay };
 }
 
 // The order the physical box may be in; ties by name.
@@ -365,6 +373,7 @@ async function _hubLoad() {
     }
     if (seq !== _hubSeq) return;
     _hubData = data;
+    _hubSwitchCounts = new Map();
     _hubDraft = draft;
     _hubSwap = swap;
     if (!draft) _hubTodoOn = false;
@@ -378,10 +387,6 @@ async function _hubLoad() {
 }
 
 async function _hubGo(view, { deck = null, from = null, to = null } = {}) {
-  if (view === "switch" && _hubSwapFor !== `${from}>${to}`) {
-    _hubSwapTicks = new Set();
-    _hubSwapFor = `${from}>${to}`;
-  }
   _hubView = view;
   _hubDeck = deck;
   _hubArgs = { from, to };
@@ -522,7 +527,7 @@ function _hubSwitchPick(way, ids, names) {
     return ids.map((id) => _hubButton("switch", `Switch ${way} ${names[id]}`, "", ` data-way="${way}" data-switch="${escapeHtml(id)}"`)).join("");
   }
   return `<select class="hub-switch-pick" data-way="${way}" aria-label="Switch ${way}"><option value="">Switch ${way}…</option>`
-    + `${ids.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(names[id])}</option>`).join("")}</select>`;
+    + `${ids.map((id) => `<option value="${escapeHtml(id)}" data-switch="${escapeHtml(id)}">${escapeHtml(names[id])}</option>`).join("")}</select>`;
 }
 
 function _hubSwitchWith(way, id) {
@@ -567,6 +572,7 @@ function _hubRenderPools() {
   const deck = _hubData.decks.find((d) => d.deck_id === _hubDeck);
   const open = new Set([...hubDetailEl.querySelectorAll("details[open]")].map((d) => d.dataset.fold));
   hubDetailEl.innerHTML = empty || !_hubDeck ? `<p class="empty"></p>` : deck ? _hubDeckHtml(deck) : _hubPoolHtml();
+  if (deck) _hubFillSwitchCounts(deck.deck_id);
   for (const d of hubDetailEl.querySelectorAll("details")) if (open.has(d.dataset.fold)) d.open = true;
   const colours = $("#hubPoolColours");
   if (colours) {
@@ -587,12 +593,15 @@ function _hubMeta(parts) {
   return `<div class="meta">${parts.filter(Boolean).map((p) => `<span>${escapeHtml(p)}</span>`).join("")}</div>`;
 }
 
+// A Solo card has no ink, so its deck's tag is not filled.
+function _hubCardChips(c, decks) {
+  return c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("")
+    + (c.place === "solo" && decks[c.deck_id] ? _hubChip(decks[c.deck_id], false, false) : "");
+}
+
 function _hubCardRow(c, names, decks, basic) {
-  // A Solo card has no ink, so its deck's tag is not filled.
-  const solo = c.place === "solo" && decks[c.deck_id] ? _hubChip(decks[c.deck_id], false, false) : "";
-  const marks = c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("") + solo;
   return `<li class="${_hubPick && _hubPick.id === c.oracle_id ? "selected" : ""}" data-card="${escapeHtml(c.oracle_id)}" tabindex="0">`
-    + `<div class="name"><span class="inv-qty-badge">${c.n}×</span>${escapeHtml(c.name)}<span class="role-tags">${marks}</span></div>`
+    + `<div class="name"><span class="inv-qty-badge">${c.n}×</span>${escapeHtml(c.name)}<span class="role-tags">${_hubCardChips(c, decks)}</span></div>`
     + _hubMeta([
       basic ? "Basic lands" : _hubPlaceText(c, names),
       c.commander_of.length ? "Commander" : "",
@@ -669,12 +678,6 @@ function _hubFind(delay) {
 }
 
 // ---- to-do list ----
-
-// The whole row ticks through the label laid under it; only the name button sits above.
-function _hubRow(box, name, end = "") {
-  return `<div class="hub-row"><label class="hub-hit"><input type="checkbox" ${box}></label>`
-    + `<span class="hub-row-name">${name}</span>${end}</div>`;
-}
 
 function _hubDraftDecks() {
   const names = _hubNames();
@@ -785,71 +788,61 @@ async function _hubDiscard() {
 
 // ---- switch view ----
 
-function _hubSwapRow(item, sign = "") {
-  const count = sign ? `${item.copies > 0 ? "+" : "−"}${Math.abs(item.copies)} ` : "";
-  const after = !sign && item.copies > 1 ? ` ×${item.copies}` : "";
-  return _hubRow(`data-key="${escapeHtml(sign + item.key)}" aria-label="${escapeHtml(item.name)}"`,
-    `${count}${_hubName(item)}${after}`);
-}
-
-function _hubSwapRows(title, items, sign) {
-  if (!items.length) return "";
-  return `<section class="hub-group"><h3>${escapeHtml(title)}</h3><div class="hub-grid">`
-    + `${_hubSortedList(items).map((i) => _hubSwapRow(i, sign)).join("")}</div></section>`;
-}
-
-// Solo cards move as one stack behind a divider, so they take one tick.
-function _hubStack(key, title, items) {
-  if (!items.length) return "";
-  const count = items.reduce((n, i) => n + i.copies, 0);
-  return `<div class="hub-stack"><label class="hub-row"><input type="checkbox" data-key="${key}" aria-label="${escapeHtml(title)}"></label>`
-    + _hubFold(title, count, _hubCardList(items)) + `</div>`;
-}
-
-// Cards another ready deck holds stay there, so they get no tick.
-function _hubHeld(items, names) {
-  const decks = new Map();
-  for (const item of items) {
-    const title = `In ${item.ready_decks.map((i) => names[i]).join(", ")}`;
-    decks.set(title, [...(decks.get(title) || []), item]);
-  }
-  return [...decks].map(([title, cards]) =>
-    _hubFold(title, cards.reduce((n, c) => n + c.copies, 0), _hubCardList(cards))).join("");
+function _hubSwapRow(item, names, decks) {
+  const card = _hubData.cards[item.oracle_id] || { marks: [] };
+  const sign = { out: "−", add: "+" }[item.kind] || "";
+  const where = item.kind === "missing" ? "Missing"
+    : item.kind === "held" ? `In ${item.ready_decks.map((i) => names[i]).join(", ")}`
+      : item.basic ? "Basic lands" : _hubPlace(item, names);
+  return `<li class="hub-swap-${item.kind}" data-card="${escapeHtml(item.oracle_id)}" tabindex="0">`
+    + `<div class="name"><span class="inv-qty-badge">${sign}${item.copies}×</span>${escapeHtml(item.name)}`
+    + `<span class="role-tags">${_hubCardChips({ ...card, place: item.place, deck_id: item.deck_id }, decks)}</span></div>`
+    + `${_hubMeta([where, card.type_line])}</li>`;
 }
 
 function _hubRenderSwitch() {
   const names = _hubNames();
+  const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const { from, to } = _hubArgs;
-  const plan = _hubSwitchPlan(_hubSwap.items);
-  const heading = from && to ? `Switch to ${names[to]}` : to ? `Build ${names[to]}` : `Take apart ${names[from]}`;
+  const plan = _hubSwitchPlan(_hubSwap.items, _hubSwap.missing);
+  const heading = from && to ? `Switching from ${names[from]} to ${names[to]}`
+    : to ? `Building ${names[to]}` : `Taking apart ${names[from]}`;
+  const totals = [plan.out && `${plan.out} out`, plan.add && `${plan.add} in`, plan.stay && `${plan.stay} stay`];
   hubSwapBarEl.innerHTML = `<button type="button" class="icon-btn" data-hub="back" aria-label="Back">←</button>`
-    + `<h2 tabindex="-1">${escapeHtml(heading)}</h2><span class="inv-summary" role="status"></span>`
+    + `<h2>${escapeHtml(heading)}</h2><span class="inv-summary">${totals.filter(Boolean).join(" · ")}</span>`
     + `<select id="hubSwapSort" aria-label="Sort">${hubSortEl.innerHTML}</select>`
     + `<button type="button" class="btn btn--primary" data-hub="swapped">Done</button>`;
   $("#hubSwapSort").value = hubSortEl.value;
-  hubSwapListEl.innerHTML = ""
-    + _hubSwapRows("Take out → Shared", plan.outShared)
-    + _hubStack("outSolo", `Take out → Solo · ${names[from]}`, plan.outSolo)
-    + _hubSwapRows("Add from Shared", plan.addShared)
-    + _hubStack("addSolo", `Add from Solo · ${names[to]}`, plan.addSolo)
-    + _hubSwapRows("Basic lands", plan.basics, "basic:")
-    + _hubHeld(plan.ready, names)
-    + _hubFold("Missing", _hubSwap.missing.reduce((n, m) => n + m.copies, 0), _hubMissing(_hubSwap.missing, names), true)
-    + _hubFold("Keep", plan.keep.reduce((n, i) => n + i.copies, 0), _hubCardList(plan.keep));
-  for (const box of hubSwapListEl.querySelectorAll("input[data-key]")) box.checked = _hubSwapTicks.has(box.dataset.key);
-  _hubPaintSwap();
+  hubSwapListEl.innerHTML = plan.rows.length
+    ? `<ul class="cards">${plan.rows.map((r) => _hubSwapRow(r, names, decks)).join("")}</ul>`
+    : emptyStateHtml("Nothing to move", "Both decks hold the same cards.");
 }
 
-function _hubPaintSwap() {
-  const boxes = hubSwapListEl.querySelectorAll("input[data-key]");
-  hubSwapBarEl.querySelector(".inv-summary").textContent = `${[...boxes].filter((b) => b.checked).length} / ${boxes.length}`;
+async function _hubSwitchCount(from, to) {
+  const key = `${from}>${to}`;
+  if (!_hubSwitchCounts.has(key)) {
+    _hubSwitchCounts.set(key, api(`/hub/switch?${new URLSearchParams({ from, to })}`).then((swap) => {
+      const plan = _hubSwitchPlan(swap.items, swap.missing);
+      return plan.out + plan.add;
+    }));
+  }
+  return _hubSwitchCounts.get(key);
+}
+
+// Counts arrive after the deck is shown; a failed one just leaves the name.
+function _hubFillSwitchCounts(deckId) {
+  for (const el of hubDetailEl.querySelectorAll("[data-switch]")) {
+    const other = el.dataset.switch;
+    const way = el.closest("[data-way]").dataset.way;
+    _hubSwitchCount(...(way === "from" ? [other, deckId] : [deckId, other]))
+      .then((n) => { el.textContent += ` · ${plural(n, "change")}`; }).catch(() => {});
+  }
 }
 
 async function _hubSwitched(btn) {
   btn.disabled = true;
   try {
     await _deckApiSend("/hub/switch", "POST", _hubArgs);
-    _hubSwapFor = "";
     await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
   } catch (err) {
     btn.disabled = false;
@@ -1033,7 +1026,7 @@ function _hubPaintPick() {
 function _hubSelect(id, action) {
   if (!_hubData.cards[id]) return;
   _hubPick = { id, action };
-  for (const li of hubCardsListEl.querySelectorAll("li[data-card]")) li.classList.toggle("selected", li.dataset.card === id);
+  for (const li of document.querySelectorAll("#hubCardsList li[data-card], #hubSwapList li[data-card]")) li.classList.toggle("selected", li.dataset.card === id);
   _hubPaintPick();
   _hubPickPane().scrollTop = 0;
 }
@@ -1218,10 +1211,6 @@ function _hubChange(e) {
   else if (box.matches("#hubCardsList input[data-group]")) {
     const indices = [...box.closest(".hub-group").querySelectorAll("input[data-i]")].map((i) => i.dataset.i);
     _hubTick(indices, box.checked);
-  } else if (box.matches("#hubSwapList input[data-key]")) {
-    if (box.checked) _hubSwapTicks.add(box.dataset.key);
-    else _hubSwapTicks.delete(box.dataset.key);
-    _hubPaintSwap();
   }
 }
 

@@ -128,43 +128,6 @@ def test_a_newer_tick_survives_an_older_failure(tmp_path: Path) -> None:
     assert got == {"sent": [{"a": True}, {"a": False}], "reverted": []}
 
 
-def test_switch_list_stacks_solo_and_nets_basics(tmp_path: Path) -> None:
-    def item(name: str, action: str, place: str, copies: int = 1, basic: bool = False) -> Any:
-        return {"name": name, "action": action, "place": place, "copies": copies, "basic": basic}
-
-    items = [
-        item("Out", "take_out", "shared"), item("Own", "take_out", "solo", 2),
-        item("In", "add", "shared"), item("New", "add", "solo"),
-        item("Island", "add", "shared", 3, True), item("Swamp", "take_out", "shared", 2, True),
-        item("Held", "in_ready_deck", "shared"), item("Stay", "keep", "shared"),
-        item("Plains", "keep", "shared", 4, True),
-    ]
-    got = _node(tmp_path, _fn("_hubSwitchPlan")
-                + f"const p = _hubSwitchPlan({json.dumps(items)});"
-                "console.log(JSON.stringify(Object.fromEntries(Object.entries(p)"
-                ".map(([k, v]) => [k, v.map((i) => [i.name, i.copies])]))));")
-    assert got == {
-        "outShared": [["Out", 1]], "outSolo": [["Own", 2]],
-        "addShared": [["In", 1]], "addSolo": [["New", 1]],
-        "basics": [["Island", 3], ["Swamp", -2]],
-        "ready": [["Held", 1]], "keep": [["Stay", 1], ["Plains", 4]],
-    }
-
-
-def test_cards_in_other_ready_decks_fold_into_one_line_per_deck(tmp_path: Path) -> None:
-    items = [
-        {"name": n, "copies": 1, "ready_decks": ids}
-        for n, ids in (("Sol Ring", ["a"]), ("Opt", ["b"]), ("Duress", ["a"]))
-    ]
-    got = _node(tmp_path, "const escapeHtml = String; const _hubSortedList = (c) => c;"
-                + _fn("_hubFold") + _fn("_hubName") + _fn("_hubCardList") + _fn("_hubHeld")
-                + f"const h = _hubHeld({json.dumps(items)}, {{ a: 'Karn', b: 'Tivit' }});"
-                "console.log(JSON.stringify(h));")
-    assert got.count("<details") == 2 and "checkbox" not in got
-    assert got.count("In Karn") == got.count('data-fold="In Karn"') + 1 == 2
-    assert 'In Karn <span class="chip-count">2</span>' in got
-
-
 def test_draft_changes_merge_with_what_is_there(tmp_path: Path) -> None:
     mark = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
     draft = {"added": [{"deck_id": "a", "name": "A", **mark}], "retired": ["r", "s"]}
@@ -458,7 +421,7 @@ def test_a_solo_card_shows_its_decks_tag_without_the_ink_fill(tmp_path: Path) ->
     solo, shared = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
                          + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText",
-                                             "_hubMeta", "_hubCardRow")))
+                                             "_hubMeta", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}, false))));")
     assert solo.count("9 |") == 1 and "no-ink" in solo
@@ -476,3 +439,39 @@ def test_switch_is_a_list_when_several_decks_are_possible(tmp_path: Path) -> Non
     assert 'data-way="from"' in several and 'aria-label="Switch from"' in several
     deck = _fn("_hubDeckHtml")
     assert '_hubSwitchPick("from"' in deck and '_hubSwitchPick("to"' in deck
+
+
+def test_switch_is_one_list_red_then_green_with_basics_netted(tmp_path: Path) -> None:
+    def item(name: str, action: str, place: str, copies: int = 1, basic: bool = False) -> Any:
+        return {"name": name, "action": action, "place": place, "copies": copies, "basic": basic}
+
+    items = [
+        item("In", "add", "shared"), item("New", "add", "solo"),
+        item("Own", "take_out", "solo", 2), item("Out", "take_out", "shared"),
+        item("Island", "add", "shared", 3, True), item("Swamp", "take_out", "shared", 2, True),
+        item("Forest", "add", "shared", 2, True), item("Forest", "take_out", "shared", 2, True),
+        item("Held", "in_ready_deck", "shared"), item("Stay", "keep", "shared"),
+        item("Plains", "keep", "shared", 4, True),
+    ]
+    got = _node(tmp_path, _fn("_hubSwitchPlan")
+                + f"const p = _hubSwitchPlan({json.dumps(items)}, [{{ name: 'Gone', copies: 1 }}], (c) => c);"
+                "console.log(JSON.stringify({ ...p, rows: p.rows.map((r) => [r.kind, r.name, r.copies]) }));")
+    assert got == {
+        "rows": [["out", "Out", 1], ["out", "Swamp", 2], ["out", "Own", 2],
+                 ["add", "In", 1], ["add", "Island", 3], ["add", "New", 1],
+                 ["held", "Held", 1], ["missing", "Gone", 1]],
+        "out": 5, "add": 5, "stay": 7,
+    }  # fmt: skip
+
+
+def test_switch_rows_say_add_or_remove_without_relying_on_colour() -> None:
+    row = _fn("_hubSwapRow")
+    assert '"−"' in row and '"+"' in row and "hub-swap-${" in row
+    body = _fn("_hubRenderSwitch")
+    assert "checkbox" not in body and "Switching from" in body
+    assert "--diff-add-bg" in CSS[CSS.index(".hub-swap-add") :][:80]
+    assert "--diff-del-bg" in CSS[CSS.index(".hub-swap-out") :][:80]
+
+
+def test_switch_counts_come_from_the_list_the_screen_shows() -> None:
+    assert "_hubSwitchPlan(" in _fn("_hubSwitchCount") and "_hubSwitchPlan(" in _fn("_hubRenderSwitch")

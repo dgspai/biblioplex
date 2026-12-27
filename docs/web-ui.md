@@ -55,7 +55,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 **Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, and how many Shared, Solo and Basic land cards it has. A count opens **Cards** with that filter.
 
 - **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. A returning deck keeps its old mark.
-- **Build**, **Take apart**, **Switch from** and **Switch to** (`?tab=hub&view=switch&from=&to=`) list what to move. Cards going to or from a Solo divider move as one stack. These ticks are not saved.
+- **Build**, **Take apart**, **Switch from** and **Switch to** (`?tab=hub&view=switch&from=&to=`) show one card list: red rows come out, then green rows go in, Shared before Solo, and each says where the card goes or comes from. Cards in another ready deck and missing ones follow, uncoloured. Nothing is recorded until **Done**. The deck choices show how many cards would move.
 - **Retire** keeps the deck's mark reserved. A ready deck has to be taken apart first. Deleting a pool deck from the Library retires its mark, and the confirmation says so.
 - **Pen colours** (1 to 12) are set in Settings, which new pools copy, and on the pool itself.
 

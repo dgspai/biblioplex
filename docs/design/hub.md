@@ -205,6 +205,9 @@ now, so there is no pool picker.
 - **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
   can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
+- **Switch** is one list without ticks: red cards come out, then green cards go in, and each row has its sign and says
+  where the card goes or comes from. The deck choices show how many cards would move.
+
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
 Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.
 
