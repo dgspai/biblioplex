@@ -159,6 +159,20 @@ def test_switch_list_stacks_solo_and_nets_basics(tmp_path: Path) -> None:
     }
 
 
+def test_cards_in_other_ready_decks_fold_into_one_line_per_deck(tmp_path: Path) -> None:
+    items = [
+        {"name": n, "copies": 1, "ready_decks": ids}
+        for n, ids in (("Sol Ring", ["a"]), ("Opt", ["b"]), ("Duress", ["a"]))
+    ]
+    got = _node(tmp_path, "const escapeHtml = String;"
+                + _fn("_hubFold") + _fn("_hubCardList") + _fn("_hubHeld")
+                + f"const h = _hubHeld({json.dumps(items)}, {{ a: 'Karn', b: 'Tivit' }});"
+                "console.log(JSON.stringify(h));")
+    assert got.count("<details") == 2 and "checkbox" not in got
+    assert got.count("In Karn") == got.count('data-fold="In Karn"') + 1 == 2
+    assert 'In Karn <span class="chip-count">2</span>' in got
+
+
 def test_draft_changes_merge_with_what_is_there(tmp_path: Path) -> None:
     mark = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
     draft = {"added": [{"deck_id": "a", "name": "A", **mark}], "retired": ["r", "s"]}
@@ -180,9 +194,9 @@ console.log(JSON.stringify([
     ]
 
 
-def test_hub_is_a_deep_linkable_tab_of_the_decks_section() -> None:
+def test_hub_is_its_own_deep_linkable_section() -> None:
     bar = re.search(r'class="segments" data-section="decks"(.*?)</div>', INDEX, re.S).group(1)
-    assert re.findall(r'data-tab="([a-z]+)"', bar) == ["decks", "build", "compare", "hub"]
+    assert re.findall(r'data-tab="([a-z]+)"', bar) == ["decks", "build", "compare"]
     js = app_js()
     assert '_setTab("hub")' in js and "hub: hubPaneEl" in js and "hub: () => _hubLoad()" in js
     boot = js[js.index("function _bootFromUrl()"):]

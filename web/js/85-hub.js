@@ -526,18 +526,17 @@ async function _hubDiscard() {
 
 // ---- switch view ----
 
-function _hubSwapRow(item, names, sign = "") {
+function _hubSwapRow(item, sign = "") {
   const count = sign ? `${item.copies > 0 ? "+" : "−"}${Math.abs(item.copies)} ` : "";
   const after = !sign && item.copies > 1 ? ` ×${item.copies}` : "";
-  const held = item.ready_decks.length ? `<span class="help">${escapeHtml(item.ready_decks.map((i) => names[i]).join(", "))}</span>` : "";
   return `<label class="hub-row"><input type="checkbox" data-key="${escapeHtml(sign + item.key)}">`
-    + `<span class="hub-row-name">${count}${escapeHtml(item.name)}${after}${held}</span></label>`;
+    + `<span class="hub-row-name">${count}${escapeHtml(item.name)}${after}</span></label>`;
 }
 
-function _hubSwapRows(title, items, names, sign) {
+function _hubSwapRows(title, items, sign) {
   if (!items.length) return "";
   return `<section class="hub-group"><h3>${escapeHtml(title)}</h3><div class="hub-grid">`
-    + `${items.map((i) => _hubSwapRow(i, names, sign)).join("")}</div></section>`;
+    + `${items.map((i) => _hubSwapRow(i, sign)).join("")}</div></section>`;
 }
 
 // Solo cards move as one stack behind a divider, so they take one tick.
@@ -548,18 +547,29 @@ function _hubStack(key, title, items) {
     + _hubFold(title, count, _hubCardList(items)) + `</div>`;
 }
 
+// Cards another ready deck holds stay there, so they get no tick.
+function _hubHeld(items, names) {
+  const decks = new Map();
+  for (const item of items) {
+    const title = `In ${item.ready_decks.map((i) => names[i]).join(", ")}`;
+    decks.set(title, [...(decks.get(title) || []), item]);
+  }
+  return [...decks].map(([title, cards]) =>
+    _hubFold(title, cards.reduce((n, c) => n + c.copies, 0), _hubCardList(cards))).join("");
+}
+
 function _hubRenderSwitch() {
   const names = _hubNames();
   const { from, to } = _hubArgs;
   const plan = _hubSwitchPlan(_hubSwap.items);
   const title = from && to ? `Switch to ${names[to]}` : to ? `Build ${names[to]}` : `Take apart ${names[from]}`;
   hubSwitchEl.innerHTML = _hubBar(title, `<button type="button" class="btn btn--primary" data-hub="swapped">Done</button>`)
-    + _hubSwapRows("Take out → Shared", plan.outShared, names)
+    + _hubSwapRows("Take out → Shared", plan.outShared)
     + _hubStack("outSolo", `Take out → Solo · ${names[from]}`, plan.outSolo)
-    + _hubSwapRows("Add from Shared", plan.addShared, names)
+    + _hubSwapRows("Add from Shared", plan.addShared)
     + _hubStack("addSolo", `Add from Solo · ${names[to]}`, plan.addSolo)
-    + _hubSwapRows("Basic lands", plan.basics, names, "basic:")
-    + _hubSwapRows("In another ready deck", plan.ready, names)
+    + _hubSwapRows("Basic lands", plan.basics, "basic:")
+    + _hubHeld(plan.ready, names)
     + _hubFold("Missing", _hubSwap.missing.reduce((n, m) => n + m.copies, 0), _hubMissing(_hubSwap.missing, names), true)
     + _hubFold("Keep", plan.keep.reduce((n, i) => n + i.copies, 0), _hubCardList(plan.keep));
   for (const box of hubSwitchEl.querySelectorAll("input[data-key]")) box.checked = _hubSwapTicks.has(box.dataset.key);

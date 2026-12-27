@@ -23,7 +23,7 @@ def _sidebar() -> str:
 
 def test_sidebar_lists_four_sections_then_settings() -> None:
     sections = re.findall(r'class="nav-item[^"]*"[^>]*data-section="([a-z]+)"', _sidebar())
-    assert sections == ["cards", "collection", "decks", "combos", "settings"]
+    assert sections == ["cards", "collection", "decks", "hub", "combos", "settings"]
 
 
 def test_every_tab_belongs_to_a_section() -> None:
@@ -43,7 +43,7 @@ def test_every_tab_belongs_to_a_section() -> None:
 def test_segment_bars_cover_collection_and_decks() -> None:
     bars = dict(re.findall(r'class="segments" data-section="([a-z]+)"(.*?)</div>', INDEX, re.S))
     assert re.findall(r'data-tab="([a-z]+)"', bars["collection"]) == ["inventory", "wishlist"]
-    assert re.findall(r'data-tab="([a-z]+)"', bars["decks"]) == ["decks", "build", "compare", "hub"]
+    assert re.findall(r'data-tab="([a-z]+)"', bars["decks"]) == ["decks", "build", "compare"]
 
 
 def test_set_tab_is_table_driven_and_shows_the_section() -> None:
