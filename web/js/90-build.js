@@ -633,12 +633,12 @@ function _dlRow(e, mark) {
   const dcls = drag ? " build-dl-draggable" : "";
   const tags = e.isLand ? landTags(e.landProfile) : _roleEdit(e.meta.id, e.labels);
   if (_buildPrefs.dlView === "stack") {
-    return _stackCard({ id: e.meta.id, name: e.name, imgs: e.meta.imgs, qty: e.qty, tags: health + tags, ctl: rm, cls: cls + dcls, attrs: drag });
+    return _stackCard({ id: e.meta.id, name: e.name, imgs: e.meta.imgs, qty: e.qty, tags: health + _hubWhereTag(e.meta.oracle_id) + tags, ctl: rm, cls: cls + dcls, attrs: drag });
   }
   return `<div class="build-dl-row${cls}${dcls}" data-id="${escapeHtml(e.meta.id || "")}" data-name="${escapeHtml(e.name.toLowerCase())}" data-preview=""${drag}>
     <span class="build-dl-qty">${e.qty}</span>
     <span class="build-dl-name">${escapeHtml(e.name)}${_ownedBadge(e.meta.oracle_id)}</span>
-    <span class="build-dl-end">${tags}<span class="build-dl-cost">${cost}</span>${rm}</span>${health}</div>`;
+    <span class="build-dl-end">${_hubWhereTag(e.meta.oracle_id)}${tags}<span class="build-dl-cost">${cost}</span>${rm}</span>${health}</div>`;
 }
 
 const _byName = (a, b) => a.name.localeCompare(b.name);
@@ -829,7 +829,7 @@ function _buildCardRows(cards) {
     for (const c of cards) (groups[_landBucket(_typeBucket(c.type_line), c.land_profile)] ||= []).push(c);
     return `<div class="build-stacks">${_DECK_TYPE_ORDER.filter((l) => groups[l]).map((l) =>
       `<div class="build-stack"><div class="build-dl-title">${l} · ${groups[l].length}</div>${groups[l].map((c) =>
-        _stackCard({ id: c.id, name: c.name, imgs: _cardImgs(c), tags: _ownedBadge(c.oracle_id) + _scoreChip(c) + _cardTags(c), ctl: control(c, true) })).join("")}</div>`
+        _stackCard({ id: c.id, name: c.name, imgs: _cardImgs(c), tags: _ownedBadge(c.oracle_id) + _hubWhereTag(c.oracle_id) + _scoreChip(c) + _cardTags(c), ctl: control(c, true) })).join("")}</div>`
     ).join("")}</div>`;
   }
   return `<ul class="build-cards">${cards.map((c) => {
@@ -840,7 +840,7 @@ function _buildCardRows(cards) {
     const textMeta = [c.reason, c.type_line, usd].filter(Boolean).map(escapeHtml).join(" · ");
     const meta = [cost, textMeta].filter(Boolean).join(" · ");
     return `<li data-id="${escapeHtml(c.id || "")}" data-preview="">
-      <div class="build-card-main"><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_scoreChip(c)}${_cardTags(c)}
+      <div class="build-card-main"><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_hubWhereTag(c.oracle_id)}${_scoreChip(c)}${_cardTags(c)}
       <span class="help">${meta}</span></div>
       <div class="build-card-ctl">${control(c, false)}</div></li>`;
   }).join("")}</ul>`;
@@ -1816,7 +1816,7 @@ async function _renderReviewSummary() {
   const inv = a.inventory_summary;
   const invBlock = inv
     ? `<div class="build-review-block"><h3>Ownership</h3>
-        <p class="help">${inv.owned_cards_in_deck} / ${plural(inv.total_cards_in_deck, "card")} owned (${formatPct(inv.coverage_pct)}) · ${inv.total_missing_count} missing${inv.missing_on_wishlist ? ` · ${inv.missing_on_wishlist} on wishlist` : ""}<span id="buildFinishCost"></span></p></div>`
+        <p class="help">${inv.owned_cards_in_deck} / ${plural(inv.total_cards_in_deck, "card")} owned (${formatPct(inv.coverage_pct)}) · ${inv.total_missing_count} missing${inv.missing_on_wishlist ? ` · ${inv.missing_on_wishlist} on wishlist` : ""}${_hubBuildCount()}<span id="buildFinishCost"></span></p></div>`
     : "";
   const lands = (a.counts && a.counts.land) || 0;
   // Same inputs as step 6: await the glyph fetch, then the mana-source tally.
@@ -2225,7 +2225,7 @@ buildPaneEl.addEventListener("click", async (e) => {
       const [res] = await Promise.all([api(`/commanders/suggest${qs}`), symbolsReady]);
       if (!(res.data || []).length) { out.innerHTML = `<p class="empty">No commanders found.</p>`; return; }
       out.innerHTML = `<ul class="build-cards">${res.data.map((c) =>
-        `<li data-id="${escapeHtml(c.id)}" data-preview=""><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>
+        `<li data-id="${escapeHtml(c.id)}" data-preview=""><span class="build-card-name">${escapeHtml(c.name)}${_ownedBadge(c.oracle_id)}</span>${_hubWhereTag(c.oracle_id)}
           <span class="help">${renderSymbols((c.color_identity || []).map((x) => `{${x}}`).join("") || "{C}")} · ${escapeHtml(c.type_line || "")}</span>
           <button type="button" class="build-add" data-build-use-cmd="${escapeHtml(c.name)}">use</button></li>`).join("")}</ul>`;
     } catch (err) { out.innerHTML = `<p class="empty">${escapeHtml(err.message || "error")}</p>`; }

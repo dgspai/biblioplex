@@ -1,6 +1,6 @@
 # Hub: sharing cards between decks
 
-**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 3 of the First build are built.**
+**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 4 of the First build are built.**
 
 The Hub is its own section, next to Decks, for decks that share cards instead of each having its own copies. It says
 which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,
@@ -250,7 +250,8 @@ The marks are tested before the Hub is built, because a few decks can be marked 
 1. One pool, with versions: add a deck, its mark and colour, the to-do list and **Done**.
 2. Ready decks and **Switch**.
 3. Retiring a deck, and adding it again.
-4. Where each card is, while building a deck.
+4. Where each card is, while building a deck: **Shared**, **Solo · Tivit** or **Ready · Karn**. A free copy wins over one
+   in a ready deck. Before the first **Done** it is where the draft will put the card.
 5. The notice for a new deck version, and updating the pool with it.
 
 Then: the history and going back, the cards two ready decks both need, several pools, and colour suggestions.
