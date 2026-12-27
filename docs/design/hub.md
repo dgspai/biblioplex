@@ -194,16 +194,16 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 ## Pages
 
-Navigation goes pool, deck, card. There is one pool for now, so there is no pool picker.
+The Hub has two menus, with the layout of Collection: a list, and the detail of what is selected. There is one pool for
+now, so there is no pool picker.
 
-- **Hub**: the pool and its decks, with a search field for any card of the pool by part of its name.
-- **Pool**: titled with its name. Its decks with mark and state, then the cards by section and the missing ones.
-- **Deck**: its mark, then **Shared**, **Solo** and **Basic lands** with that deck's own quantities. A commander is
-  labelled.
-- **Card**: a preview opened from any card name. One card drawn with all its marks at their spots, as an outline or
-  over the card image, with where the card is and which decks use it. The outline has the stencil's spot numbers.
-  Marks still to draw have a dashed ring.
-- **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
+- **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
+  has in **Shared**, **Solo** and **Basic lands**. A count opens **Cards** filtered to it.
+- **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
+  all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. The
+  outline has the stencil's spot numbers. Marks still to draw have a dashed ring.
+- **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
+  can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
 Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.

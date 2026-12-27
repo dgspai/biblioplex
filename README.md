@@ -65,7 +65,7 @@ It is opinionated and built for one user: me, and maybe you, if your workflow lo
 - Size the mana base to the deck: a land target from the curve and commander cost (34–40), per-category targets by colour count (basics, fetches, duals, tris…), a cap on taplands, and one-tap swaps of a basic for a better land.
 - Analyse mana base, legality, upgrades, price, goldfish turns and opening hands; compare, diff and export lists for Arena or MTGO.
 
-**Hub** (API only for now)
+**Hub**
 - Share cards between decks: each deck gets a mark, and `/hub` lists what to draw, move and re-sleeve, what is missing, and what to move to switch ready decks ([design](docs/design/hub.md)).
 
 **AI and API**
