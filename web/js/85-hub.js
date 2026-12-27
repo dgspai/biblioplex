@@ -55,6 +55,14 @@ function _hubStrokePath(stroke) {
   return { "|": "M0 -16V16", "—": "M-16 0H16", "(": "M7 -16Q-13 0 7 16", ")": "M-7 -16Q13 0 -7 16" }[stroke] || "";
 }
 
+// The stencil's strokes in mm (generate.py symbol()): the half circles flank the cross.
+function _hubStencilPath(stroke) {
+  return {
+    "|": "M0 -1.4V1.4", "—": "M-2.05 0H2.05",
+    "(": "M-1.5 -1.4A2.05 2.05 0 0 0 -1.5 1.4", ")": "M1.5 -1.4A2.05 2.05 0 0 1 1.5 1.4",
+  }[stroke] || "";
+}
+
 function _hubHex(hex) {
   return /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#888888";
 }
@@ -177,20 +185,39 @@ function _hubCardView(card, action) {
 }
 
 // One card with every mark at its true spot; a dashed ring means still to draw.
-// Layer by layer, so strokes sharing a spot cross instead of hiding each other.
+// Scaled 1.25: the largest that keeps neighbouring spots apart.
 function _hubDrawing(marks, href) {
   const layer = (list, body) => list.map((m) => {
     const [x, y] = _hubSpotXY(m.spot);
     return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--ink:${_hubHex(m.colour.hex)}">${body(m)}</g>`;
   }).join("");
-  const stroke = (cls) => (m) => `<g transform="scale(0.34)"><path class="${cls}" d="${_hubStrokePath(m.stroke)}"/></g>`;
+  const stroke = (cls) => (m) => `<path class="${cls}" transform="scale(1.25)" d="${_hubStencilPath(m.stroke)}"/>`;
   const fresh = marks.filter((m) => m.draw);
-  return `<svg viewBox="-9 -9 83 108" aria-hidden="true" focusable="false">`
+  return `<svg viewBox="-4 -4 73 98" aria-hidden="true" focusable="false">`
     + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : "")
     + `<rect width="65" height="90" rx="3.2"/>`
-    + layer(fresh, () => `<circle class="hub-ring-under" r="8.5"/><circle class="hub-ring" r="8.5"/>`)
+    + layer(fresh, () => `<circle class="hub-ring-under" r="4.4"/><circle class="hub-ring" r="4.4"/>`)
     + ["hub-under", "hub-halo", "hub-ink"].map((cls) => layer(marks, stroke(cls))).join("")
     + `</svg>`;
+}
+
+// One spot enlarged: a real mark is 5 mm, too small to read on the whole card.
+function _hubZoom(marks) {
+  const layer = (cls) => marks.map((m) =>
+    `<path class="${cls}" style="--ink:${_hubHex(m.colour.hex)}" d="${_hubStencilPath(m.stroke)}"/>`).join("");
+  return `<svg class="hub-zoom" viewBox="-2.8 -2.8 5.6 5.6" aria-hidden="true" focusable="false">${layer("hub-halo")}${layer("hub-ink")}</svg>`;
+}
+
+function _hubMarkList(marks) {
+  const spots = new Map();
+  for (const m of marks) spots.set(m.spot, [...(spots.get(m.spot) || []), m]);
+  const row = (m) => `<li><span class="hub-mark-id">${m.spot} ${m.stroke} ${escapeHtml(m.colour.name)}</span>`
+    + `${m.state === "retired" ? `<span class="deck-branch-chip-sm">Retired</span>` : ""}`
+    + `${m.draw ? `<strong>To draw</strong>` : ""}`
+    + `<button type="button" class="hub-name" data-hub-deck="${escapeHtml(m.deck_id)}">${escapeHtml(m.name)}</button></li>`;
+  return [...spots].sort(([a], [b]) => a - b).map(([spot, list]) =>
+    `<div class="hub-spot-group"><div class="hub-spot-zoom">${_hubZoom(list)}<span>${spot}</span></div>`
+    + `<ul class="hub-marklist">${list.map(row).join("")}</ul></div>`).join("");
 }
 
 // PUT takes the whole draft, so every change is merged with what is there.
@@ -877,7 +904,6 @@ function _hubOpenCard(oracleId, actionIndex) {
   const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
   _hubCard = { name: card.name, marks };
   const copies = action ? _hubCopies(view) : view.copies > 1 ? `${view.copies} copies` : "";
-  const deckLink = (id) => `<button type="button" class="hub-name" data-hub-deck="${escapeHtml(id)}">${escapeHtml(names[id] || "")}</button>`;
   const lines = [
     [_hubPlaceText(view, names), copies].filter(Boolean).join(" · "),
     view.commander_of.length ? `Commander of ${view.commander_of.map((i) => names[i]).join(", ")}` : "",
@@ -888,10 +914,7 @@ function _hubOpenCard(oracleId, actionIndex) {
     + ["outline", "image"].map((v) => `<label><input type="radio" name="hubFace" value="${v}"${v === _hubFace ? " checked" : ""}><span>${v === "image" ? "Image" : "Outline"}</span></label>`).join("")
     + `</fieldset><div id="hubCardFace"></div><p id="hubCardNote" class="state-error" role="status"></p>`
     + lines.map((l) => `<p class="deck-sub">${escapeHtml(l)}</p>`).join("")
-    + `<ul class="hub-marklist">${marks.map((m) => `<li><i class="hub-swatch" style="background:${_hubHex(m.colour.hex)}"></i>`
-      + `<span>${m.spot} ${m.stroke} ${escapeHtml(m.colour.name)}</span>`
-      + `${m.state === "retired" ? `<span class="deck-branch-chip-sm">Retired</span>` : ""}`
-      + `${m.draw ? `<strong>To draw</strong>` : ""}${deckLink(m.deck_id)}</li>`).join("")}</ul>`
+    + _hubMarkList(marks)
     + (marks.length ? "" : `<p class="deck-sub">No marks</p>`)
     + `<div class="dialog-actions"><button type="button" class="btn" data-hub="details">Card details</button></div>`;
   _hubPaintCard();

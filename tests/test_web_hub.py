@@ -299,13 +299,39 @@ def test_a_row_preview_shows_that_rows_marks_and_which_are_new(tmp_path: Path) -
 
 def test_the_card_drawing_has_every_mark_and_rings_the_new_ones(tmp_path: Path) -> None:
     deck = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
-    got = _node(tmp_path, _fn("_hubSpotXY") + _fn("_hubStrokePath") + _fn("_hubHex")
+    got = _node(tmp_path, _fn("_hubSpotXY") + _fn("_hubStencilPath") + _fn("_hubHex")
                 + _fn("_hubDrawing") + f"const d = {json.dumps(deck)};"
                 'console.log(JSON.stringify(_hubDrawing([{ ...d, draw: false }, '
                 '{ ...d, spot: 30, draw: true }], "")));')
     assert got.count('class="hub-ink"') == 2 and got.count('class="hub-ring') == 2
     assert "<image" not in got and 'viewBox="-' in got
     assert 'translate(62.1 16.5)' in got
+
+
+def test_strokes_sharing_a_spot_keep_the_stencils_places(tmp_path: Path) -> None:
+    """generate.py symbol(): the half circles are the sides of the cross, not on it."""
+    paths = _node(tmp_path, _fn("_hubStencilPath")
+                  + "console.log(JSON.stringify(['|', '—', '(', ')'].map(_hubStencilPath)));")
+    assert paths == [
+        "M0 -1.4V1.4", "M-2.05 0H2.05",
+        "M-1.5 -1.4A2.05 2.05 0 0 0 -1.5 1.4", "M1.5 -1.4A2.05 2.05 0 0 1 1.5 1.4",
+    ]
+    assert "_hubStencilPath(" in _fn("_hubDrawing")
+
+
+def test_each_used_spot_is_enlarged_once_with_all_its_strokes(tmp_path: Path) -> None:
+    marks = [
+        {"deck_id": d, "name": d, "spot": spot, "stroke": s, "state": "marked", "draw": d == "c",
+         "colour": {"name": "red", "hex": "#ff0000"}}
+        for d, spot, s in (("a", 40, "|"), ("b", 9, "|"), ("c", 9, "("))
+    ]
+    got = _node(tmp_path, "const escapeHtml = String;" + _fn("_hubStencilPath") + _fn("_hubHex")
+                + _fn("_hubZoom") + _fn("_hubMarkList")
+                + f"console.log(JSON.stringify(_hubMarkList({json.dumps(marks)})));")
+    assert got.count("<svg") == 2
+    assert got.index(">9<") < got.index(">40<")
+    assert got.split("</svg>")[0].count("hub-ink") == 2
+    assert got.count("To draw") == 1 and got.count("data-hub-deck") == 3
 
 
 def test_only_the_image_view_asks_for_a_card() -> None:
