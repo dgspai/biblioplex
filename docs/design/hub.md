@@ -156,14 +156,16 @@ fewer: Aminatou to Karn keeps 8.
 
 The aim is to replace the current system, where a shared card has one mark and every other deck holds a placeholder
 that is swapped by hand. The slow part is hunting for cards one at a time. The marks are tested before the Hub is
-built, because two decks can be marked from a plain list.
+built, because a few decks can be marked from a plain list.
 
 1. Print the test strip and try the pens on a sleeve: does the ink rub off, and can it be read? Then print the stencil.
-2. Pick two decks that are played but rarely change, and that share a good number of cards. Mark them from a list made
-   from the saved decks. A third deck that uses one of those cards keeps its placeholder, which now points to the pool.
+2. Pick three decks that are played but rarely change, and that share a good number of cards. With only two, every
+   shared card carries both marks, so telling the marks apart is never tested. Mark them from a list made from
+   the saved decks. A deck outside the trial that uses one of those cards keeps its placeholder, which now points to
+   the pool.
 3. Switch between them a few times, and time it against the current system.
 4. Work the changes below into this spec, then build the first two steps of **First build**.
-5. Test the Hub with the same two decks, then try a new deck as a trial.
+5. Test the Hub with the same three decks, then try a new deck as a trial.
 
 ## Agreed, not yet in the rules above
 
