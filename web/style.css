@@ -819,6 +819,10 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 .hub-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #hubSwapList li.hub-swap-add { background: var(--diff-add-bg); }
 #hubSwapList li.hub-swap-out { background: var(--diff-del-bg); }
+.hub-steps { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.hub-move { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--bg-elev); }
+.hub-move.hub-swap-add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+.hub-move.hub-swap-out { background: var(--diff-del-bg); color: var(--diff-del-fg); }
 .hub-swap-add .inv-qty-badge { color: var(--diff-add-fg); }
 .hub-swap-out .inv-qty-badge { color: var(--diff-del-fg); }
 #hubSwapList li { margin-bottom: 2px; }

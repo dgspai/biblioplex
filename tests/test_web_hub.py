@@ -413,19 +413,19 @@ def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert "hubTodoActions" in _fn("_hubRenderCards")
 
 
-def test_a_solo_card_shows_its_decks_tag_without_the_ink_fill(tmp_path: Path) -> None:
+def test_a_solo_card_shows_its_decks_tag_filled_once_marked(tmp_path: Path) -> None:
     decks = {"t": {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}}
     base = {"oracle_id": "x", "name": "X", "n": 1, "commander_of": [], "draw": [], "ready_decks": []}
     cards = [{**base, "place": "solo", "deck_id": "t", "marks": []},
-             {**base, "place": "shared", "deck_id": None, "marks": ["t"]}]
-    solo, shared = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
+             {**base, "place": "solo", "deck_id": "t", "marks": ["t"]}]
+    solo, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
                          + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText",
                                              "_hubMeta", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}, false))));")
     assert solo.count("9 |") == 1 and "no-ink" in solo
-    assert shared.count("9 |") == 1 and "no-ink" not in shared
+    assert marked.count("9 |") == 1 and "no-ink" not in marked
 
 
 def test_switch_is_a_list_when_several_decks_are_possible(tmp_path: Path) -> None:
@@ -460,7 +460,7 @@ def test_switch_is_one_list_red_then_green_with_basics_netted(tmp_path: Path) ->
         "rows": [["out", "Out", 1], ["out", "Swamp", 2], ["out", "Own", 2],
                  ["add", "In", 1], ["add", "Island", 3], ["add", "New", 1],
                  ["held", "Held", 1], ["missing", "Gone", 1]],
-        "out": 5, "add": 5, "stay": 7,
+        "out": 5, "add": 5, "stay": 7, "held": 1, "changes": 7,
     }  # fmt: skip
 
 
@@ -475,3 +475,32 @@ def test_switch_rows_say_add_or_remove_without_relying_on_colour() -> None:
 
 def test_switch_counts_come_from_the_list_the_screen_shows() -> None:
     assert "_hubSwitchPlan(" in _fn("_hubSwitchCount") and "_hubSwitchPlan(" in _fn("_hubRenderSwitch")
+
+
+def test_changes_count_swapped_cards_once_and_cards_in_other_ready_decks(tmp_path: Path) -> None:
+    def item(action: str, copies: int) -> Any:
+        return {"name": action, "action": action, "place": "shared", "copies": copies, "basic": False}
+
+    items = [item("take_out", 80), item("add", 40), item("in_ready_deck", 48), item("keep", 12)]
+    got = _node(tmp_path, _fn("_hubSwitchPlan")
+                + f"console.log(JSON.stringify(_hubSwitchPlan({json.dumps(items)}, [], (c) => c).changes));")
+    assert got == 88
+    assert "changes" in _fn("_hubSwitchCount")
+
+
+def test_card_steps_follow_the_list_and_stop_at_its_ends(tmp_path: Path) -> None:
+    got = _node(tmp_path, "let _hubList = [{ id: 'a' }, { id: 'b' }, { id: 'a' }];" + _fn("_hubAt")
+                + "console.log(JSON.stringify([_hubAt({ id: 'b' }), _hubAt({ id: 'a', at: 2 }), "
+                "_hubAt({ id: 'a', at: 1 }), _hubAt({ id: 'z' })]));")
+    assert got == [1, 2, 0, -1]
+    html = _node(tmp_path, "let _hubList = [{ id: 'a' }, { id: 'b' }];" + _fn("_hubStepsHtml")
+                 + "console.log(JSON.stringify(_hubStepsHtml(0)));")
+    assert 'aria-label="Previous card" disabled' in html and 'aria-label="Next card">' in html
+    assert "1 / 2" in html
+
+
+def test_cards_page_like_collection() -> None:
+    for el in ("hubPager", "hubPageInfo", "hubPrev", "hubNext"):
+        assert f'id="{el}"' in INDEX
+    body = _fn("_hubRenderCards")
+    assert "HUB_PAGE_SIZE" in body and "pagerRange(" in body

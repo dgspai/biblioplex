@@ -23,7 +23,11 @@ let _hubArgs = { from: null, to: null };
 let _hubFilter = { deck: "", section: "" };
 let _hubTodoOn = false;
 let _hubMatch = null; // oracle ids the server matched, when the text is search syntax
-let _hubPick = null; // { id, action } shown in the card detail
+let _hubPick = null; // { id, action, at } shown in the card detail
+let _hubList = []; // { id, action, move } of the cards listed, in order, for previous and next
+const HUB_PAGE_SIZE = 50;
+let _hubPage = 1;
+let _hubPageFor = ""; // the filter and sort that page belongs to
 let _hubSwitchCounts = new Map(); // "from>to" -> cards that move
 let _hubSeq = 0;
 let _hubMatchSeq = 0;
@@ -147,7 +151,9 @@ function _hubSwitchPlan(items, missing, sorted = _hubSortedList) {
     ...pick("add", "add", "shared"), ...pick("add", "add", "solo"), ...pick("held", "in_ready_deck"),
     ...sorted(missing).map((m) => ({ ...m, kind: "missing" }))];
   const total = (kind) => rows.filter((r) => r.kind === kind).reduce((n, r) => n + r.copies, 0);
-  return { rows, out: total("out"), add: total("add"), stay };
+  const [out, add, held] = [total("out"), total("add"), total("held")];
+  // A swapped card is one change, and a card in another ready deck still has to come over.
+  return { rows, out, add, stay, held, changes: Math.max(out, add + held + total("missing")) };
 }
 
 // The order the physical box may be in; ties by name.
@@ -593,10 +599,10 @@ function _hubMeta(parts) {
   return `<div class="meta">${parts.filter(Boolean).map((p) => `<span>${escapeHtml(p)}</span>`).join("")}</div>`;
 }
 
-// A Solo card has no ink, so its deck's tag is not filled.
+// A Solo card whose mark is not drawn yet shows its deck's tag without the fill.
 function _hubCardChips(c, decks) {
   return c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("")
-    + (c.place === "solo" && decks[c.deck_id] ? _hubChip(decks[c.deck_id], false, false) : "");
+    + (c.place === "solo" && decks[c.deck_id] && !c.marks.includes(c.deck_id) ? _hubChip(decks[c.deck_id], false, false) : "");
 }
 
 function _hubCardRow(c, names, decks, basic) {
@@ -640,7 +646,10 @@ function _hubRenderCards() {
   btn.setAttribute("aria-pressed", String(_hubTodoOn));
   $("#hubTodoActions").hidden = !_hubTodoOn;
   if (_hubTodoOn) {
+    $("#hubPager").hidden = true;
     hubCardsListEl.innerHTML = _hubTodoHtml(entries);
+    _hubList = [...hubCardsListEl.querySelectorAll("[data-action]")]
+      .map((el) => ({ id: el.dataset.card, action: el.dataset.action }));
     _hubPaintTicks();
     return;
   }
@@ -649,8 +658,19 @@ function _hubRenderCards() {
   const rows = _hubSortedList(_hubFiltered(_hubData.cards, entries, _hubActiveFilter()));
   const basic = (id) => (entries.get(id) || []).some((e) => e.section === "basics");
   $("#hubSummary").textContent = `${plural(rows.reduce((n, r) => n + r.n, 0), "card")} · ${formatInt(rows.length)} unique`;
+  _hubList = rows.map((c) => ({ id: c.oracle_id }));
+  const shownFor = JSON.stringify([_hubActiveFilter().q, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
+  if (shownFor !== _hubPageFor) _hubPage = 1;
+  _hubPageFor = shownFor;
+  const pages = Math.max(1, Math.ceil(rows.length / HUB_PAGE_SIZE));
+  _hubPage = Math.min(_hubPage, pages);
+  $("#hubPager").hidden = pages === 1;
+  $("#hubPageInfo").textContent = pagerRange(_hubPage, HUB_PAGE_SIZE, rows.length);
+  $("#hubPrev").disabled = _hubPage === 1;
+  $("#hubNext").disabled = _hubPage === pages;
+  const page = rows.slice((_hubPage - 1) * HUB_PAGE_SIZE, _hubPage * HUB_PAGE_SIZE);
   hubCardsListEl.innerHTML = rows.length
-    ? `<ul class="cards">${rows.map((c) => _hubCardRow(c, names, decks, basic(c.oracle_id))).join("")}</ul>`
+    ? `<ul class="cards">${page.map((c) => _hubCardRow(c, names, decks, basic(c.oracle_id))).join("")}</ul>`
     : _hubData.decks.length ? emptyStateHtml("No matches", "No pool card matches that filter.")
       : `<div class="state-empty"><h3>No decks yet</h3><button type="button" class="btn btn--primary" data-hub="add">Add decks</button></div>`;
 }
@@ -788,6 +808,14 @@ async function _hubDiscard() {
 
 // ---- switch view ----
 
+// "−1× Take out → Shared", for the card detail.
+function _hubMoveText(item, names) {
+  const place = item.basic ? "Basic lands" : _hubPlace(item, names);
+  if (item.kind === "out") return `−${item.copies}× Take out → ${place}`;
+  if (item.kind === "add") return `+${item.copies}× Add from ${place}`;
+  return item.kind === "held" ? `In ${item.ready_decks.map((i) => names[i]).join(", ")}` : "Missing";
+}
+
 function _hubSwapRow(item, names, decks) {
   const card = _hubData.cards[item.oracle_id] || { marks: [] };
   const sign = { out: "−", add: "+" }[item.kind] || "";
@@ -807,12 +835,14 @@ function _hubRenderSwitch() {
   const plan = _hubSwitchPlan(_hubSwap.items, _hubSwap.missing);
   const heading = from && to ? `Switching from ${names[from]} to ${names[to]}`
     : to ? `Building ${names[to]}` : `Taking apart ${names[from]}`;
-  const totals = [plan.out && `${plan.out} out`, plan.add && `${plan.add} in`, plan.stay && `${plan.stay} stay`];
+  const totals = [plan.out && `${plan.out} out`, plan.add && `${plan.add} in`, plan.stay && `${plan.stay} stay`,
+    plan.held && `${plan.held} in other ready decks`];
   hubSwapBarEl.innerHTML = `<button type="button" class="icon-btn" data-hub="back" aria-label="Back">←</button>`
     + `<h2>${escapeHtml(heading)}</h2><span class="inv-summary">${totals.filter(Boolean).join(" · ")}</span>`
     + `<select id="hubSwapSort" aria-label="Sort">${hubSortEl.innerHTML}</select>`
     + `<button type="button" class="btn btn--primary" data-hub="swapped">Done</button>`;
   $("#hubSwapSort").value = hubSortEl.value;
+  _hubList = plan.rows.map((r) => ({ id: r.oracle_id, move: { kind: r.kind, text: _hubMoveText(r, names) } }));
   hubSwapListEl.innerHTML = plan.rows.length
     ? `<ul class="cards">${plan.rows.map((r) => _hubSwapRow(r, names, decks)).join("")}</ul>`
     : emptyStateHtml("Nothing to move", "Both decks hold the same cards.");
@@ -823,7 +853,7 @@ async function _hubSwitchCount(from, to) {
   if (!_hubSwitchCounts.has(key)) {
     _hubSwitchCounts.set(key, api(`/hub/switch?${new URLSearchParams({ from, to })}`).then((swap) => {
       const plan = _hubSwitchPlan(swap.items, swap.missing);
-      return plan.out + plan.add;
+      return plan.changes;
     }));
   }
   return _hubSwitchCounts.get(key);
@@ -998,8 +1028,38 @@ function _hubPaintFace(pane, name, marks) {
   }
 }
 
+// Where a pick is in the list. A card can be listed twice, so its last place wins if it still fits.
+function _hubAt(pick) {
+  const same = (e) => e && e.id === pick.id && e.action === pick.action;
+  return same(_hubList[pick.at]) ? pick.at : _hubList.findIndex(same);
+}
+
+function _hubStepsHtml(at) {
+  if (at < 0) return "";
+  const button = (step, label, icon) => `<button type="button" data-hub="step" data-step="${step}" aria-label="${label}"`
+    + `${_hubList[at + step] ? "" : " disabled"}>${icon}</button>`;
+  return `<span class="hub-steps">${button(-1, "Previous card", "←")}`
+    + `<span>${at + 1} / ${_hubList.length}</span>${button(1, "Next card", "→")}</span>`;
+}
+
+function _hubStep(step) {
+  const at = _hubAt(_hubPick) + step;
+  const next = _hubList[at];
+  if (!next) return;
+  if (_currentTab === "hubcards" && !_hubTodoOn) {
+    const page = Math.floor(at / HUB_PAGE_SIZE) + 1;
+    if (page !== _hubPage) { _hubPage = page; _hubRenderCards(); }
+  }
+  _hubSelect(next.id, next.action, at);
+  const pane = _hubPickPane();
+  (pane.querySelector(`[data-step="${step}"]:not(:disabled)`) || pane.querySelector("[data-step]:not(:disabled)"))?.focus();
+  document.querySelector("#hubCardsList li.selected, #hubSwapList li.selected")?.scrollIntoView({ block: "nearest" });
+}
+
 function _hubPaintPick() {
   const pane = _hubPickPane();
+  const at = _hubAt(_hubPick);
+  const move = at >= 0 && _hubList[at].move;
   const card = _hubData.cards[_hubPick.id];
   const action = _hubPick.action === undefined ? null : _hubDraft && _hubDraft.actions[_hubPick.action];
   const view = _hubCardView(card, action);
@@ -1013,8 +1073,9 @@ function _hubPaintPick() {
     view.ready_decks.length ? `Ready: ${view.ready_decks.map((i) => names[i]).join(", ")}` : "",
   ].filter(Boolean);
   pane.innerHTML = `<div class="detail-header"><h2>${escapeHtml(card.name)}</h2>`
-    + `<div class="detail-actions"><button type="button" data-hub="details">Card details</button></div></div>`
+    + `<div class="detail-actions">${_hubStepsHtml(at)}<button type="button" data-hub="details">Card details</button></div></div>`
     + `<p class="typeline">${escapeHtml(card.type_line || "")}</p>`
+    + (move ? `<p class="hub-move hub-swap-${move.kind}">${escapeHtml(move.text)}</p>` : "")
     + `<div class="hub-card"><div><div class="hub-face"></div><p class="state-error" role="status" hidden></p>`
     + `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
     + ["outline", "image"].map((v) => `<label><input type="radio" name="hubFace" value="${v}"${v === _hubFace ? " checked" : ""}><span>${v === "image" ? "Image" : "Outline"}</span></label>`).join("")
@@ -1023,9 +1084,9 @@ function _hubPaintPick() {
   _hubPaintFace(pane, card.name, marks);
 }
 
-function _hubSelect(id, action) {
+function _hubSelect(id, action, at) {
   if (!_hubData.cards[id]) return;
-  _hubPick = { id, action };
+  _hubPick = { id, action, at };
   for (const li of document.querySelectorAll("#hubCardsList li[data-card], #hubSwapList li[data-card]")) li.classList.toggle("selected", li.dataset.card === id);
   _hubPaintPick();
   _hubPickPane().scrollTop = 0;
@@ -1148,7 +1209,11 @@ async function _hubClick(e) {
   const section = e.target.closest("[data-hub-section]");
   if (section) { _hubShowCards({ deck: section.dataset.for, section: section.dataset.hubSection }); return; }
   const card = e.target.closest("[data-card]");
-  if (card) { _hubSelect(card.dataset.card, card.dataset.action); return; }
+  if (card) {
+    const at = card.parentElement.closest("#hubSwapList") ? [...card.parentElement.children].indexOf(card) : undefined;
+    _hubSelect(card.dataset.card, card.dataset.action, at);
+    return;
+  }
   const row = e.target.closest("[data-hub-deck]");
   if (row && !hubListEl.contains(row)) { await _hubGo("main", { deck: row.dataset.hubDeck }); return; }
   if (row) {
@@ -1176,6 +1241,7 @@ async function _hubClick(e) {
     _hubTodoOn = !_hubTodoOn;
     _hubRender();
   } else if (action === "back") await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
+  else if (action === "step") _hubStep(Number(btn.dataset.step));
   else if (action === "start") await _hubEdit({});
   else if (action === "build") await _hubGo("switch", { to: id });
   else if (action === "apart") await _hubGo("switch", { from: id });
@@ -1224,6 +1290,9 @@ for (const pane of [hubPaneEl, hubCardsPaneEl]) {
   });
 }
 hubQEl.addEventListener("input", () => _hubFind(250));
+for (const [id, step] of [["#hubPrev", -1], ["#hubNext", 1]]) {
+  $(id).addEventListener("click", () => { _hubPage += step; _hubRenderCards(); hubCardsListEl.scrollTop = 0; });
+}
 $("#hubCardsForm").addEventListener("submit", (e) => { e.preventDefault(); _hubFind(0); });
 _wireListSort("hub", hubSortEl, hubSortDirEl, () => { if (_hubData) _hubRender(); });
 $("#tabHub").addEventListener("click", () => _setTab("hub"));
