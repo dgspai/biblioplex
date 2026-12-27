@@ -15,6 +15,7 @@ from biblioplex.hub import marks
 from tests.web_assets import app_js
 
 ROOT = Path(__file__).resolve().parent.parent
+CSS = (ROOT / "web" / "style.css").read_text()
 HUB = (ROOT / "web" / "js" / "85-hub.js").read_text()
 DECKS = (ROOT / "web" / "js" / "80-decks.js").read_text()
 INDEX = (ROOT / "web" / "index.html").read_text()
@@ -300,7 +301,7 @@ def test_a_row_preview_shows_that_rows_marks_and_which_are_new(tmp_path: Path) -
 def test_the_card_drawing_has_every_mark_and_rings_the_new_ones(tmp_path: Path) -> None:
     deck = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
     got = _node(tmp_path, _fn("_hubSpotXY") + _fn("_hubStencilPath") + _fn("_hubHex")
-                + _fn("_hubDrawing") + f"const d = {json.dumps(deck)};"
+                + _fn("_hubNumbers") + _fn("_hubDrawing") + f"const d = {json.dumps(deck)};"
                 'console.log(JSON.stringify(_hubDrawing([{ ...d, draw: false }, '
                 '{ ...d, spot: 30, draw: true }], "")));')
     assert got.count('class="hub-ink"') == 2 and got.count('class="hub-ring') == 2
@@ -317,6 +318,30 @@ def test_strokes_sharing_a_spot_keep_the_stencils_places(tmp_path: Path) -> None
         "M-1.5 -1.4A2.05 2.05 0 0 0 -1.5 1.4", "M1.5 -1.4A2.05 2.05 0 0 1 1.5 1.4",
     ]
     assert "_hubStencilPath(" in _fn("_hubDrawing")
+
+
+def test_the_outline_numbers_every_spot_like_the_frame_and_stresses_the_used(
+    tmp_path: Path,
+) -> None:
+    mark = {"spot": 9, "stroke": "|", "colour": {"hex": "#ff0000"}, "draw": False}
+    outline, image = _node(tmp_path, "const escapeHtml = String;" + _fn("_hubSpotXY")
+                           + _fn("_hubStencilPath") + _fn("_hubHex") + _fn("_hubNumbers")
+                           + _fn("_hubDrawing") + f"const m = [{json.dumps(mark)}];"
+                           "console.log(JSON.stringify([_hubDrawing(m, ''), _hubDrawing(m, 'x')]));")
+    texts = re.findall(r'<text( class="used")? x="([-\d.]+)" y="([-\d.]+)">(\d+)</text>', outline)
+    assert [int(t[3]) for t in texts] == list(range(1, 57))
+    assert [t[3] for t in texts if t[0]] == ["9"]
+    at = {int(t[3]): (float(t[1]), float(t[2])) for t in texts}
+    assert at[1][1] < 0 and at[52][1] < 0 and at[24][1] > 90 and at[33][1] > 90
+    assert at[6][0] > 65 and at[23][0] > 65 and at[34][0] < 0 and at[51][0] < 0
+    assert "<text" not in image
+    assert outline.split(">")[0] == image.split(">")[0]
+
+
+def test_full_neighbouring_spots_do_not_touch() -> None:
+    scale = float(re.search(r'transform="scale\(([\d.]+)\)"', _fn("_hubDrawing")).group(1))
+    halo = float(re.search(r"#hubCardFace \.hub-halo \{[^}]*stroke-width: ([\d.]+)", CSS).group(1))
+    assert scale * (2 * 2.05 + halo) < 5.92
 
 
 def test_each_used_spot_is_enlarged_once_with_all_its_strokes(tmp_path: Path) -> None:

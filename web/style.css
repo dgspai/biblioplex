@@ -840,8 +840,10 @@ a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-rad
 .hub-sort-float ~ * :is(.hub-grid, .hub-rows), .hub-sort-float ~ .hub-stack { clear: right; }
 #hubCardDialog { width: min(360px, calc(100vw - 32px)); }
 #hubCardBody .hub-choices { justify-content: center; }
-#hubCardFace { max-width: 280px; margin: 0 auto; }
+#hubCardFace { max-width: 300px; margin: 0 auto; }
 #hubCardFace svg { display: block; width: 100%; fill: none; stroke-linecap: round; }
+#hubCardFace text { fill: var(--fg-muted); font-size: 2.5px; text-anchor: middle; dominant-baseline: central; }
+#hubCardFace text.used { fill: var(--fg); font-size: 3.4px; font-weight: 700; }
 #hubCardFace image { clip-path: inset(0 round 3.2px); }
 #hubCardFace rect { stroke: var(--fg-muted); stroke-width: 0.8; }
 #hubCardFace .hub-under { stroke: #fff; stroke-width: 1.45; }

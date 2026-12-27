@@ -184,19 +184,34 @@ function _hubCardView(card, action) {
   };
 }
 
+// The spot numbers printed around the stencil's frame.
+function _hubNumbers(used) {
+  const on = new Set(used);
+  let out = "";
+  for (let spot = 1; spot <= 56; spot++) {
+    let [x, y] = _hubSpotXY(spot);
+    if (spot <= 5 || spot >= 52) y = -3.8;
+    else if (spot <= 23) x = 69.2;
+    else if (spot <= 33) y = 93.8;
+    else x = -4.2;
+    out += `<text${on.has(spot) ? ` class="used"` : ""} x="${x.toFixed(1)}" y="${y.toFixed(1)}">${spot}</text>`;
+  }
+  return out;
+}
+
 // One card with every mark at its true spot; a dashed ring means still to draw.
-// Scaled 1.25: the largest that keeps neighbouring spots apart.
+// Scaled 1.1: the largest that keeps neighbouring spots apart.
 function _hubDrawing(marks, href) {
   const layer = (list, body) => list.map((m) => {
     const [x, y] = _hubSpotXY(m.spot);
     return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--ink:${_hubHex(m.colour.hex)}">${body(m)}</g>`;
   }).join("");
-  const stroke = (cls) => (m) => `<path class="${cls}" transform="scale(1.25)" d="${_hubStencilPath(m.stroke)}"/>`;
+  const stroke = (cls) => (m) => `<path class="${cls}" transform="scale(1.1)" d="${_hubStencilPath(m.stroke)}"/>`;
   const fresh = marks.filter((m) => m.draw);
-  return `<svg viewBox="-4 -4 73 98" aria-hidden="true" focusable="false">`
-    + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : "")
+  return `<svg viewBox="-8 -7 81 104" aria-hidden="true" focusable="false">`
+    + (href ? `<image href="${escapeHtml(href)}" width="65" height="90" preserveAspectRatio="none"/>` : _hubNumbers(marks.map((m) => m.spot)))
     + `<rect width="65" height="90" rx="3.2"/>`
-    + layer(fresh, () => `<circle class="hub-ring-under" r="4.4"/><circle class="hub-ring" r="4.4"/>`)
+    + layer(fresh, () => `<circle class="hub-ring-under" r="3.9"/><circle class="hub-ring" r="3.9"/>`)
     + ["hub-under", "hub-halo", "hub-ink"].map((cls) => layer(marks, stroke(cls))).join("")
     + `</svg>`;
 }

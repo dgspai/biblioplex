@@ -201,7 +201,8 @@ Navigation goes pool, deck, card. There is one pool for now, so there is no pool
 - **Deck**: its mark, then **Shared**, **Solo** and **Basic lands** with that deck's own quantities. A commander is
   labelled.
 - **Card**: a preview opened from any card name. One card drawn with all its marks at their spots, as an outline or
-  over the card image, with where the card is and which decks use it. Marks still to draw have a dashed ring.
+  over the card image, with where the card is and which decks use it. The outline has the stencil's spot numbers.
+  Marks still to draw have a dashed ring.
 - **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
 
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
