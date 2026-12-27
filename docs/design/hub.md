@@ -51,8 +51,10 @@ Every change to a pool is a draft. The to-do list is the difference between the 
 
 **Add a deck**
 
+A draft can hold several added decks. Each card is then handled once, with all its new marks.
+
 1. Build the deck as today, then choose **Add to pool**.
-2. The Hub suggests a mark and a pen colour. The user can change both.
+2. The Hub suggests a mark, and the user picks one of the pool's pen colours. Both can be changed.
 3. The draft shows the size of the job: marks to draw, cards to move, cards missing. It can be discarded.
 4. The to-do list says what to do with each card:
 
@@ -155,7 +157,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - No two decks in a pool have the same mark, counting retired ones.
 - The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
   A deck without a commander uses the colours of its cards. When all of them are taken, it is the nearest free spot.
-- The suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
+- The pen colours, how many and which, are set in Settings. A new pool starts with those, and can then change its own.
+  They start as red, orange, yellow and violet. Changing the list does not change decks that are already marked.
+- Later, the suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
   It is only a suggestion.
 - Once **Done** is used, a deck's mark and colour are fixed in that pool. Moving to another pool retires the mark in
   the old one, and keeps the same mark in the new one if it is free there.
@@ -204,13 +208,13 @@ owned copies become spare, 16 of them basic lands.
 |---|---|---|
 | Shared: used by two or more decks | 77 | 217 |
 | Shared: commanders, six because one deck has two | 6 | 6 |
-| Shared: basic lands | 14 | |
-| Solo | 247 | |
+| Shared: basic lands | 18 | |
+| Solo | 243 | |
 | **Total** | **344** | **223** |
 
 That leaves room for 256 more in the box.
 
-Switching from Aminatou to Tivit keeps 46 cards, moves 25 to or from Shared, and swaps the Solo cards as stacks. Very
+Switching from Aminatou to Tivit keeps 46 cards and 4 basic lands, moves 25 to or from Shared, and swaps the Solo cards as stacks. Very
 different decks keep far fewer, and are easier to have ready together: Aminatou and Karn have 8 cards in common.
 
 ## Plan
