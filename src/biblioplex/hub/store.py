@@ -194,3 +194,22 @@ async def colour_identities(conn: _Connection, oracle_ids: list[str]) -> dict[st
         )
     ).mappings().all()
     return {str(r["oracle_id"]): list(r["color_identity"] or []) for r in rows}
+
+
+async def card_facts(conn: _Connection, oracle_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """What the Hub's card lists sort by."""
+    rows = (
+        await conn.execute(
+            text(
+                "SELECT oracle_id, type_line, cmc, color_sort_key FROM cards "
+                "WHERE oracle_id = ANY(CAST(:oids AS uuid[]))"
+            ),
+            {"oids": oracle_ids},
+        )
+    ).mappings().all()
+    return {
+        str(r["oracle_id"]): {
+            "type_line": r["type_line"], "cmc": float(r["cmc"] or 0), "colour": r["color_sort_key"]
+        }
+        for r in rows
+    }

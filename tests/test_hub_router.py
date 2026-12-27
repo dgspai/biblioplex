@@ -118,6 +118,12 @@ class FakeStore:
             })
         return decklist, rows
 
+    async def card_facts(self, conn: Any, oracle_ids: list[str]) -> Any:
+        return {
+            v[0]: {"type_line": v[1], "cmc": 2.0, "colour": len(v[2])}
+            for v in CATALOGUE.values() if v[0] in oracle_ids
+        }
+
     async def colour_identities(self, conn: Any, oracle_ids: list[str]) -> Any:
         return {v[0]: v[2] for v in CATALOGUE.values() if v[0] in oracle_ids}
 
@@ -427,3 +433,84 @@ async def test_a_retired_mark_says_when_its_deck_is_gone(app: FastAPI, fake: Fak
     del fake.decks[A]
     hub = (await call(app, "GET", "/hub")).json()
     assert [d["deleted"] for d in hub["decks"]] == [True, False]
+
+
+TIVIT, AMINATOU, ISLAND, NEGATE = (
+    CATALOGUE[n][0] for n in ("Tivit", "Aminatou", "Snow-Covered Island", "Negate")
+)
+
+
+async def hub(app: FastAPI) -> Any:
+    return (await call(app, "GET", "/hub")).json()
+
+
+@pytest.mark.asyncio
+async def test_a_draft_shows_the_marks_each_card_will_get(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    draft = await put_draft(app, A, B)
+    cards = (await hub(app))["cards"]
+    sol = cards[SOL]
+    assert (sol["name"], sol["type_line"], sol["cmc"], sol["colour"]) == (
+        "Sol Ring", "Artifact", 2.0, 0)
+    assert sol["place"] == "shared" and sorted(sol["marks"]) == sorted(sol["draw"]) == [A, B]
+    assert sol["from"] == {"place": "collection", "deck_id": None}
+    assert cards[TIVIT]["commander_of"] == [A]
+    assert (cards[ISLAND]["place"], cards[ISLAND]["marks"], cards[ISLAND]["copies"]) == (
+        "shared", [], 3)
+    action = next(a for a in draft["actions"] if a["oracle_id"] == SOL)
+    assert sorted(action["result"]) == [A, B]
+
+
+@pytest.mark.asyncio
+async def test_saved_cards_have_nothing_left_to_draw(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    sol = (await hub(app))["cards"][SOL]
+    assert sol["draw"] == [] and sol["from"] is None and sorted(sol["marks"]) == [A, B]
+
+    await done(app, retired=(A,))
+    body = await hub(app)
+    assert sorted(body["cards"][SOL]["marks"]) == [A, B]  # the retired ink stays
+    assert body["cards"][TIVIT]["commander_of"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_new_mark_is_told_apart_from_the_old_ones(app: FastAPI, fake: FakeStore) -> None:
+    fake.add_deck(C, "Third", "1 Sol Ring\n")
+    await done(app, A, B)
+    draft = await put_draft(app, C)
+    sol = (await hub(app))["cards"][SOL]
+    assert sol["draw"] == [C] and sorted(sol["marks"]) == [A, B, C]
+    action = next(a for a in draft["actions"] if a["oracle_id"] == SOL)
+    assert [m["deck_id"] for m in action["marks"]] == [C] and sorted(action["result"]) == [A, B, C]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_card_can_still_be_looked_up(
+    app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(CATALOGUE, "Negate", (NEGATE, "Instant", ["U"], 0))
+    fake.add_deck(C, "Third", "1 Negate\n")
+    await done(app, C)
+    card = (await hub(app))["cards"][NEGATE]
+    assert (card["name"], card["place"], card["copies"], card["marks"]) == (
+        "Negate", "missing", 0, [])
+
+
+@pytest.mark.asyncio
+async def test_each_deck_lists_its_own_basics_so_the_lists_add_up(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    fake.add_deck(C, "Third", "2 Snow-Covered Island\n")
+    await done(app, A, B, C)
+    body = await hub(app)
+    decks = {d["deck_id"]: d for d in body["decks"]}
+    assert [(b["name"], b["copies"]) for b in decks[A]["basics"]] == [("Snow-Covered Island", 3)]
+    assert [b["copies"] for b in decks[C]["basics"]] == [2] and decks[B]["basics"] == []
+    for deck_id, deck in decks.items():
+        shared = sum(
+            any(deck_id in i["marks"] for i in c["copies"]) for c in body["sections"]["shared"]
+        )
+        solo = sum(c["copies"] for s in body["sections"]["solo"]
+                   if s["deck_id"] == deck_id for c in s["cards"])
+        assert shared + solo + sum(b["copies"] for b in deck["basics"]) == deck["cards"]

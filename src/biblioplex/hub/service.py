@@ -234,6 +234,51 @@ def _sections(
     }, counts
 
 
+def _places(state: State) -> dict[str, dict[str, Any]]:
+    """Where each card's first copy is, and how many copies there are."""
+    current = {d["deck_id"]: d for d in state["decks"] if not d["retired"]}
+    out: dict[str, dict[str, Any]] = {}
+    for c in sorted(state["copies"], key=lambda c: c["copy"]):
+        entry = out.setdefault(c["oracle_id"], {
+            "place": c["place"], "deck_id": c["deck_id"], "marks": c["marks"], "copies": 0,
+        })
+        entry["copies"] += 1
+    for b in state["basics"]:
+        out[b["oracle_id"]] = {"place": "shared", "deck_id": None, "marks": [], "copies": b["qty"]}
+    for oid, entry in out.items():
+        entry["commander_of"] = [
+            i for i, d in current.items() if oid in d["commanders"] and i in entry["marks"]
+        ]
+    return out
+
+
+def _nowhere(place: str) -> dict[str, Any]:
+    return {"place": place, "deck_id": None, "marks": [], "copies": 0, "commander_of": []}
+
+
+def _card_views(
+    state: State, planned: Plan | None, missing: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Each card as saved, or as the draft will leave it with the marks still to draw."""
+    views: dict[str, dict[str, Any]] = {
+        o: {**v, "draw": [], "from": None} for o, v in _places(state).items()
+    }
+    if planned:
+        after = _places(planned.state)
+        first = {a["oracle_id"]: a for a in planned.actions if a["copy"] == 1}
+        for a in planned.actions:
+            oid = a["oracle_id"]
+            top = first.get(oid)
+            views[oid] = {
+                **(after.get(oid) or _nowhere("collection")),
+                "draw": [m["deck_id"] for m in top["marks"]] if top else [],
+                "from": top["from"] if top and top["from"] != top["to"] else None,
+            }
+    for m in missing:
+        views.setdefault(m["oracle_id"], {**_nowhere("missing"), "draw": [], "from": None})
+    return views
+
+
 async def overview(conn: _Connection) -> dict[str, Any]:
     """GET /hub. Reads only."""
     pool = await store.get_pool(conn)
@@ -251,6 +296,8 @@ async def overview(conn: _Connection) -> dict[str, Any]:
     names = {**_names(state), **{o: c.name for o, c in now.info.items()}}
     entries = [(e, "retired" if e["retired"] else "marked") for e in state["decks"]]
     summary = None
+    planned: Plan | None = None
+    missing = result.missing
     if draft:
         after = await _gather(conn, state, draft)
         names.update({o: c.name for o, c in after.info.items()})
@@ -260,7 +307,9 @@ async def overview(conn: _Connection) -> dict[str, Any]:
             for e, s in entries
             if e["deck_id"] not in adding
         ] + [(d, "not_marked") for d in adding.values()]
-        full = _draft_payload(version, draft, after, _compare(state, after), ready, state)
+        planned = _compare(state, after)
+        missing = [*missing, *planned.missing]
+        full = _draft_payload(version, draft, after, planned, ready, state)
         summary = {
             "base_version": draft["base_version"],
             "stale": full["stale"],
@@ -274,11 +323,18 @@ async def overview(conn: _Connection) -> dict[str, Any]:
     decks = []
     for e, deck_state in entries:
         deck_id = e["deck_id"]
+        basics = sorted(
+            (
+                {"oracle_id": o, "name": names.get(o, ""), "copies": min(q, stack[o])}
+                for o, q in held.get(deck_id, {}).items() if o in stack
+            ),
+            key=lambda b: str(b["name"]).lower(),
+        )
         cards = sum(
             (c["place"] == "solo" and c["deck_id"] == deck_id)
             or (c["place"] == "shared" and deck_id in c["marks"] and deck_id in held)
             for c in state["copies"]
-        ) + sum(min(q, stack.get(o, 0)) for o, q in held.get(deck_id, {}).items())
+        ) + sum(b["copies"] for b in basics)
         decks.append({
             "deck_id": deck_id,
             "name": e["name"],
@@ -292,17 +348,28 @@ async def overview(conn: _Connection) -> dict[str, Any]:
             # Only a retired mark can outlive its deck.
             "deleted": deck_state == "retired" and await store.get_deck(conn, deck_id) is None,
             "cards": cards,
+            "basics": basics,
             "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in e["commanders"]
             ],
         })
     deck_names = {d["deck_id"]: d["name"] for d in decks}
+    views = _card_views(state, planned, missing)
+    facts = await store.card_facts(conn, list(views)) if views else {}
+    unknown = {"type_line": None, "cmc": 0.0, "colour": 0}
     return {
         "object": "hub",
         "pool": {**pool, "version": version} if pool else None,
         "default_colours": await _default_colours(conn),
         "decks": decks,
         "counts": counts,
+        "cards": {
+            o: {
+                "name": names.get(o, ""), **facts.get(o, unknown), **view,
+                "ready_decks": _holders(ready, o),
+            }
+            for o, view in views.items()
+        },
         "sections": sections,
         "unused": _unused(state),
         "missing": result.missing,

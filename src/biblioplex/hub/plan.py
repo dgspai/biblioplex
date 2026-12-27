@@ -132,6 +132,7 @@ def plan(
     missing: list[dict[str, Any]] = []
     grouped: dict[tuple[Any, ...], list[int]] = {}
     totals: dict[str, int] = {}
+    results: dict[tuple[Any, ...], list[str]] = {}
 
     for oracle_id in sorted(everything, key=lambda o: (name_of(o).lower(), o)):
         name = name_of(oracle_id)
@@ -184,9 +185,11 @@ def plan(
             if source != (place, solo) or draw or sleeve:
                 key = (oracle_id, *source, place, solo, tuple(draw), sleeve)
                 grouped.setdefault(key, []).append(number)
+                results.setdefault(key, ends_with)
 
     actions = []
-    for (oracle_id, src, src_deck, dst, dst_deck, draw, sleeve), numbers in grouped.items():
+    for key, numbers in grouped.items():
+        oracle_id, src, src_deck, dst, dst_deck, draw, sleeve = key
         parts = [oracle_id, src, src_deck or "", dst, dst_deck or "", ",".join(sorted(draw))]
         parts += ["sleeve" if sleeve else "", ",".join(map(str, numbers))]
         actions.append({
@@ -200,6 +203,8 @@ def plan(
             "to": _where(dst, dst_deck),
             "marks": [marks[m] for m in draw],
             "new_sleeve": sleeve,
+            "copy": numbers[0],
+            "result": results.get(key, []),
         })
 
     def rank(where: dict[str, Any]) -> tuple[int, str]:
