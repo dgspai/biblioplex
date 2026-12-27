@@ -16,6 +16,8 @@ const HUB_FACE_KEY = "bx.hubFace.v1";
 
 let _hubData = null;
 let _hubDraft = null;
+let _hubPool = null; // GET /hub as the deck builder last loaded it
+let _hubPoolNames = {};
 let _hubSwap = null;
 let _hubView = "main"; // Pools menu: "main" or "switch"
 let _hubDeck = null; // selected deck id, or "pool"
@@ -167,6 +169,38 @@ function _hubFiltered(cards, { q = "", match = null, deck = "", section = "" } =
     .filter(([id, card]) => (match ? match.has(id) : card.name.toLowerCase().includes(text)))
     .flatMap(([id, { copies, ...card }]) => copies.map((c) => ({ ...card, ...c, oracle_id: id, of: copies.length })))
     .filter((c) => (!deck || c.decks.includes(deck)) && (!section || _hubSection(c) === section));
+}
+
+// A decklist's groups: commander first, then by type.
+function _hubByType(rows, deckId) {
+  return ["Commander", ..._DECK_TYPE_ORDER.filter((l) => l !== "Commander")].map((label) => [label, rows.filter((c) =>
+    label === (c.commander_of.includes(deckId) ? "Commander" : _typeBucket(c.type_line)))]).filter(([, list]) => list.length);
+}
+
+function _hubInPool(copy) {
+  return copy.place === "shared" || copy.place === "solo";
+}
+
+// Where to find a card for a new deck: a free Shared copy first, a ready deck's last.
+function _hubWhere(card, names, editing = null) {
+  const copies = card.copies.filter(_hubInPool);
+  const free = copies.filter((c) => !c.ready_decks.length);
+  if (free.some((c) => c.place === "shared")) return "Shared";
+  if (free.some((c) => c.deck_id === editing)) return "";
+  if (free.length) return `Solo · ${names[free[0].deck_id] || "deck"}`;
+  return copies.length ? `Ready · ${names[copies[0].ready_decks[0]] || "deck"}` : "";
+}
+
+// "Tivit" for "Tivit, Seller of Secrets"; decks with the same one keep their own names.
+function _hubShortNames(decks) {
+  const short = decks.map((d) => d.commanders.map((c) => c.name.split(",")[0]).filter(Boolean).join(" & "));
+  return Object.fromEntries(decks.map((d, i) =>
+    [d.deck_id, short[i] && short.indexOf(short[i]) === short.lastIndexOf(short[i]) ? short[i] : d.name]));
+}
+
+// How many cards of a list, as [oracle id, quantity], the pool has.
+function _hubHas(cards, list) {
+  return list.reduce((n, [id, qty]) => n + Math.min(qty, cards[id] ? cards[id].copies.filter(_hubInPool).length : 0), 0);
 }
 
 // A move concerns a section or a Solo deck at either end.
@@ -344,12 +378,14 @@ async function _hubGo(view, { deck = null, from = null, to = null } = {}) {
   if (view === "switch") $("#hubSwapDetail").innerHTML = DETAIL_PLACEHOLDER;
 }
 
-function _hubShowCards(filter = {}, todo = false) {
+function _hubShowCards(filter = {}, todo = false, pick = null) {
   _hubFilter = { deck: "", section: "", ...filter };
   _hubTodoOn = todo;
   _hubMatch = null;
   hubQEl.value = "";
   _hubClearPick();
+  _hubPick = pick;
+  _hubPageFor = "";
   _hubSay("");
   _setTab("hubcards");
 }
@@ -482,6 +518,13 @@ function _hubSwitchWith(way, id) {
   return _hubGo("switch", way === "from" ? { from: id, to: _hubDeck } : { from: _hubDeck, to: id });
 }
 
+function _hubDeckCards(d, names) {
+  const decks = Object.fromEntries(_hubData.decks.map((o) => [o.deck_id, o]));
+  const rows = _hubSortedList(_hubFiltered(_hubData.cards, { deck: d.deck_id }));
+  return _hubByType(rows, d.deck_id).map(([label, list]) => `<section class="hub-group"><h3>${label} · ${list.length}</h3>`
+    + `<ul class="cards">${list.map((c) => _hubCardRow({ ...c, type_line: "" }, names, decks)).join("")}</ul></section>`).join("");
+}
+
 function _hubDeckHtml(d) {
   const names = _hubNames();
   const readyIds = _hubData.ready.map((r) => r.deck_id);
@@ -508,7 +551,7 @@ function _hubDeckHtml(d) {
     + `<p class="hub-face-name">${d.spot} ${d.stroke} ${escapeHtml(d.colour.name)}</p></div><div>`
     + (d.state === "retired" ? "" : _hubCounts(d.deck_id))
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names))
-    + `</div></div>`;
+    + `</div></div>${d.state === "retired" ? "" : _hubDeckCards(d, names)}`;
 }
 
 function _hubRenderPools() {
@@ -606,7 +649,9 @@ function _hubRenderCards() {
   $("#hubSummary").textContent = `${plural(rows.length, "card")} · ${formatInt(new Set(rows.map((r) => r.oracle_id)).size)} unique`;
   _hubList = rows.map((c) => ({ id: c.oracle_id, copy: c.copy }));
   const shownFor = JSON.stringify([_hubActiveFilter().q, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
-  if (shownFor !== _hubPageFor) _hubPage = 1;
+  const opened = !_hubPageFor && _hubAt(_hubPick) >= 0;
+  if (opened) _hubPage = Math.floor(_hubAt(_hubPick) / HUB_PAGE_SIZE) + 1;
+  else if (shownFor !== _hubPageFor) _hubPage = 1;
   _hubPageFor = shownFor;
   const pages = Math.max(1, Math.ceil(rows.length / HUB_PAGE_SIZE));
   _hubPage = Math.min(_hubPage, pages);
@@ -619,6 +664,7 @@ function _hubRenderCards() {
     ? `<ul class="cards">${page.map((c) => _hubCardRow(c, names, decks)).join("")}</ul>`
     : _hubData.decks.length ? emptyStateHtml("No matches", "No pool card matches that filter.")
       : `<div class="state-empty"><h3>No decks yet</h3><button type="button" class="btn btn--primary" data-hub="add">Add decks</button></div>`;
+  if (opened) hubCardsListEl.querySelector("li.selected")?.scrollIntoView({ block: "center" });
 }
 
 // Names filter what is loaded; search syntax needs the server.
@@ -1128,6 +1174,31 @@ async function _hubLoadDefaultColours() {
   }
 }
 
+// ---- Deck builder ----
+
+// The builder works without the Hub, so a failure only leaves the labels out.
+async function _hubLoadPool() {
+  try { _hubPool = await api("/hub"); } catch (_e) { return; }
+  _hubPoolNames = _hubShortNames(_hubPool.decks);
+  for (const el of document.querySelectorAll("[data-hub-where]")) el.outerHTML = _hubWhereTag(el.dataset.hubWhere);
+  if (_build.step === _REVIEW_STEP) _renderReviewSummary();
+}
+
+// The empty tag stays, so the pool can fill it in when it loads.
+function _hubWhereTag(oracleId) {
+  if (!oracleId) return "";
+  const card = _hubPool && _hubPool.cards[oracleId];
+  const text = card ? _hubWhere(card, _hubPoolNames, _build.sourceId) : "";
+  return `<span class="hub-where" data-hub-where="${escapeHtml(oracleId)}">${escapeHtml(text)}</span>`;
+}
+
+function _hubBuildCount() {
+  if (!_hubPool || !_hubPool.decks.length) return "";
+  const list = [..._buildCmdNames().map((n) => [n, 1]), ...Object.entries(_build.deck)];
+  const n = _hubHas(_hubPool.cards, list.map(([name, qty]) => [(_cardMetaCache[name.toLowerCase()] || {}).oracle_id, qty]));
+  return ` · ${n} in the Hub`;
+}
+
 // ---- Library deck header ----
 
 async function _hubMembership(deckId) {
@@ -1173,7 +1244,9 @@ async function _hubClick(e) {
   if (section) { _hubShowCards({ deck: section.dataset.for, section: section.dataset.hubSection }); return; }
   const card = e.target.closest("[data-card]");
   if (card) {
-    _hubSelect(card.dataset.card, Number(card.dataset.copy) || undefined);
+    const copy = Number(card.dataset.copy) || undefined;
+    if (hubDetailEl.contains(card)) _hubShowCards({ deck: _hubDeck }, false, { id: card.dataset.card, copy });
+    else _hubSelect(card.dataset.card, copy);
     return;
   }
   const row = e.target.closest("[data-hub-deck]");

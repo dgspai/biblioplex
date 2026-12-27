@@ -503,3 +503,79 @@ def test_the_to_do_list_keeps_a_filtered_decks_missing_cards(tmp_path: Path) -> 
                 ".filter((m) => _hubMissingShown(m, { ...f, match: f.match && new Set(['m1']) })).map((m) => m.oracle_id))));")
     assert got == [["m1", "m2"], ["m1"], ["m2"], ["m1"], ["m1", "m2"], []]
     assert _fn("_hubTodoHtml").count("_hubMissingShown(") == 2
+
+
+def test_a_deck_lists_its_cards_by_type_with_the_commander_first(tmp_path: Path) -> None:
+    cards = [
+        {"oracle_id": "isl", "name": "Island", "copy": 1, "type_line": "Basic Land — Island", "commander_of": []},
+        {"oracle_id": "isl", "name": "Island", "copy": 2, "type_line": "Basic Land — Island", "commander_of": []},
+        {"oracle_id": "urz", "name": "Urza", "copy": 1, "type_line": "Legendary Creature", "commander_of": ["u"]},
+        {"oracle_id": "kar", "name": "Karn", "copy": 1, "type_line": "Legendary Creature", "commander_of": ["k"]},
+    ]
+    order = BUILD[BUILD.index("const _DECK_TYPE_ORDER") : BUILD.index("];", BUILD.index("const _DECK_TYPE_ORDER")) + 2]
+    start = BUILD.index("function _typeBucket(")
+    bucket = BUILD[start : BUILD.index("\n}\n", start) + 3]
+    got = _node(tmp_path, "const _LAND_GROUPS = [];" + order + bucket + _fn("_hubByType")
+                + f"console.log(JSON.stringify(_hubByType({json.dumps(cards)}, 'u')"
+                ".map(([label, rows]) => [label, rows.map((r) => r.name + r.copy)])));")
+    assert got == [["Commander", ["Urza1"]], ["Creatures", ["Karn1"]], ["Lands", ["Island1", "Island2"]]]
+
+
+def test_a_card_in_the_deck_list_opens_in_the_cards_menu() -> None:
+    assert "_hubDeckCards(" in _fn("_hubDeckHtml")
+    assert "_hubFiltered(_hubData.cards, { deck" in _fn("_hubDeckCards")
+    assert re.search(r"_hubShowCards\(\{ deck: _hubDeck \}, false, \{ id:", _fn("_hubClick"))
+
+
+def _where(tmp_path: Path, *cards: list[dict[str, Any]]) -> list[str]:
+    return _node(tmp_path, _fn("_hubInPool") + _fn("_hubWhere")
+                 + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
+                 "_hubWhere({ copies: c }, { t: 'Tivit', k: 'Karn' }, 'mine'))));")
+
+
+def test_the_builder_says_where_a_card_is(tmp_path: Path) -> None:
+    def copy(place: str, deck: str | None = None, ready: list[str] | None = None) -> dict[str, Any]:
+        return {"place": place, "deck_id": deck, "ready_decks": ready or []}
+
+    assert _where(
+        tmp_path,
+        [copy("shared")],
+        [copy("solo", "t")],
+        [copy("shared", ready=["k"])],
+        [copy("solo", "k", ["k"])],
+        [copy("shared", ready=["k"]), copy("shared")],  # the free copy wins
+        [copy("shared", ready=["k"]), copy("solo", "t")],
+        [copy("missing")],
+        [copy("collection")],
+        [copy("solo", "mine")],  # the deck being edited already has it
+    ) == ["Shared", "Solo · Tivit", "Ready · Karn", "Ready · Karn", "Shared", "Solo · Tivit", "", "", ""]
+
+
+def test_builder_labels_use_the_commander_unless_two_decks_share_it(tmp_path: Path) -> None:
+    def deck(i: str, name: str, *commanders: str) -> dict[str, Any]:
+        return {"deck_id": i, "name": name, "commanders": [{"name": c} for c in commanders]}
+
+    decks = [deck("t", "Tivit Treasures (playtest)", "Tivit, Seller of Secrets"),
+             deck("p", "Dogs", "Pako, Arcane Retriever", "Haldan, Avid Arcanist"),
+             deck("a", "Urza one", "Urza, Chief Artificer"), deck("b", "Urza two", "Urza, Lord High Artificer"),
+             deck("n", "No commander")]
+    got = _node(tmp_path, _fn("_hubShortNames")
+                + f"console.log(JSON.stringify(_hubShortNames({json.dumps(decks)})));")
+    assert got == {"t": "Tivit", "p": "Pako & Haldan", "a": "Urza one", "b": "Urza two", "n": "No commander"}
+
+
+def test_the_builder_counts_only_the_copies_the_hub_has(tmp_path: Path) -> None:
+    cards = {
+        "isl": {"copies": [{"place": "shared"}, {"place": "solo"}, {"place": "missing"}]},
+        "sol": {"copies": [{"place": "shared"}]},
+        "gone": {"copies": [{"place": "missing"}]},
+    }
+    got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubHas")
+                + f"console.log(JSON.stringify(_hubHas({json.dumps(cards)}, "
+                "[['isl', 9], ['sol', 1], ['gone', 1], ['new', 1], [undefined, 1]])));")
+    assert got == 3
+
+
+def test_every_builder_list_shows_where_cards_are() -> None:
+    assert BUILD.count("_hubWhereTag(") == 5
+    assert "_hubLoadPool()" in (ROOT / "web" / "js" / "00-core.js").read_text()

@@ -269,7 +269,7 @@ const _TAB_LOADERS = {
   inventory: () => { if (!_invLoaded) { _invLoaded = true; refreshInventoryView(); } },
   wishlist: () => { if (!_wlLoaded) { _wlLoaded = true; refreshWishlistView(); } },
   decks: () => { refreshDecksList(); if (_deckDetailData) _renderDeckStats(_deckDetailData); },
-  build: () => { _renderBuild(); _checkBuildDrift(); },
+  build: () => { _renderBuild(); _checkBuildDrift(); _hubLoadPool(); },
   settings: () => { refreshUploadsList(); _hubLoadDefaultColours(); },
   hub: () => _hubLoad(),
   hubcards: () => _hubLoad(),

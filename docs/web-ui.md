@@ -48,11 +48,13 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 - **Add guard.** Every add path (rows, card detail, land swap) asks before adding an extra copy of a non-basic, a card outside the commander's colours, or one banned or not legal in Commander ("… Add anyway?"). It never hard-blocks, since any-number cards like Relentless Rats aren't known client-side.
 - **Decklist sidebar** (right): the current deck grouped by card type (Commander, Creatures, Planeswalkers, Instants, Sorceries, Artifacts, Enchantments, Battles, Lands), CMC-sorted within each group, each row showing qty · name · mana-cost glyphs, with hover previews. A row can carry one **health signal** on a small line under the name, on every step: a rule break in red (extra copies, off colour, not legal, no usable mana, finds no land, never dimmed), else, while the deck is over 100, the top cut reason in muted text for just enough top-ranked cards to cover what the free cuts leave (`/decks/cuts`, fetched alongside analyze).
 
+- **Hub labels**: a card the pool has says where it is, in the suggestions and the decklist: `Shared`, `Solo · Tivit` or `Ready · Karn`. The edited deck's own Solo cards have none. Review's Ownership line counts the cards the Hub has.
+
 ### Hub (`?tab=hub`, `?tab=hubcards`)
 
 Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour.
 
-**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, and how many Shared and Solo cards it has. A count opens **Cards** with that filter.
+**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has, and its card list by type, commander first. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
 
 - **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. A returning deck keeps its old mark.
 - **Build**, **Take apart**, **Switch from** and **Switch to** (`?tab=hub&view=switch&from=&to=`) show one card list: red rows come out, then green rows go in, Shared before Solo, and each says where the card goes or comes from. Cards in another ready deck and missing ones follow, uncoloured. Nothing is recorded until **Done**. The deck choices show how many cards differ, counting a swap as one change and including cards another ready deck holds.

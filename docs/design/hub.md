@@ -1,6 +1,6 @@
 # Hub: sharing cards between decks
 
-**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 3 of the First build are built.**
+**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 4 of the First build are built.**
 
 The Hub is its own section, next to Decks, for decks that share cards instead of each having its own copies. It says
 which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,
@@ -199,7 +199,8 @@ The Hub has two menus, with the layout of Collection: a list, and the detail of 
 now, so there is no pool picker.
 
 - **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
-  has in **Shared** and **Solo**. A count opens **Cards** filtered to it.
+  has in **Shared** and **Solo**. A count opens **Cards** filtered to it. Below is the
+  deck's card list by type, one row per real card, and a card opens in **Cards**.
 - **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
   all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. Both have
   the stencil's spot numbers around them. Marks still to draw have a dashed ring.
@@ -249,7 +250,8 @@ The marks are tested before the Hub is built, because a few decks can be marked 
 1. One pool, with versions: add a deck, its mark and colour, the to-do list and **Done**.
 2. Ready decks and **Switch**.
 3. Retiring a deck, and adding it again.
-4. Where each card is, while building a deck.
+4. Where each card is, while building a deck: **Shared**, **Solo · Tivit** or **Ready · Karn**. A free copy wins over one
+   in a ready deck. Before the first **Done** it is where the draft will put the card.
 5. The notice for a new deck version, and updating the pool with it.
 
 Then: the history and going back, the cards two ready decks both need, several pools, and colour suggestions.
