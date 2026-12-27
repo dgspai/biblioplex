@@ -194,10 +194,18 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 ## Pages
 
-- **Hub**: the pools, each with its decks, its counts, and a badge when something needs updating.
-- **Pool**: its decks with mark, colour and state (**Not marked**, **Marked**, **N changes**), then the cards by
-  section, the missing ones, and the history. Ready decks have **Switch**.
+Navigation goes pool, deck, card. There is one pool for now, so there is no pool picker.
+
+- **Hub**: the pool and its decks, with a search field for any card of the pool by part of its name.
+- **Pool**: titled with its name. Its decks with mark and state, then the cards by section and the missing ones.
+- **Deck**: its mark, then **Shared**, **Solo** and **Basic lands** with that deck's own quantities. A commander is
+  labelled.
+- **Card**: a preview opened from any card name. One card drawn with all its marks at their spots, as an outline or
+  over the card image, with where the card is and which decks use it. Marks still to draw have a dashed ring.
 - **To-do**: used with cards and a pen in hand, so it has to work well on a phone.
+
+Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
+Several copies of a card are not shown apart: the preview shows the first copy, or the copies of its to-do row.
 
 ## Check against real decks
 
@@ -245,7 +253,6 @@ Then: the history and going back, the cards two ready decks both need, several p
 
 - Precons, and other decks to keep whole
 - Trying a deck without marking it, if marking every new deck turns out to be tiring
-- Looking up a card to see its section and marks
 - Printing or copying a list
 - Lending
 - Suggesting which decks should share a pool

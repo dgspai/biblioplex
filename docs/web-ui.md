@@ -50,12 +50,15 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 
 ### Hub (`?tab=hub`)
 
-Decks that share cards instead of each having copies ([design](design/hub.md)). The list shows each deck's mark (its spot and stroke drawn on a card outline, in its pen colour) and which decks are ready; the detail pane shows the pool's cards by section (Shared, Solo per deck, basic lands), missing, unresolved and unused inked cards, and the pool's pen colours.
+Decks that share cards instead of each having copies ([design](design/hub.md)). The list shows each deck's mark (its spot and stroke drawn on a card outline, in its pen colour) and which decks are ready; the detail pane shows the pool, titled with its name: its decks, its cards by section (Shared, Solo per deck, basic lands), missing, unresolved and unused inked cards, and the pool's pen colours. A deck's page lists its Shared, Solo and Basic lands with its own quantities.
 
 - **Add decks** picks several saved decks at once. The draft suggests a mark and a pen for each; tap the mark to change them. A returning deck keeps its old one. **Add to pool** in a Library deck's header does the same for one deck.
 - **To do** (`?tab=hub&view=todo`) lists what to draw and move, grouped by where each card comes from and goes. A tap ticks a row, or a whole group. Ticks are saved as you go; nothing changes the pool until **Done**.
 - **Build**, **Take apart** and **Switch to** (`?tab=hub&view=switch&from=&to=`) list what to move. Cards going to or from a Solo divider move as one stack. These ticks are not saved.
 - **Retire** keeps the deck's mark reserved. A ready deck has to be taken apart first. Deleting a pool deck from the Library retires its mark, and the confirmation says so.
+- A card name opens the **card preview**: all its marks on one card, as an **Outline** (works offline) or over the card **Image** (the choice is remembered), with each mark's deck, where the card is, and **Card details**. A dashed ring and "To draw" mark what the draft still adds. In to-do and Switch rows the name opens the preview and the rest of the row ticks.
+- **Find a card** searches the pool by part of a name. Enter opens the first hit.
+- **Sort** (Name, Colour, Type, Mana value, Marks) applies to every Hub card list and is remembered.
 - **Pen colours** (1 to 12) are set in Settings, which new pools copy, and on the pool itself.
 
 ### Decks tab detail pane
