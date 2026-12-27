@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.53.0 (2026-12-27)
+
+### Features
+
+- **web**: Give the Hub the Collection layout, with Pools and Cards
+  ([#89](https://github.com/dgspai/biblioplex/pull/89),
+  [`502b6ae`](https://github.com/dgspai/biblioplex/commit/502b6aed845fe088c803b8001566ecd620104db6))
+
+
 ## v0.52.0 (2026-12-27)
 
 ### Features
