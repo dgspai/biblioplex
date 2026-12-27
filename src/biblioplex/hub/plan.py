@@ -144,8 +144,8 @@ def plan(
             if after:
                 new_basics.append({"oracle_id": oracle_id, "name": name, "qty": after})
             if need > after:
-                users = [d.deck_id for d in wanted if d.cards.get(oracle_id, 0) > after]
-                missing.append(_missing(oracle_id, name, need - after, users))
+                wanting = [d.deck_id for d in wanted if d.cards.get(oracle_id, 0) > after]
+                missing.append(_missing(oracle_id, name, need - after, wanting))
             if after != before:
                 ends = ("collection", "shared") if after > before else ("shared", "collection")
                 key = (oracle_id, ends[0], None, ends[1], None, (), False)
@@ -202,11 +202,12 @@ def plan(
             "new_sleeve": sleeve,
         })
 
+    def rank(where: dict[str, Any]) -> tuple[int, str]:
+        deck_id = where["deck_id"]
+        return _PLACE_ORDER[where["place"]], entries[deck_id]["name"].lower() if deck_id else ""
+
     def order(action: dict[str, Any]) -> tuple[Any, ...]:
-        ends = [
-            (_PLACE_ORDER[w["place"]], entries[w["deck_id"]]["name"].lower() if w["deck_id"] else "")
-            for w in (action["from"], action["to"])
-        ]
+        ends = [rank(action["from"]), rank(action["to"])]
         return (*ends, action["name"].lower())
 
     actions.sort(key=order)
@@ -254,7 +255,7 @@ def switch(
         items.append({
             "key": f"{oracle_id}:{action}:{place}",
             "oracle_id": oracle_id,
-            "name": card.name if card else names[oracle_id],
+            "name": card.name if card else names.get(oracle_id, oracle_id),
             "basic": oracle_id in stack or bool(card and card.basic),
             "action": action,
             "place": place,

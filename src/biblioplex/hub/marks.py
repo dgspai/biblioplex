@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 # Clockwise from spot 1; copied from `wheel()` in docs/sleeve-kit/generate.py.
-RING: tuple[str, ...] = tuple(
-    "W WB WB WUBG WU WU WUR WUR WUB WUB U UR UR WUBR UB UB UBG UBG UBR UBR B BG BG "
-    "C C C UBRG BR BR WBR WBR WUBRG WUBRG WUBRG BRG BRG R WR WR URG URG RG RG WBRG "
-    "WRG WRG G UG UG WBG WBG WG WG WURG WUG WUG".split()
-)
+_RING = """
+W WB WB WUBG WU WU WUR WUR WUB WUB U UR UR WUBR UB UB UBG UBG UBR UBR B BG BG C C C UBRG
+BR BR WBR WBR WUBRG WUBRG WUBRG BRG BRG R WR WR URG URG RG RG WBRG WRG WRG G UG UG WBG
+WBG WG WG WURG WUG WUG
+"""
+RING: tuple[str, ...] = tuple(_RING.split())
 STROKES: tuple[str, ...] = ("|", "—", "(", ")")
 
 
