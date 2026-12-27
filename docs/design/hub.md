@@ -37,7 +37,7 @@ so changing decks has to be fast at the table.
 |---|---|---|
 | **Shared** | Every card with ink, and the basic lands | One group, basic lands at the end |
 | **Solo** | Cards without ink, each used by one deck | A divider for each deck |
-| **Ready** | Complete decks, precons included | One after another |
+| **Ready** | Complete decks | One after another |
 
 - **Build a deck**: its Solo cards, its marked cards from Shared, and its basic lands.
 - **Put it away**: cards with ink and basic lands go to Shared, the rest behind the deck's Solo divider.
@@ -118,7 +118,6 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - There can be several pools. The main one opens first.
 - A deck is in one pool or none, and the user picks which decks go in.
-- A deck to keep whole, such as a precon, needs no pool. It can still travel in Ready.
 - A sideboard counts as part of the deck, except in Commander, where it is ignored.
 - Deleting a deck that is in a pool warns first, and retires its mark.
 
@@ -209,7 +208,7 @@ owned copies become spare, 16 of them basic lands.
 | Solo | 247 | |
 | **Total** | **344** | **223** |
 
-Two precons would bring the box to 544 of its 600 cards.
+That leaves room for 256 more in the box.
 
 Switching from Aminatou to Tivit keeps 46 cards, moves 25 to or from Shared, and swaps the Solo cards as stacks. Very
 different decks keep far fewer, and are easier to have ready together: Aminatou and Karn have 8 cards in common.
@@ -240,6 +239,7 @@ Then: the history and going back, the cards two ready decks both need, several p
 
 ## Later
 
+- Precons, and other decks to keep whole
 - Trying a deck without marking it, if marking every new deck turns out to be tiring
 - Looking up a card to see its section and marks
 - Printing or copying a list
