@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v0.52.0 (2026-12-27)
+
+### Features
+
+- **decks**: Hub for sharing cards between decks
+  ([#88](https://github.com/dgspai/biblioplex/pull/88),
+  [`c7885f9`](https://github.com/dgspai/biblioplex/commit/c7885f91c272355a03b629aa7912fcc0741e57b2))
+
+### Additional Release Information
+
+- **decks**: The Hub adds five tables. Before starting the new version on an existing install, run
+  `CREATE TABLE IF NOT EXISTS pools (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT
+  NULL, colours jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE IF NOT
+  EXISTS pool_versions (pool_id uuid NOT NULL REFERENCES pools(id) ON DELETE CASCADE, version int
+  NOT NULL CHECK (version >= 1), state jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT
+  now(), PRIMARY KEY (pool_id, version)); CREATE TABLE IF NOT EXISTS pool_drafts (pool_id uuid
+  PRIMARY KEY REFERENCES pools(id) ON DELETE CASCADE, base_version int NOT NULL, added jsonb NOT
+  NULL DEFAULT '[]'::jsonb, retired jsonb NOT NULL DEFAULT '[]'::jsonb, ticks jsonb NOT NULL DEFAULT
+  '{}'::jsonb); CREATE TABLE IF NOT EXISTS pool_ready (pool_id uuid NOT NULL REFERENCES pools(id) ON
+  DELETE CASCADE, deck_id uuid NOT NULL, cards jsonb NOT NULL, built_at timestamptz NOT NULL DEFAULT
+  now(), PRIMARY KEY (pool_id, deck_id)); CREATE TABLE IF NOT EXISTS hub_settings (id int PRIMARY
+  KEY DEFAULT 1 CHECK (id = 1), colours jsonb NOT NULL);` Without them the Hub does not load, and
+  deleting a deck fails.
+
+
 ## v0.51.0 (2026-12-24)
 
 ### Features
