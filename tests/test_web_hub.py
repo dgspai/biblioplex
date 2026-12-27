@@ -520,3 +520,14 @@ def test_arrow_keys_step_only_when_nothing_else_uses_them(tmp_path: Path) -> Non
     # Up and down still switch Outline and Image, so left and right are free there.
     assert "[name=hubFace]" in _fn("_hubArrow")
     assert "checkbox" in _fn("_hubArrow") and "separator" in _fn("_hubArrow")
+
+
+def test_the_to_do_list_keeps_a_filtered_decks_missing_cards(tmp_path: Path) -> None:
+    missing = [{"oracle_id": "m1", "name": "Mana Drain", "deck_ids": ["t"]},
+               {"oracle_id": "m2", "name": "Opt", "deck_ids": ["k"]}]
+    filters = [{}, {"deck": "t"}, {"q": "opt"}, {"q": "t:x", "match": True}, {"section": "missing"}, {"section": "solo"}]
+    got = _node(tmp_path, _fn("_hubMissingShown")
+                + f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => {json.dumps(missing)}"
+                ".filter((m) => _hubMissingShown(m, { ...f, match: f.match && new Set(['m1']) })).map((m) => m.oracle_id))));")
+    assert got == [["m1", "m2"], ["m1"], ["m2"], ["m1"], ["m1", "m2"], []]
+    assert _fn("_hubTodoHtml").count("_hubMissingShown(") == 2

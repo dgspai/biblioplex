@@ -726,21 +726,28 @@ function _hubActionRow(a, i, cards) {
     + `<div class="meta">${notes}</div></li>`;
 }
 
+function _hubMissingShown(m, { q = "", match = null, deck = "", section = "" }) {
+  if (match ? !match.has(m.oracle_id) : !m.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
+  return (!deck || m.deck_ids.includes(deck)) && (!section || section === "missing");
+}
+
 function _hubTodoHtml(entries) {
   const names = _hubNames();
   const filter = _hubActiveFilter();
-  const { actions, missing, unresolved } = _hubDraft;
+  const { actions } = _hubDraft;
+  const missing = _hubDraft.missing.filter((m) => _hubMissingShown(m, filter));
+  const unresolved = _hubDraft.unresolved.filter((u) => _hubMissingShown({ ...u, deck_ids: [u.deck_id] }, filter));
   const shown = actions.map((a, i) => ({ ...a, i })).filter((a) => _hubActionShown(a, entries, filter));
   const whole = !filter.q.trim() && !filter.deck && !filter.section;
   const groups = _hubGroups(shown, names);
   return (whole ? _hubDraftDecks() : "")
-    + (whole ? _hubFold("Missing", missing.reduce((n, m) => n + m.copies, 0), _hubMissing(missing, names), true) : "")
-    + (whole ? _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names), true) : "")
+    + _hubFold("Missing", missing.reduce((n, m) => n + m.copies, 0), _hubMissing(missing, names), true)
+    + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names), true)
     + groups.map((g, n) => `<section class="hub-group"><h3><label><input type="checkbox" data-group="${n}">`
       + `<span>${escapeHtml(g.title)}</span><span class="help hub-count"></span></label></h3>`
       + `<ul class="cards">${_hubSorted(g.indices.map((i) => shown[i]), hubSortEl.value, _hubData.cards, hubSortDirEl.value)
         .map((a) => _hubActionRow(a, a.i, _hubData.cards)).join("")}</ul></section>`).join("")
-    + (whole || groups.length ? "" : emptyStateHtml("No matches", "Nothing to do matches that filter."));
+    + (whole || groups.length || missing.length || unresolved.length ? "" : emptyStateHtml("No matches", "Nothing to do matches that filter."));
 }
 
 function _hubPaintTicks() {
