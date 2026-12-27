@@ -472,6 +472,23 @@ curl -fsS -X POST localhost:8000/decks/$ID/versions \
 
 Pasting a new version onto an existing deck is a separate, already-shipped path — `PATCH /decks/:id` with a `decklist` body — not duplicated here.
 
+### Hub (`/hub`)
+
+Decks that share cards ([design](design/hub.md)). Nothing changes the pool until `POST /hub/draft/done`.
+
+| Endpoint | Does |
+|---|---|
+| `GET /hub` | The pool, its decks and marks, cards by section, missing, ready decks. Read only. |
+| `PUT /hub/colours` | `{"scope":"default"\|"pool","colours":[{"name","hex"}]}`, 1 to 12. |
+| `GET /hub/draft` | The draft and its to-do list; 404 without one. |
+| `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
+| `DELETE /hub/draft` | Discard it. |
+| `PATCH /hub/draft/ticks` | `{"ticks":{key:true}}`. |
+| `POST /hub/draft/done` | `{"base_version":n}`; 409 when the pool moved on. |
+| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. |
+
+In `GET /hub`, a deck's `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it.
+
 ### `GET /decks/completion-plan`
 
 What to buy next to finish whole decks. Optimises **decks completed** within a budget, not cards-per-dollar: a card five decks want that finishes none of them buys nothing you can sleeve up.

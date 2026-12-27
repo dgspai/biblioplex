@@ -1,6 +1,6 @@
 # Hub: sharing cards between decks
 
-**Status: approved on 2026-12-26, rules updated on 2026-12-27. Nothing is built.**
+**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 3 of the First build are built.**
 
 The Hub is a page, opened from Decks, for decks that share cards instead of each having its own copies. It says
 which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,

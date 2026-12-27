@@ -48,6 +48,7 @@ src/biblioplex/    package source
   classify/        rules-layer role classifier (pred: labels)
   decklist/        decklist parser + Moxfield/Archidekt/Deckbox importers
   decks/           deck library service (versions, branches, evaluation)
+  hub/             decks that share cards: marks, to-do and switch comparisons
   scryfall/        Scryfall catalog client
   dsl/             tokenizer + parser + AST compiler for /cards/search
   embed/           SentenceTransformer loader + batch encoder
