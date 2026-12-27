@@ -377,9 +377,13 @@ async def test_update_deck_404s_on_an_unknown_id(app: FastAPI) -> None:
     assert resp.status_code == 404
 
 
+def _no_hub() -> Any:
+    return patch("biblioplex.hub.service.retire_deleted_deck", new=AsyncMock())
+
+
 @pytest.mark.asyncio
 async def test_delete_deck_uses_a_write_transaction(app: FastAPI) -> None:
-    with _svc("delete_deck", new=AsyncMock(return_value=True)):
+    with _svc("delete_deck", new=AsyncMock(return_value=True)), _no_hub():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
             resp = await c.delete(f"/decks/{UUID_A}")
     assert resp.status_code == 200
@@ -390,7 +394,7 @@ async def test_delete_deck_uses_a_write_transaction(app: FastAPI) -> None:
 
 @pytest.mark.asyncio
 async def test_delete_deck_404s_when_nothing_went(app: FastAPI) -> None:
-    with _svc("delete_deck", new=AsyncMock(return_value=False)):
+    with _svc("delete_deck", new=AsyncMock(return_value=False)), _no_hub():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
             resp = await c.delete(f"/decks/{UUID_A}")
     assert resp.status_code == 404

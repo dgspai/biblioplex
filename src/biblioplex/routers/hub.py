@@ -1,0 +1,221 @@
+"""The Hub: decks that share cards, their marks, the to-do list and Switch."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+
+from biblioplex.errors import ErrorEnvelope
+from biblioplex.errors import scryfall_error as _scryfall_error
+from biblioplex.hub import service
+from biblioplex.routers.cards import get_read_engine
+from biblioplex.routers.inventory import _Engine
+
+router = APIRouter(prefix="/hub", tags=["hub"])
+
+_ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": ErrorEnvelope} for code in (404, 409, 422)
+}
+
+
+class Colour(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    hex: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True)]
+
+
+class ColoursBody(BaseModel):
+    scope: Literal["default", "pool"]
+    colours: list[Colour] = Field(min_length=1, max_length=12)
+
+    @field_validator("colours")
+    @classmethod
+    def _unique_names(cls, value: list[Colour]) -> list[Colour]:
+        if len({c.name.casefold() for c in value}) != len(value):
+            raise ValueError("colour names must be unique")
+        return value
+
+
+class AddedDeck(BaseModel):
+    deck_id: UUID
+    spot: int | None = Field(default=None, ge=1, le=56)
+    stroke: Literal["|", "—", "(", ")"] | None = None
+    colour: Colour | None = None
+
+
+class DraftBody(BaseModel):
+    added: list[AddedDeck] = Field(default_factory=list, max_length=224)
+    retired: list[UUID] = Field(default_factory=list, max_length=224)
+
+
+class TicksBody(BaseModel):
+    ticks: dict[str, bool] = Field(max_length=5000)
+
+
+class DoneBody(BaseModel):
+    base_version: int
+
+
+class SwitchBody(BaseModel):
+    from_deck: UUID | None = Field(default=None, alias="from")
+    to: UUID | None = None
+
+
+def _error(exc: service.HubError) -> Any:
+    return _scryfall_error(exc.status, exc.code, exc.details)
+
+
+def _str(value: UUID | None) -> str | None:
+    return str(value) if value else None
+
+
+@router.get(
+    "",
+    summary="The pool, its decks, marks and cards",
+    description="Read only. `pool` is null before the first draft. MCP tool `get_hub`.",
+)
+async def get_hub(engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Show the Hub."""
+    async with engine.connect() as conn:
+        return await service.overview(conn)
+
+
+@router.put(
+    "/colours",
+    summary="Set the pen colours, by default or for the pool",
+    description=(
+        "1 to 12 uniquely named `#rrggbb` colours. `default` is what a new pool copies. "
+        "Decks already marked keep their colour. MCP tool `set_hub_colours`."
+    ),
+    responses=_ERRORS,
+)
+async def set_hub_colours(
+    body: ColoursBody, engine: _Engine = Depends(get_read_engine)
+) -> Any:
+    """Replace one list of pen colours."""
+    colours = [c.model_dump() for c in body.colours]
+    try:
+        async with engine.begin() as conn:
+            await service.set_colours(conn, body.scope, colours)
+    except service.HubError as exc:
+        return _error(exc)
+    return {"object": "hub_colours", "scope": body.scope, "colours": colours}
+
+
+@router.get(
+    "/draft",
+    summary="The draft and its to-do list",
+    description="404 when there is no draft. MCP tool `get_hub_draft`.",
+    responses=_ERRORS,
+)
+async def get_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Show the planned change and what to do with the cards."""
+    try:
+        async with engine.connect() as conn:
+            return await service.read_draft(conn)
+    except service.HubError as exc:
+        return _error(exc)
+
+
+@router.put(
+    "/draft",
+    summary="Replace the draft",
+    description=(
+        "Takes the whole wanted draft: decks to add and deck ids to retire. Omitted spot, "
+        "stroke and colour are suggested. Deck versions are pinned. Creates the pool on first "
+        "use. MCP tool `set_hub_draft`."
+    ),
+    responses=_ERRORS,
+)
+async def set_hub_draft(body: DraftBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Plan a change to the pool."""
+    added = [a.model_dump(mode="json") for a in body.added]
+    try:
+        async with engine.begin() as conn:
+            return await service.save_draft(conn, added, [str(d) for d in body.retired])
+    except service.HubError as exc:
+        return _error(exc)
+
+
+@router.delete(
+    "/draft",
+    summary="Discard the draft",
+    description="Unconditional and idempotent. MCP tool `discard_hub_draft`.",
+)
+async def discard_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Throw the planned change away."""
+    async with engine.begin() as conn:
+        await service.discard_draft(conn)
+    return {"object": "hub_draft_deleted"}
+
+
+@router.patch(
+    "/draft/ticks",
+    summary="Tick or untick to-do items",
+    description="Ticks only keep the place; Done saves. MCP tool `tick_hub_draft`.",
+    responses=_ERRORS,
+)
+async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Record which actions are finished."""
+    try:
+        async with engine.begin() as conn:
+            ticked = await service.tick(conn, body.ticks)
+    except service.HubError as exc:
+        return _error(exc)
+    return {"object": "hub_ticks", "ticks": ticked}
+
+
+@router.post(
+    "/draft/done",
+    summary="Save the draft as the pool's new version",
+    description=(
+        "409 when `base_version` is no longer current. Returns the Hub. "
+        "MCP tool `complete_hub_draft`."
+    ),
+    responses=_ERRORS,
+)
+async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Record that the real cards now match the draft."""
+    try:
+        async with engine.begin() as conn:
+            return await service.done(conn, body.base_version)
+    except service.HubError as exc:
+        return _error(exc)
+
+
+@router.get(
+    "/switch",
+    summary="What to move to switch ready decks",
+    description="`from`, `to`, or both. Writes nothing. MCP tool `get_hub_switch`.",
+    responses=_ERRORS,
+)
+async def get_hub_switch(
+    from_deck: UUID | None = Query(default=None, alias="from"),
+    to: UUID | None = Query(default=None),
+    engine: _Engine = Depends(get_read_engine),
+) -> Any:
+    """Preview taking one deck apart and building another."""
+    try:
+        async with engine.connect() as conn:
+            return await service.switch_decks(conn, _str(from_deck), _str(to), apply=False)
+    except service.HubError as exc:
+        return _error(exc)
+
+
+@router.post(
+    "/switch",
+    summary="Record a finished switch",
+    description="Same body as the preview; updates the ready decks. MCP tool `switch_hub_decks`.",
+    responses=_ERRORS,
+)
+async def switch_hub_decks(body: SwitchBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Make `to` the ready deck in place of `from`."""
+    try:
+        async with engine.begin() as conn:
+            return await service.switch_decks(
+                conn, _str(body.from_deck), _str(body.to), apply=True
+            )
+    except service.HubError as exc:
+        return _error(exc)
