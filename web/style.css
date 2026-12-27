@@ -766,125 +766,106 @@ ul.cards .meta .foil { color: var(--accent); }
 .inv-missing-qty { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
 .inv-missing-name { font-weight: 500; }
 
-/* Hub. Rows, chips, folds and buttons are the shared ones; these add the mark,
-   44px tick rows and a sticky work header. */
-#hubPane { display: flex; flex-direction: column; overflow: hidden; }
-#hubDetail, .hub-work { max-width: 900px; }
-.hub-work { flex: 1; min-height: 0; overflow-y: auto; width: 100%; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-6); }
-.hub-mark { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); }
-.hub-mark svg { width: 40px; height: 48px; flex: none; fill: none; stroke-linecap: round; }
-.hub-mark rect { stroke: var(--fg-muted); stroke-width: 3; }
-.hub-mark .hub-halo { stroke: color-mix(in srgb, var(--ink) 40%, var(--fg)); stroke-width: 15; }
-.hub-mark .hub-ink { stroke: var(--ink); stroke-width: 11; }
-.hub-mark-id { min-width: 3.2em; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hub-marks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
-.hub-marks .hub-mark { flex-direction: column; gap: 0; min-width: 40px; }
-.hub-marks .hub-mark-id { min-width: 0; line-height: 1.2; }
-#hubMain.hub-empty { grid-template-columns: minmax(0, 1fr); }
-.hub-empty .decks-list-col { border: 0; padding-top: 20vh; }
-.hub-empty .decks-detail-col { display: none; }
-.hub-big svg { width: 90px; height: 120px; }
-.hub-big { display: flex; align-items: center; gap: var(--sp-2); }
-#hubPane .hub-deck { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; }
-.hub-deck .deck-name { flex: 1; min-width: 0; }
-.hub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); }
-.hub-actions .btn, .hub-bar .btn, #hubPane .hub-draft .btn, .hub-colours + .btn { min-height: 44px; }
-a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: var(--radius-sm); text-decoration: none; }
-.hub-fold > summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 500; }
-.hub-fold .chip-count { color: var(--fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.hub-cards, .hub-draft, .hub-colours { list-style: none; margin: 0; padding: 0; }
-.hub-cards li, .hub-draft li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
-.hub-cards li > :first-child, .hub-draft li > :nth-child(2) { flex: 1; min-width: 0; }
-.hub-cards li > .help { order: 1; flex-basis: 100%; }
-.hub-draft li > :first-child { min-width: 92px; }
-.hub-bar {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-2);
-  flex-wrap: wrap; padding: var(--sp-2) 0; background: var(--bg);
+/* Hub. Bars, lists, tags and split panes are the Collection's; these add the
+   mark, the tick rows and the card drawing. */
+#hubPane, #hubCardsPane { display: flex; flex-direction: column; overflow: hidden; }
+.hub-tag {
+  --edge: color-mix(in srgb, var(--ink) 70%, var(--fg));
+  font-size: 0.68rem; color: var(--fg); background: color-mix(in srgb, var(--ink) 24%, var(--bg));
+  border-color: var(--edge); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-#hubTodo .hub-bar { height: 72px; }
-#hubTodo .hub-group h3 { position: sticky; top: 72px; z-index: 1; margin-top: var(--sp-3); background: var(--bg); }
+/* Holds the visually hidden labels, which would otherwise stretch the page. */
+.hub-split > .split-pane { position: relative; }
+.hub-split .role-tags { flex-wrap: wrap; }
+.hub-split ul.cards .deck-current { margin-left: 0.35rem; }
+#hubDeckSel, #hubSectionSel { max-width: 200px; text-overflow: ellipsis; }
+#hubTodoBtn { cursor: pointer; }
+#hubTodoBtn[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#hubTodoActions:not([hidden]) { display: inline-flex; gap: var(--sp-1); }
 .hub-bar h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); }
-.hub-bar .inv-bar { flex-basis: 100%; height: 4px; }
-.hub-bar .icon-btn, .hub-draft .icon-btn, .hub-colours .icon-btn { min-width: 44px; min-height: 44px; }
-.hub-progress { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
-.hub-job { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-3); color: var(--fg-muted); }
-.hub-job p { flex: 1; min-width: 0; margin: 0; }
-.hub-group h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-md); }
-.hub-row {
-  display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; padding: var(--sp-1) 0;
-  border-bottom: 1px solid var(--border); cursor: pointer;
-}
-.hub-row input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0 var(--sp-1); accent-color: var(--accent); }
-.hub-row-name { flex: 1; min-width: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
-.hub-row-name .help { display: block; }
-.hub-rows .hub-row:has(input:checked) :is(.hub-row-name, .hub-name) { color: var(--fg-muted); text-decoration: line-through; }
-.hub-row:has(> .hub-hit) { position: relative; }
+.hub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; }
+a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: var(--radius-sm); text-decoration: none; }
+.hub-counts { max-width: 360px; }
+ul.hub-counts li { display: flex; align-items: center; justify-content: space-between; margin: 0 -10px; font-variant-numeric: tabular-nums; }
+ul.hub-counts .help { font-size: var(--fs-sm); }
+.hub-fold > summary { padding: 6px 0; cursor: pointer; font-weight: 500; }
+.hub-fold .chip-count { color: var(--fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.hub-cards, .hub-draft, .hub-colours, .hub-marklist { list-style: none; margin: 0; padding: 0; }
+.hub-cards li { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); }
+.hub-cards li > .help { flex-basis: 100%; }
+.hub-draft { margin-bottom: var(--sp-3); }
+.hub-draft li { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 0; }
+.hub-draft li > :nth-child(2) { flex: 1; min-width: 0; }
+.hub-mark-btn { padding: 4px 6px; }
+.hub-mark-btn .role-tag { cursor: pointer; }
+.hub-group { margin-bottom: var(--sp-3); }
+.hub-group h3 { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 500; color: var(--fg-muted); }
+#hubCardsList .hub-group h3 { position: sticky; top: -12px; z-index: 1; margin: 0; padding: var(--sp-2) 0; background: var(--bg); }
+.hub-group h3 label { display: flex; align-items: center; gap: var(--sp-3); padding: 0 10px; cursor: pointer; }
+.hub-count { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:is(.hub-tick, .hub-row, .hub-group h3, .hub-stack) input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+ul.cards li.hub-tick { position: relative; padding-left: 40px; }
+.hub-tick .hub-hit { padding-left: 10px; }
 .hub-hit { position: absolute; inset: 0; display: flex; align-items: center; cursor: pointer; }
-.hub-hit ~ * { pointer-events: none; }
-.hub-hit + .hub-row-name { margin-left: 40px; }
-.hub-name {
-  position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 44px; min-height: 44px; padding: 0;
-  border: 0; background: none; font: inherit; color: inherit; text-align: left; pointer-events: auto;
-  text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px;
-}
-.hub-hit-row {
-  display: flex; flex: 1; align-items: center; gap: var(--sp-3); min-width: 0; min-height: 48px;
-  padding: 0; border: 0; background: none; text-align: left;
-}
-.hub-hit-row .help { display: block; }
-#hubTools { display: flex; gap: var(--sp-2); width: 100%; max-width: 900px; margin: 0 auto; padding: var(--sp-2) var(--sp-4); }
-#hubTools[hidden] { display: none; }
-#hubSearch { flex: 1; min-width: 0; min-height: 44px; }
-.hub-sort { min-height: 44px; }
-.hub-sort-float { float: right; margin: var(--sp-2) 0 0 var(--sp-2); }
-.hub-sort-float ~ * :is(.hub-grid, .hub-rows), .hub-sort-float ~ .hub-stack { clear: right; }
-#hubCardDialog { width: min(360px, calc(100vw - 32px)); }
-#hubCardBody .hub-choices { justify-content: center; }
-#hubCardFace { max-width: 300px; margin: 0 auto; }
-#hubCardFace svg { display: block; width: 100%; fill: none; stroke-linecap: round; }
-#hubCardFace text { fill: var(--fg-muted); font-size: 2.5px; text-anchor: middle; dominant-baseline: central; }
-#hubCardFace text.used { fill: var(--fg); font-size: 3.4px; font-weight: 700; }
-#hubCardFace image { clip-path: inset(0 round 3.2px); }
-#hubCardFace rect { stroke: var(--fg-muted); stroke-width: 0.8; }
-#hubCardFace .hub-under { stroke: #fff; stroke-width: 1.45; }
-#hubCardFace .hub-halo { stroke: #000; stroke-width: 1.15; }
-#hubCardFace .hub-ink { stroke: var(--ink); stroke-width: 0.9; }
-#hubCardFace .hub-ring-under { stroke: #fff; stroke-width: 1; }
-#hubCardFace .hub-ring { stroke: #000; stroke-width: 0.5; stroke-dasharray: 1.6 1; }
+.hub-hit ~ * { position: relative; pointer-events: none; }
+:is(.hub-tick, .hub-row):has(input:checked) { opacity: 0.5; }
+:is(.hub-tick, .hub-row):has(input:checked) .hub-name { text-decoration: line-through; }
+.hub-name { max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; pointer-events: auto; }
+.hub-name:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.hub-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; border-radius: var(--radius-sm); cursor: pointer; }
+.hub-row:hover { background: var(--bg-hover); }
+.hub-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hub-hit + .hub-row-name { margin-left: 28px; }
+/* Switch is read at the table: as many rows per screen as fit. */
+.hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: var(--sp-3); }
+.hub-stack { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.hub-stack > .hub-row { min-width: 20px; }
+.hub-stack > details { flex: 1; min-width: 0; }
+.hub-card { display: flex; flex-wrap: wrap; gap: var(--sp-5); }
+.hub-card > :first-child { flex: 0 1 300px; min-width: 0; }
+.hub-card > :last-child { flex: 1 1 240px; min-width: 0; }
+.hub-card p { margin: 0 0 var(--sp-2); }
+.hub-face-name { text-align: center; color: var(--fg-muted); }
+.hub-card .hub-choices { justify-content: center; margin-top: var(--sp-2); }
+.hub-face { max-width: 300px; margin: 0 auto; }
+#hubMarkPreview { max-width: 200px; }
+.hub-face svg { display: block; width: 100%; fill: none; stroke-linecap: round; }
+.hub-face text { fill: var(--fg-muted); font-size: 2.5px; text-anchor: middle; dominant-baseline: central; }
+.hub-face text.used { fill: var(--fg); font-size: 3.4px; font-weight: 700; }
+.hub-face image { clip-path: inset(0 round 3.2px); }
+.hub-face rect { stroke: var(--fg-muted); stroke-width: 0.8; }
+.hub-face .hub-under { stroke: #fff; stroke-width: 1.45; }
+.hub-face .hub-halo { stroke: #000; stroke-width: 1.15; }
+.hub-face .hub-ink { stroke: var(--ink); stroke-width: 0.9; }
+.hub-face .hub-ring-under { stroke: #fff; stroke-width: 1; }
+.hub-face .hub-ring { stroke: #000; stroke-width: 0.5; stroke-dasharray: 1.6 1; }
 .hub-spot-group { display: flex; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
-.hub-spot-zoom { flex: none; width: 72px; text-align: center; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
-.hub-zoom { display: block; width: 72px; height: 72px; fill: none; stroke-linecap: round; }
+.hub-spot-zoom { flex: none; width: 56px; text-align: center; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.hub-zoom { display: block; width: 56px; height: 56px; fill: none; stroke-linecap: round; }
 .hub-zoom .hub-halo { stroke: color-mix(in srgb, var(--ink) 40%, var(--fg)); stroke-width: 1.05; }
 .hub-zoom .hub-ink { stroke: var(--ink); stroke-width: 0.85; }
-.hub-marklist { list-style: none; flex: 1; min-width: 0; margin: 0; padding: 0; }
-.hub-marklist li { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); }
+.hub-marklist { flex: 1; min-width: 0; }
+.hub-marklist li { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.hub-marklist .hub-mark-id { color: var(--fg-muted); font-size: var(--fs-xs); }
 .hub-marklist .hub-name { flex-basis: 100%; }
-/* Switch is read at the table: as many rows per screen as fit. */
-.hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); column-gap: var(--sp-3); }
-.hub-grid .hub-row { gap: var(--sp-2); }
-.hub-grid .hub-row-name { font-size: var(--fs-md); }
-.hub-grid .hub-row:has(input:checked) { opacity: 0.45; }
-.hub-stack { display: flex; align-items: flex-start; gap: var(--sp-2); border-bottom: 1px solid var(--border); }
-.hub-stack > .hub-row { border: 0; min-width: 44px; }
-.hub-stack > details { flex: 1; min-width: 0; }
 #hubAddList { max-height: 50vh; overflow-y: auto; margin-top: var(--sp-2); }
 #hubAddFilter { width: 100%; }
 .hub-spot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
-.hub-spot .btn, .hub-spot input { min-width: 44px; min-height: 44px; }
 .hub-spot input { width: 5em; text-align: center; }
-.hub-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); border: 0; margin: 0 0 var(--sp-3); padding: 0; }
+.hub-choices { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 0; margin: 0 0 var(--sp-3); padding: 0; }
 .hub-choices label > input { position: absolute; opacity: 0; }
 .hub-choices label > span {
-  display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 44px; min-height: 44px;
-  padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 28px;
+  padding: 0 var(--sp-3); border-radius: var(--radius-sm); color: var(--fg-muted); cursor: pointer;
 }
-.hub-choices input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.hub-choices label > span:hover { color: var(--fg); }
+.hub-choices input:checked + span { background: var(--bg-hover); color: var(--fg); }
 .hub-choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hub-swatch { width: 16px; height: 16px; border-radius: var(--radius-pill); border: 1px solid var(--fg-muted); }
 #hubDefaultColours, #hubPoolColours { min-width: 0; }
 .hub-colours li { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-.hub-colours input[type="color"] { flex: none; width: 44px; height: 44px; padding: 2px; }
-.hub-colours input[type="text"] { flex: 1; min-width: 0; min-height: 44px; }
+.hub-colours input[type="color"] { flex: none; width: 36px; height: 32px; padding: 2px; }
+.hub-colours input[type="text"] { flex: 1; min-width: 0; max-width: 240px; }
 
 /* Phone: bottom tab bar; list and detail take turns on one screen. */
 @media (max-width: 768px) {
@@ -908,9 +889,23 @@ a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border-rad
   :is(.cards-split, .decks-split) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   :is(.cards-split, .decks-split) > * { grid-area: 2 / 1; min-height: 0; overflow-y: auto; border: 0; }
   .splitter { display: none; }
-  .segments button, .deck-head .btn, #hubPane .split-back, dialog[id^="hub"] :is(.icon-btn, button[type="submit"], input[type="search"]) { min-height: 44px; }
-  dialog[id^="hub"] .icon-btn { min-width: 44px; }
-  #hubMain > .decks-list-col { border-right: 0; }
+  .segments button, .deck-head .btn, .hub-split > .split-back,
+  .hub-split :is(.btn, .hub-name, .hub-row, .hub-fold > summary, .hub-group h3 label, .hub-choices span, input:not([type="checkbox"], [type="radio"])),
+  :is(#hubCardsForm, .hub-bar) :is(.btn, .chip, .icon-btn, select),
+  dialog[id^="hub"] :is(.icon-btn, button, .hub-row, .hub-choices span, input:not([type="checkbox"], [type="radio"])),
+  .hub-colours :is(input, button), .hub-colours + .btn { min-height: 44px; }
+  :is(.hub-draft, .hub-colours, .hub-bar, #hubCardsForm, dialog[id^="hub"]) .icon-btn { min-width: 44px; }
+  .hub-split ul.cards li { min-height: 48px; }
+  :is(.hub-tick, .hub-row, .hub-group h3, .hub-stack) input[type="checkbox"] { width: 22px; height: 22px; }
+  ul.cards li.hub-tick { padding-left: 46px; }
+  .hub-tick .hub-name { margin: -12px 0; }
+  .hub-hit + .hub-row-name { margin-left: 32px; }
+  #hubCardsForm input[type="search"] { flex: 1 1 calc(100% - 60px); }
+  #hubDeckSel, #hubSectionSel { flex: 1 1 40%; max-width: none; min-width: 0; }
+  #hubSummary { white-space: normal; }
+  .hub-bar h2 { flex-basis: calc(100% - 60px); }
+  .hub-bar .inv-summary { margin: 0 auto 0 0; }
+  .hub-deck-card > :last-child { order: -1; }
   /* visibility, not display, so the list keeps its scroll position. */
   :is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),
   .detail-open > :is(.split-pane:not(.detail-pane), .decks-list-col) { visibility: hidden; }

@@ -7,7 +7,8 @@ const _SPLIT_KEY = "biblioplex.split";
 // Every split pane shares the one persisted `--split` percentage, so the
 // cards / inventory / wishlist tabs stay visually consistent and dragging
 // any of them moves all three.
-const _splitGrids = [cardsSplitEl, invSplitEl, wlSplitEl].filter(Boolean);
+const _hubSplits = [...document.querySelectorAll(".hub-split")];
+const _splitGrids = [cardsSplitEl, invSplitEl, wlSplitEl, ..._hubSplits].filter(Boolean);
 
 function _applySplit(percent) {
   const clamped = window.bibliohelpers.clampSplit(percent);
@@ -45,6 +46,7 @@ function wireSplitter(splitter, grid, apply = _applySplit, key = _SPLIT_KEY) {
 wireSplitter(splitterEl, cardsSplitEl);
 wireSplitter(invSplitterEl, invSplitEl);
 wireSplitter(wlSplitterEl, wlSplitEl);
+for (const grid of _hubSplits) wireSplitter(grid.querySelector(".splitter"), grid);
 
 // Back/forward should re-paint to match the URL the browser navigated to.
 window.addEventListener("popstate", () => {

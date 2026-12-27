@@ -64,16 +64,6 @@ def test_marks_sit_on_the_stencil_spots(tmp_path: Path) -> None:
         assert x == pytest.approx(wx, abs=0.05) and y == pytest.approx(wy, abs=0.05)
 
 
-def test_mark_draws_every_stroke_and_refuses_a_bad_colour(tmp_path: Path) -> None:
-    html = _node(tmp_path, "const escapeHtml = (s) => String(s);\n"
-                 + _fn("_hubSpotXY") + _fn("_hubStrokePath") + _fn("_hubHex") + _fn("_hubMark")
-                 + "console.log(JSON.stringify(['|', '—', '(', ')'].map((stroke) => _hubMark("
-                 "{ spot: 9, stroke, colour: { name: 'red', hex: '\"><x' } }))));")
-    assert len({re.search(r' d="([^"]+)"', h).group(1) for h in html}) == 4
-    assert all("<x" not in h and "red" in h for h in html)
-    assert "9 |" in html[0] and "9 —" in html[1]
-
-
 def _action(name: str, src: tuple[str, str | None], dst: tuple[str, str | None]) -> dict[str, Any]:
     where = lambda w: {"place": w[0], "deck_id": w[1]}  # noqa: E731
     return {"key": name, "name": name, "from": where(src), "to": where(dst)}
@@ -166,7 +156,7 @@ def test_cards_in_other_ready_decks_fold_into_one_line_per_deck(tmp_path: Path) 
         {"name": n, "copies": 1, "ready_decks": ids}
         for n, ids in (("Sol Ring", ["a"]), ("Opt", ["b"]), ("Duress", ["a"]))
     ]
-    got = _node(tmp_path, "const escapeHtml = String; const _hubSorted = (c) => c;"
+    got = _node(tmp_path, "const escapeHtml = String; const _hubSortedList = (c) => c;"
                 + _fn("_hubFold") + _fn("_hubName") + _fn("_hubCardList") + _fn("_hubHeld")
                 + f"const h = _hubHeld({json.dumps(items)}, {{ a: 'Karn', b: 'Tivit' }});"
                 "console.log(JSON.stringify(h));")
@@ -194,17 +184,6 @@ console.log(JSON.stringify([
         {"added": [{**a, "spot": 3}], "retired": ["r", "s"]},
         {"added": [{"deck_id": "b"}], "retired": []},
     ]
-
-
-def test_hub_is_its_own_deep_linkable_section() -> None:
-    bar = re.search(r'class="segments" data-section="decks"(.*?)</div>', INDEX, re.S).group(1)
-    assert re.findall(r'data-tab="([a-z]+)"', bar) == ["decks", "build", "compare"]
-    js = app_js()
-    assert '_setTab("hub")' in js and "hub: hubPaneEl" in js and "hub: () => _hubLoad()" in js
-    boot = js[js.index("function _bootFromUrl()"):]
-    assert boot.index("_hubStateFromUrl(params)") < boot.index("_setTab(tab)")
-    sync = js[js.index("function _syncUrl()"):]
-    assert "_hubUrlSuffix()" in sync[: sync.index("\n}")]
 
 
 def test_both_colour_lists_use_one_editor() -> None:
@@ -253,37 +232,19 @@ def test_every_sort_breaks_ties_by_name(tmp_path: Path) -> None:
     got = _node(tmp_path, _sorting() + f"const c = {json.dumps(CARDS)}, f = {json.dumps(FACTS)};"
                 'console.log(JSON.stringify(["name","colour","type","cmc","marks"].map('
                 "(s) => _hubSorted(c, s, f).map((x) => x.oracle_id).join(''))));")
-    assert got == ["lbsw", "lswb", "wbsl", "lbsw", "lsbw"]
+    assert got == ["lbsw", "lswb", "wbsl", "lbsw", "wbsl"]
 
 
 def test_a_to_do_row_sorts_by_the_marks_it_will_have(tmp_path: Path) -> None:
     rows = [{**CARDS[0], "result": []}, {**CARDS[1], "result": ["a", "b"]}]
     got = _node(tmp_path, _sorting() + f"const c = {json.dumps(rows)}, f = {json.dumps(FACTS)};"
-                'console.log(JSON.stringify(_hubSorted(c, "marks", f).map((x) => x.oracle_id)));')
-    assert got == ["b", "s"]
+                'console.log(JSON.stringify(["asc", "desc"].map((d) => '
+                '_hubSorted(c, "marks", f, d).map((x) => x.oracle_id))));')
+    assert got == [["s", "b"], ["b", "s"]]
 
 
 def test_sorted_to_do_rows_keep_their_own_tick_box() -> None:
-    assert "_hubSorted(g.indices" in _fn("_hubRenderTodo")
-
-
-def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
-    action = {"oracle_id": "s", "name": "Sol Ring", "copies": 1, "of": 1, "new_sleeve": False,
-              "ready_decks": [], "marks": []}
-    got = _node(tmp_path, "const escapeHtml = String; const _hubMark = () => '';"
-                + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubRow") + _fn("_hubActionRow")
-                + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
-    labels = re.findall(r"<label.*?</label>", got, re.S)
-    assert labels and not any("<button" in label for label in labels)
-    assert 'data-card="s"' in got and 'data-action="7"' in got and 'data-i="7"' in got
-
-
-def test_search_finds_part_of_a_name_in_any_case(tmp_path: Path) -> None:
-    cards = {o["oracle_id"]: {"name": o["name"]} for o in CARDS}
-    got = _node(tmp_path, _fn("_hubHits") + f"const c = {json.dumps(cards)};"
-                'console.log(JSON.stringify([_hubHits(c, " IN "), _hubHits(c, " ")]'
-                ".map((h) => h.map((x) => x.oracle_id))));")
-    assert got == [["s", "b"], []]
+    assert "_hubSorted(g.indices" in _fn("_hubTodoHtml")
 
 
 def test_a_row_preview_shows_that_rows_marks_and_which_are_new(tmp_path: Path) -> None:
@@ -340,7 +301,7 @@ def test_the_outline_numbers_every_spot_like_the_frame_and_stresses_the_used(
 
 def test_full_neighbouring_spots_do_not_touch() -> None:
     scale = float(re.search(r'transform="scale\(([\d.]+)\)"', _fn("_hubDrawing")).group(1))
-    halo = float(re.search(r"#hubCardFace \.hub-halo \{[^}]*stroke-width: ([\d.]+)", CSS).group(1))
+    halo = float(re.search(r"\.hub-face \.hub-halo \{[^}]*stroke-width: ([\d.]+)", CSS).group(1))
     assert scale * (2 * 2.05 + halo) < 5.92
 
 
@@ -361,9 +322,129 @@ def test_each_used_spot_is_enlarged_once_with_all_its_strokes(tmp_path: Path) ->
 
 def test_only_the_image_view_asks_for_a_card() -> None:
     assert HUB.count("/cards/named?exact=") == 1
-    assert '_hubFace === "image"' in _fn("_hubPaintCard")
-    assert 'id="hubCardDialog"' in INDEX and 'id="hubSearch"' in INDEX
+    assert '_hubFace === "image"' in _fn("_hubPaintFace")
 
 
 def test_deck_ids_are_not_taken_for_cards_by_the_hover_preview() -> None:
     assert "data-id=" not in HUB
+
+
+def test_hub_is_its_own_section_with_two_menus() -> None:
+    bar = re.search(r'class="segments" data-section="hub"(.*?)</div>', INDEX, re.S).group(1)
+    assert re.findall(r'data-tab="(\w+)"[^>]*>(\w+)<', bar) == [("hub", "Pools"), ("hubcards", "Cards")]
+    decks = re.search(r'class="segments" data-section="decks"(.*?)</div>', INDEX, re.S).group(1)
+    assert "hub" not in decks
+    # data-goto-tab on the sidebar item is what reopens the last used menu.
+    assert re.search(r'class="nav-item" data-section="hub" data-goto-tab="hub"', INDEX)
+    js = app_js()
+    assert "hub: hubPaneEl" in js and "hubcards: hubCardsPaneEl" in js
+    boot = js[js.index("function _bootFromUrl()"):]
+    assert boot.index("_hubStateFromUrl(params") < boot.index("_setTab(tab)")
+    sync = js[js.index("function _syncUrl()"):]
+    assert "_hubUrlSuffix()" in sync[: sync.index("\n}")]
+
+
+def test_cards_menu_uses_the_collection_layout() -> None:
+    pane = INDEX[INDEX.index('id="hubCardsPane"'):]
+    pane = pane[: pane.index("</section>\n\n")]
+    for part in ('class="cards-filters inv-search"', 'data-filter-for="hubQ"', 'id="hubDeckSel"',
+                 'id="hubSectionSel"', 'id="hubTodoBtn"', 'id="hubSort"', 'id="hubSortDir"',
+                 'class="inv-summary"', 'class="cards-split hub-split"', "splitter", "detail-pane"):
+        assert part in pane, part
+
+
+def test_a_mark_chip_says_spot_stroke_and_pen_and_refuses_a_bad_colour(tmp_path: Path) -> None:
+    deck = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": '"><x'}}
+    plain, named = _node(tmp_path, "const escapeHtml = String;" + _fn("_hubHex") + _fn("_hubChip")
+                         + f"const d = {json.dumps(deck)};"
+                         "console.log(JSON.stringify([_hubChip(d), _hubChip(d, true)]));")
+    assert "9 |" in plain and "<x" not in plain
+    assert 'visually-hidden"> red' in plain and "visually-hidden" not in named and "red" in named
+
+
+HUB_DATA = {
+    "decks": [
+        {"deck_id": "t", "state": "marked", "basics": [{"oracle_id": "isl", "copies": 2}]},
+        {"deck_id": "k", "state": "marked", "basics": [{"oracle_id": "isl", "copies": 3}]},
+        {"deck_id": "old", "state": "retired", "basics": []},
+    ],
+    "sections": {
+        "shared": [{"oracle_id": "sol", "copies": [{"marks": ["t", "k", "old"]}, {"marks": ["k"]}]}],
+        "solo": [{"deck_id": "t", "cards": [{"oracle_id": "man", "copies": 1}]}],
+        "basics": [{"oracle_id": "isl", "copies": 3}],
+    },
+    "missing": [{"oracle_id": "gone", "copies": 1, "deck_ids": ["t"]}],
+    "unused": [{"oracle_id": "ink", "copies": 1}],
+    "cards": {
+        "sol": {"name": "Sol Ring", "place": "shared", "deck_id": None, "marks": ["t", "k", "old"], "draw": []},
+        "man": {"name": "Academy Manufactor", "place": "solo", "deck_id": "t", "marks": [], "draw": []},
+        "isl": {"name": "Island", "place": "shared", "deck_id": None, "marks": [], "draw": []},
+        "gone": {"name": "Mana Drain", "place": "missing", "deck_id": None, "marks": [], "draw": []},
+        "ink": {"name": "Opt", "place": "shared", "deck_id": None, "marks": ["old"], "draw": []},
+        "new": {"name": "Ponder", "place": "solo", "deck_id": "p", "marks": [], "draw": [],
+                "from": {"place": "collection", "deck_id": None}},
+    },
+}  # fmt: skip
+
+
+def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[list[Any]]]:
+    return _node(tmp_path, _fn("_hubEntries") + _fn("_hubFiltered")
+                 + f"const d = {json.dumps(HUB_DATA)}, e = _hubEntries(d);"
+                 f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => _hubFiltered(d.cards, e, "
+                 "{ ...f, match: f.ids && new Set(f.ids) }).map((r) => [r.oracle_id, r.n]))));")
+
+
+def test_deck_and_section_filters_combine_and_count_only_that_decks_copies(tmp_path: Path) -> None:
+    got = _rows(tmp_path, {"deck": "t"}, {"deck": "t", "section": "shared"},
+                {"deck": "k"}, {"section": "solo"}, {"section": "basics"},
+                {"section": "missing"}, {"section": "unused"})
+    assert got == [
+        [["sol", 1], ["man", 1], ["isl", 2], ["gone", 1]],
+        [["sol", 1]],
+        [["sol", 2], ["isl", 3]],
+        [["man", 1], ["new", 1]],
+        [["isl", 3]],
+        [["gone", 1]],
+        [["ink", 1]],
+    ]
+
+
+def test_no_filter_lists_every_card_with_all_its_copies(tmp_path: Path) -> None:
+    [got] = _rows(tmp_path, {})
+    assert dict(map(tuple, got)) == {"sol": 2, "man": 1, "isl": 3, "gone": 1, "ink": 1, "new": 1}
+
+
+def test_text_filters_by_name_and_syntax_by_the_servers_matches(tmp_path: Path) -> None:
+    got = _rows(tmp_path, {"q": " MANU "}, {"q": "t:artifact", "ids": ["sol"]})
+    assert [[r[0] for r in g] for g in got] == [["man"], ["sol"]]
+
+
+def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> None:
+    def act(oid: str, src: str, dst: str, deck: str | None = None, result: Any = ()) -> Any:
+        return {"oracle_id": oid, "name": oid, "from": {"place": src, "deck_id": deck},
+                "to": {"place": dst, "deck_id": None}, "result": list(result), "marks": []}
+
+    actions = [act("man", "solo", "shared", "t", ["t", "k"]), act("sol", "shared", "shared", None, ["k"]),
+               act("isl", "collection", "shared")]
+    got = _node(tmp_path, _fn("_hubEntries") + _fn("_hubActionShown")
+                + f"const d = {json.dumps(HUB_DATA)}, e = _hubEntries(d), a = {json.dumps(actions)};"
+                "console.log(JSON.stringify([{ deck: 't' }, { section: 'solo' }, { section: 'shared' }, "
+                "{ section: 'basics' }, { q: 'SO' }].map((f) => a.filter((x) => _hubActionShown(x, e, f))"
+                ".map((x) => x.oracle_id))));")
+    assert got == [["man", "isl"], ["man"], ["man", "sol"], ["isl"], ["sol"]]
+
+
+def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
+    action = {"oracle_id": "s", "name": "Sol Ring", "copies": 1, "of": 1, "new_sleeve": False,
+              "ready_decks": [], "marks": []}
+    got = _node(tmp_path, "const escapeHtml = String; const _hubChip = () => '';"
+                + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
+                + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
+    labels = re.findall(r"<label.*?</label>", got, re.S)
+    assert labels and not any("<button" in label for label in labels)
+    assert 'data-card="s"' in got and 'data-action="7"' in got and 'data-i="7"' in got
+
+
+def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
+    assert INDEX.count('data-hub="done"') == 1 and INDEX.count('data-hub="discard"') == 1
+    assert "hubTodoActions" in _fn("_hubRenderCards")
