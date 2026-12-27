@@ -48,11 +48,6 @@ class _Pool:
     unresolved: list[dict[str, Any]]
 
 
-def _is_basic(type_line: str | None) -> bool:
-    words = (type_line or "").split("—")[0].split()
-    return "Basic" in words and "Land" in words
-
-
 def _commanders(name: str | None, rows: list[Any]) -> tuple[str, ...]:
     """Oracle ids of the commander(s); a double-faced name also contains ' // '."""
     by_name: dict[str, str] = {}
@@ -80,7 +75,7 @@ async def _load(conn: _Connection, deck_id: str, version: int, meta: dict[str, A
             continue
         oid = str(row["oracle_id"])
         cards[oid] = cards.get(oid, 0) + int(row["qty"])
-        info[oid] = Card(row["name"], _is_basic(row["type_line"]))
+        info[oid] = Card(row["name"])
         owned[oid] = int(row["qty_owned"] or 0)
     commander = effective_commander(meta["commander"], decklist)
     return _List(cards, info, owned, unresolved, _commanders(commander, rows))
@@ -118,7 +113,7 @@ def _compare(state: State, pool: _Pool) -> Plan:
 
 
 def _names(state: State) -> dict[str, str]:
-    return {c["oracle_id"]: c["name"] for c in [*state["copies"], *state["basics"]]}
+    return {c["oracle_id"]: c["name"] for c in state["copies"]}
 
 
 def _unused(state: State) -> list[dict[str, Any]]:
@@ -199,7 +194,7 @@ def _sections(
     current = {d["deck_id"]: d for d in state["decks"] if not d["retired"]}
     shared: dict[str, dict[str, Any]] = {}
     solo: dict[str, dict[str, dict[str, Any]]] = {}
-    counts = dict.fromkeys(("shared", "commanders", "basics", "solo", "total", "marks"), 0)
+    counts = dict.fromkeys(("shared", "commanders", "solo", "total", "marks"), 0)
     for c in state["copies"]:
         oid = c["oracle_id"]
         base = {"oracle_id": oid, "name": c["name"]}
@@ -217,8 +212,7 @@ def _sections(
             **base, "copies": [], "commander_of": leads, "ready_decks": _holders(ready, oid),
         })
         entry["copies"].append({"copy": c["copy"], "marks": c["marks"]})
-    counts["basics"] = sum(b["qty"] for b in state["basics"])
-    counts["total"] = sum(counts[k] for k in ("shared", "commanders", "basics", "solo"))
+    counts["total"] = sum(counts[k] for k in ("shared", "commanders", "solo"))
 
     def by_name(cards: Any) -> list[dict[str, Any]]:
         return sorted(cards, key=lambda c: c["name"].lower())
@@ -226,25 +220,20 @@ def _sections(
     return {
         "shared": by_name(shared.values()),
         "solo": [{"deck_id": d, "cards": by_name(solo[d].values())} for d in current if d in solo],
-        "basics": by_name(
-            {"oracle_id": b["oracle_id"], "name": b["name"], "copies": b["qty"],
-             "ready_decks": _holders(ready, b["oracle_id"])}
-            for b in state["basics"]
-        ),
     }, counts
 
 
 def _places(state: State) -> dict[str, dict[str, Any]]:
-    """Where each card's first copy is, and how many copies there are."""
+    """Where each card's first copy is, and the place and marks of every copy."""
     current = {d["deck_id"]: d for d in state["decks"] if not d["retired"]}
     out: dict[str, dict[str, Any]] = {}
     for c in sorted(state["copies"], key=lambda c: c["copy"]):
         entry = out.setdefault(c["oracle_id"], {
             "place": c["place"], "deck_id": c["deck_id"], "marks": c["marks"], "copies": 0,
+            "slots": [],
         })
         entry["copies"] += 1
-    for b in state["basics"]:
-        out[b["oracle_id"]] = {"place": "shared", "deck_id": None, "marks": [], "copies": b["qty"]}
+        entry["slots"].append({k: c[k] for k in ("place", "deck_id", "marks")})
     for oid, entry in out.items():
         entry["commander_of"] = [
             i for i, d in current.items() if oid in d["commanders"] and i in entry["marks"]
@@ -253,7 +242,9 @@ def _places(state: State) -> dict[str, dict[str, Any]]:
 
 
 def _nowhere(place: str) -> dict[str, Any]:
-    return {"place": place, "deck_id": None, "marks": [], "copies": 0, "commander_of": []}
+    return {
+        "place": place, "deck_id": None, "marks": [], "copies": 0, "slots": [], "commander_of": [],
+    }
 
 
 def _card_views(
@@ -327,23 +318,15 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             **full["summary"],
         }
 
-    held = {d.deck_id: d.cards for d in now.wanted}
-    stack = {b["oracle_id"]: b["qty"] for b in state["basics"]}
+    held = {d.deck_id for d in now.wanted}
     decks = []
     for e, deck_state in entries:
         deck_id = e["deck_id"]
-        basics = sorted(
-            (
-                {"oracle_id": o, "name": names.get(o, ""), "copies": min(q, stack[o])}
-                for o, q in held.get(deck_id, {}).items() if o in stack
-            ),
-            key=lambda b: str(b["name"]).lower(),
-        )
         cards = sum(
             (c["place"] == "solo" and c["deck_id"] == deck_id)
             or (c["place"] == "shared" and deck_id in c["marks"] and deck_id in held)
             for c in state["copies"]
-        ) + sum(b["copies"] for b in basics)
+        )
         decks.append({
             "deck_id": deck_id,
             "name": e["name"],
@@ -357,7 +340,6 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             # Only a retired mark can outlive its deck.
             "deleted": deck_state == "retired" and await store.get_deck(conn, deck_id) is None,
             "cards": cards,
-            "basics": basics,
             "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in e["commanders"]
             ],
@@ -631,7 +613,6 @@ async def retire_deleted_deck(conn: _Connection, deck_id: str) -> None:
         others.owned = {}
         for c in state["copies"]:
             others.owned[c["oracle_id"]] = others.owned.get(c["oracle_id"], 0) + 1
-        others.owned.update({b["oracle_id"]: b["qty"] for b in state["basics"]})
         version += 1
         if not await store.insert_version(
             conn, pool["id"], version, _compare(state, others).state

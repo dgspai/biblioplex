@@ -19,7 +19,7 @@ Commander is the focus, but nothing here depends on it: a pool can hold decks of
 | **Hub** | The page |
 | **Pool** | A group of decks that share cards, and the box that holds them all |
 | **Mark** | A spot (1 to 56) and a stroke (`\|`, `—`, `(` or `)`). It stands for one deck |
-| **Shared** | The section for cards with the marks of several decks, commanders, and the basic lands |
+| **Shared** | The section for cards with the marks of several decks, and commanders |
 | **Solo** | The section for cards with the mark of one deck only, with a divider for each deck |
 | **Ready** | The section for decks that are put together to play |
 | **Missing card** | A deck needs it and there is no copy left for this pool |
@@ -35,15 +35,13 @@ so changing decks has to be fast at the table.
 
 | Section | Holds | Arranged |
 |---|---|---|
-| **Shared** | Cards with several marks, commanders, and the basic lands | One group, basic lands at the end |
+| **Shared** | Cards with several marks, and commanders | One group |
 | **Solo** | Cards with one mark, each used by that deck | A divider for each deck |
 | **Ready** | Complete decks | One after another |
 
-- **Build a deck**: its Solo cards, its marked cards from Shared, and its basic lands.
-- **Put it away**: commanders, cards with several marks and basic lands go to Shared, the rest behind the deck's Solo
-  divider.
-- **Switch without the app**: keep the cards with the new deck's mark and take out the rest. Basic lands have no mark, so
-  they are counted.
+- **Build a deck**: its Solo cards, and the cards with its mark from Shared.
+- **Put it away**: commanders and cards with several marks go to Shared, the rest behind the deck's Solo divider.
+- **Switch without the app**: keep the cards with the new deck's mark and take out the rest.
 
 Two AFIING 200 boxes, for two decks each, are another place for ready decks when the big box stays at home.
 
@@ -111,8 +109,7 @@ A new deck being tried out is an ordinary deck: mark it, and retire it if it doe
 | The new deck only, in Shared | Add, from Shared |
 | The new deck only, one mark | Add, from its Solo cards |
 
-2. Basic lands show how many to add or take out of each.
-3. **Done** makes the new deck the ready one.
+2. **Done** makes the new deck the ready one.
 
 Taking a deck apart gives the same list with no new deck, and building one gives it with no old deck.
 
@@ -147,13 +144,13 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 **Ink**
 
-- Every card except basic lands has ink, so a deck can be taken apart or built by eye, without the app.
+- Every card has ink, basic lands included, so a deck can be taken apart or built by eye, without the app.
 - A card with one mark lives in Solo, and one with more in Shared, retired marks included. A commander always lives in
   Shared, and the Hub shows which deck it leads.
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included.
-- Basic lands never get ink. They stay in one stack, and the Hub shows how many of each to keep.
+- A pool saved when basic lands were only counted shows them as to do. Until then any deck can use them.
 
 **Marks and colours**
 
@@ -201,7 +198,7 @@ The Hub has two menus, with the layout of Collection: a list, and the detail of 
 now, so there is no pool picker.
 
 - **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
-  has in **Shared**, **Solo** and **Basic lands**. A count opens **Cards** filtered to it.
+  has in **Shared** and **Solo**. A count opens **Cards** filtered to it.
 - **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
   all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. Both have
   the stencil's spot numbers around them. Marks still to draw have a dashed ring.
@@ -222,11 +219,10 @@ owned copies become spare, 16 of them basic lands.
 
 | Section | Cards | Marks |
 |---|---|---|
-| Shared: used by two or more decks | 77 | 217 |
+| Shared: used by two or more decks | 86 | 242 |
 | Shared: commanders, six because one deck has two | 6 | 6 |
-| Shared: basic lands | 18 | |
-| Solo | 243 | 243 |
-| **Total** | **344** | **466** |
+| Solo | 252 | 252 |
+| **Total** | **344** | **500** |
 
 That leaves room for 256 more in the box.
 

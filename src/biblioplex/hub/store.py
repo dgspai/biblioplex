@@ -11,7 +11,7 @@ from sqlalchemy import text
 from biblioplex.decks import service as deck_service
 from biblioplex.dsl.card_list_filter import dsl_where
 from biblioplex.dsl.cards_table import CARDS
-from biblioplex.hub.plan import EMPTY_STATE
+from biblioplex.hub.plan import EMPTY_STATE, upgrade
 
 _Connection = Any
 
@@ -78,7 +78,7 @@ async def latest_version(conn: _Connection, pool_id: str) -> tuple[int, dict[str
         "ORDER BY version DESC LIMIT 1",
         pool=pool_id,
     )
-    return (row["version"], row["state"]) if row else (0, EMPTY_STATE)
+    return (row["version"], upgrade(row["state"])) if row else (0, EMPTY_STATE)
 
 
 async def insert_version(

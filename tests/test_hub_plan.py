@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from biblioplex.hub import marks
-from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, plan, switch
+from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, plan, switch, upgrade
 
 RED = {"name": "red", "hex": "#ff0000"}
 CARDS = {
@@ -15,7 +15,7 @@ CARDS = {
     "tivit": Card("Tivit"),
     "pako": Card("Pako"),
     "haldan": Card("Haldan"),
-    "island": Card("Island", basic=True),
+    "island": Card("Island"),
 }
 PLENTY = dict.fromkeys(CARDS, 99)
 
@@ -230,17 +230,34 @@ def test_missing_is_not_saved_and_becomes_work_once_owned() -> None:
     assert bought.missing == []
 
 
-def test_basics_are_counted_never_marked() -> None:
+def test_basics_are_marked_like_any_card() -> None:
     a, b = deck("A", {"island": 5}), deck("B", {"island": 2})
     out = run(EMPTY_STATE, a, b)
-    assert moves(out) == [("island", 5, "collection", "shared", "", False)]
-    assert out.state["copies"] == []
-    assert out.state["basics"] == [{"oracle_id": "island", "name": "Island", "qty": 5}]
-    less = run(out.state, b)
-    assert moves(less) == [("island", 3, "shared", "collection", "", False)]
+    assert moves(out) == [
+        ("island", 2, "collection", "shared", "AB", False),
+        ("island", 3, "collection", "solo:A", "A", False),
+    ]
     short = run(EMPTY_STATE, a, owned={"island": 1})
-    assert short.state["basics"][0]["qty"] == 1
-    assert short.missing[0]["copies"] == 4
+    assert len(copies(short.state, "island")) == 1 and short.missing[0]["copies"] == 4
+
+
+def test_a_pool_saved_with_unmarked_basics_gets_them_to_do() -> None:
+    a, b = deck("A", {"sol": 1, "island": 3}), deck("B", {"sol": 1, "island": 1})
+    saved = run(EMPTY_STATE, a, b).state
+    saved["copies"] = [c for c in saved["copies"] if c["oracle_id"] != "island"]
+    saved["basics"] = [{"oracle_id": "island", "name": "Island", "qty": 4}]
+    state = upgrade(saved)
+    assert "basics" not in state and upgrade(state) == state
+    # Until they are marked, any deck can still be built with them.
+    built = switch(state, None, a, CARDS, {})
+    assert built.held["island"] == 3 and built.missing == []
+    out = run(state, a, b)
+    assert moves(out) == [
+        ("island", 1, "shared", "collection", "", False),
+        ("island", 1, "shared", "shared", "AB", False),
+        ("island", 2, "shared", "solo:A", "A", False),
+    ]
+    assert run(out.state, a, b).actions == []
 
 
 def test_several_decks_in_one_draft_handle_each_card_once() -> None:
@@ -281,7 +298,7 @@ def test_switch_between_two_decks() -> None:
     out = switch(state, "A", B, CARDS, {"A": held})
     assert _items(out) == {
         ("sol", "keep", "shared", 1), ("bolt", "keep", "shared", 1),
-        ("island", "keep", "shared", 3), ("island", "take_out", "shared", 2),
+        ("island", "keep", "shared", 3), ("island", "take_out", "solo", 2),
         ("rift", "take_out", "solo", 1), ("tivit", "add", "shared", 1),
     }
     assert out.held == {"sol": 1, "bolt": 1, "tivit": 1, "island": 3}
@@ -292,12 +309,13 @@ def test_switch_build_only_and_take_apart_only() -> None:
     build = switch(state, None, A, CARDS, {})
     assert _items(build) == {
         ("sol", "add", "shared", 1), ("bolt", "add", "shared", 1),
-        ("rift", "add", "solo", 1), ("island", "add", "shared", 5),
+        ("rift", "add", "solo", 1), ("island", "add", "shared", 3), ("island", "add", "solo", 2),
     }
     apart = switch(state, "A", None, CARDS, {"A": build.held})
     assert _items(apart) == {
         ("sol", "take_out", "shared", 1), ("bolt", "take_out", "shared", 1),
-        ("rift", "take_out", "solo", 1), ("island", "take_out", "shared", 5),
+        ("rift", "take_out", "solo", 1),
+        ("island", "take_out", "shared", 3), ("island", "take_out", "solo", 2),
     }
     assert apart.held == {}
 

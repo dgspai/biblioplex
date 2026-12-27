@@ -11,7 +11,7 @@ const hubQEl = $("#hubQ");
 const hubSortEl = $("#hubSort");
 const hubSortDirEl = $("#hubSortDir");
 const HUB_STROKES = ["|", "—", "(", ")"];
-const HUB_SECTIONS = { shared: "Shared", solo: "Solo", basics: "Basic lands", missing: "Missing", unused: "Unused, with ink" };
+const HUB_SECTIONS = { shared: "Shared", solo: "Solo", missing: "Missing", unused: "Unused, with ink" };
 const HUB_FACE_KEY = "bx.hubFace.v1";
 
 let _hubData = null;
@@ -126,24 +126,13 @@ function _hubTickQueue(send, revert) {
 }
 
 // The Switch list: what comes out, then what goes in, then what cannot be moved.
-// Shared before Solo, which moves as one stack; a basic counts once, as the difference.
+// Shared before Solo, which moves as one stack.
 function _hubSwitchPlan(items, missing, sorted = _hubSortedList) {
-  const basics = new Map();
   const moves = [];
   let stay = 0;
   for (const item of items) {
     if (item.action === "keep") stay += item.copies;
-    else if (!item.basic || item.action === "in_ready_deck") moves.push(item);
-    else {
-      const net = basics.get(item.name) || { ...item, copies: 0 };
-      net.copies += item.action === "add" ? item.copies : -item.copies;
-      basics.set(item.name, net);
-      if (item.action === "take_out") stay += Math.min(item.copies, items
-        .filter((i) => i.name === item.name && i.action === "add").reduce((n, i) => n + i.copies, 0));
-    }
-  }
-  for (const b of basics.values()) {
-    if (b.copies) moves.push({ ...b, action: b.copies > 0 ? "add" : "take_out", copies: Math.abs(b.copies) });
+    else moves.push(item);
   }
   const pick = (kind, action, place) => sorted(moves.filter((m) => m.action === action && (!place || m.place === place)))
     .map((m) => ({ ...m, kind }));
@@ -180,22 +169,15 @@ function _hubEntries(data) {
     for (const copy of c.copies) add(c.oracle_id, "shared", Object.fromEntries(copy.marks.map((d) => [d, 1])), 1);
   }
   for (const s of data.sections.solo) for (const c of s.cards) add(c.oracle_id, "solo", { [s.deck_id]: c.copies }, c.copies);
-  const stacks = new Map(data.sections.basics.map((b) => [b.oracle_id, { decks: {}, copies: b.copies }]));
-  for (const d of data.decks) {
-    for (const b of d.basics || []) {
-      if (!stacks.has(b.oracle_id)) stacks.set(b.oracle_id, { decks: {}, copies: b.copies });
-      stacks.get(b.oracle_id).decks[d.deck_id] = b.copies;
-    }
-  }
-  for (const [id, b] of stacks) add(id, "basics", b.decks, b.copies);
   for (const m of data.missing) add(m.oracle_id, "missing", Object.fromEntries(m.deck_ids.map((d) => [d, m.copies])), m.copies);
   for (const u of data.unused) add(u.oracle_id, "unused", {}, u.copies);
   // What the draft changes is found under where the card will be too.
   for (const [id, c] of Object.entries(data.cards)) {
     const known = out.get(id) || [];
-    if (known.some((e) => e.section === "basics") || (known.length && !c.from && !c.draw.length)) continue;
-    if (c.place === "shared") add(id, "shared", Object.fromEntries(c.marks.map((d) => [d, 1])), 1, true);
-    else if (c.place === "solo") add(id, "solo", { [c.deck_id]: 1 }, 1, true);
+    if (known.length && !c.from && !c.draw.length) continue;
+    for (const slot of c.slots || []) {
+      add(id, slot.place, slot.place === "solo" ? { [slot.deck_id]: 1 } : Object.fromEntries(slot.marks.map((d) => [d, 1])), 1, true);
+    }
   }
   return out;
 }
@@ -215,12 +197,11 @@ function _hubFiltered(cards, entries, { q = "", match = null, deck = "", section
 }
 
 // A move concerns a section or a Solo deck at either end.
-function _hubActionShown(a, entries, { q = "", match = null, deck = "", section = "" }) {
+function _hubActionShown(a, { q = "", match = null, deck = "", section = "" }) {
   if (match ? !match.has(a.oracle_id) : !a.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
-  const basics = (entries.get(a.oracle_id) || []).find((e) => e.section === "basics");
-  if (deck && !(basics && basics.decks[deck]) && ![a.from.deck_id, a.to.deck_id, ...a.result].includes(deck)
+  if (deck && ![a.from.deck_id, a.to.deck_id, ...a.result].includes(deck)
     && !a.marks.some((m) => m.deck_id === deck)) return false;
-  return !section || (basics ? section === "basics" : [a.from.place, a.to.place].includes(section));
+  return !section || [a.from.place, a.to.place].includes(section);
 }
 
 // A to-do row shows the marks of its own copies, which may not be copy 1.
@@ -281,7 +262,8 @@ function _hubMarkList(marks) {
   const row = (m) => `<li><span class="hub-mark-id">${m.spot} ${m.stroke} ${escapeHtml(m.colour.name)}</span>`
     + `${m.state === "retired" ? `<span class="deck-branch-chip-sm">Retired</span>` : ""}`
     + `${m.draw ? `<strong>To draw</strong>` : ""}`
-    + `<button type="button" class="hub-name" data-hub-deck="${escapeHtml(m.deck_id)}">${escapeHtml(m.name)}</button></li>`;
+    + `<button type="button" class="hub-name" data-hub-deck="${escapeHtml(m.deck_id)}">${escapeHtml(m.name)}</button>`
+    + `${m.copies ? `<span class="help">${m.copies === 1 ? "1 copy" : `${m.copies} copies`}</span>` : ""}</li>`;
   return [...spots].sort(([a], [b]) => a - b).map(([spot, list]) =>
     `<div class="hub-spot-group"><div class="hub-spot-zoom">${_hubZoom(list)}<span>${spot}</span></div>`
     + `<ul class="hub-marklist">${list.map(row).join("")}</ul></div>`).join("");
@@ -605,11 +587,11 @@ function _hubCardChips(c, decks) {
     + (c.place === "solo" && decks[c.deck_id] && !c.marks.includes(c.deck_id) ? _hubChip(decks[c.deck_id], false, false) : "");
 }
 
-function _hubCardRow(c, names, decks, basic) {
+function _hubCardRow(c, names, decks) {
   return `<li class="${_hubPick && _hubPick.id === c.oracle_id ? "selected" : ""}" data-card="${escapeHtml(c.oracle_id)}" tabindex="0">`
     + `<div class="name"><span class="inv-qty-badge">${c.n}×</span>${escapeHtml(c.name)}<span class="role-tags">${_hubCardChips(c, decks)}</span></div>`
     + _hubMeta([
-      basic ? "Basic lands" : _hubPlaceText(c, names),
+      _hubPlaceText(c, names),
       c.commander_of.length ? "Commander" : "",
       c.draw.length ? `${c.draw.length} to draw` : "",
       c.ready_decks.length ? "Ready" : "",
@@ -639,7 +621,7 @@ function _hubRenderCards() {
   const used = new Set([...entries.values()].flat().map((e) => e.section));
   _hubOptions($("#hubDeckSel"), [["", "All decks"], ...current.map((d) => [d.deck_id, d.name])], _hubFilter.deck);
   _hubOptions($("#hubSectionSel"), [["", "All sections"], ...Object.entries(HUB_SECTIONS)
-    .filter(([v]) => ["shared", "solo", "basics", _hubFilter.section].includes(v) || used.has(v))], _hubFilter.section);
+    .filter(([v]) => ["shared", "solo", _hubFilter.section].includes(v) || used.has(v))], _hubFilter.section);
   const btn = $("#hubTodoBtn");
   btn.hidden = !_hubData.draft && !_hubData.pending;
   btn.textContent = `To do ${_hubData.draft ? _hubData.draft.actions : _hubData.pending}`;
@@ -647,7 +629,7 @@ function _hubRenderCards() {
   $("#hubTodoActions").hidden = !_hubTodoOn;
   if (_hubTodoOn) {
     $("#hubPager").hidden = true;
-    hubCardsListEl.innerHTML = _hubTodoHtml(entries);
+    hubCardsListEl.innerHTML = _hubTodoHtml();
     _hubList = [...hubCardsListEl.querySelectorAll("[data-action]")]
       .map((el) => ({ id: el.dataset.card, action: el.dataset.action }));
     _hubPaintTicks();
@@ -656,7 +638,6 @@ function _hubRenderCards() {
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const rows = _hubSortedList(_hubFiltered(_hubData.cards, entries, _hubActiveFilter()));
-  const basic = (id) => (entries.get(id) || []).some((e) => e.section === "basics");
   $("#hubSummary").textContent = `${plural(rows.reduce((n, r) => n + r.n, 0), "card")} · ${formatInt(rows.length)} unique`;
   _hubList = rows.map((c) => ({ id: c.oracle_id }));
   const shownFor = JSON.stringify([_hubActiveFilter().q, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
@@ -670,7 +651,7 @@ function _hubRenderCards() {
   $("#hubNext").disabled = _hubPage === pages;
   const page = rows.slice((_hubPage - 1) * HUB_PAGE_SIZE, _hubPage * HUB_PAGE_SIZE);
   hubCardsListEl.innerHTML = rows.length
-    ? `<ul class="cards">${page.map((c) => _hubCardRow(c, names, decks, basic(c.oracle_id))).join("")}</ul>`
+    ? `<ul class="cards">${page.map((c) => _hubCardRow(c, names, decks)).join("")}</ul>`
     : _hubData.decks.length ? emptyStateHtml("No matches", "No pool card matches that filter.")
       : `<div class="state-empty"><h3>No decks yet</h3><button type="button" class="btn btn--primary" data-hub="add">Add decks</button></div>`;
 }
@@ -731,13 +712,13 @@ function _hubMissingShown(m, { q = "", match = null, deck = "", section = "" }) 
   return (!deck || m.deck_ids.includes(deck)) && (!section || section === "missing");
 }
 
-function _hubTodoHtml(entries) {
+function _hubTodoHtml() {
   const names = _hubNames();
   const filter = _hubActiveFilter();
   const { actions } = _hubDraft;
   const missing = _hubDraft.missing.filter((m) => _hubMissingShown(m, filter));
   const unresolved = _hubDraft.unresolved.filter((u) => _hubMissingShown({ ...u, deck_ids: [u.deck_id] }, filter));
-  const shown = actions.map((a, i) => ({ ...a, i })).filter((a) => _hubActionShown(a, entries, filter));
+  const shown = actions.map((a, i) => ({ ...a, i })).filter((a) => _hubActionShown(a, filter));
   const whole = !filter.q.trim() && !filter.deck && !filter.section;
   const groups = _hubGroups(shown, names);
   return (whole ? _hubDraftDecks() : "")
@@ -817,7 +798,7 @@ async function _hubDiscard() {
 
 // "−1× Take out → Shared", for the card detail.
 function _hubMoveText(item, names) {
-  const place = item.basic ? "Basic lands" : _hubPlace(item, names);
+  const place = _hubPlace(item, names);
   if (item.kind === "out") return `−${item.copies}× Take out → ${place}`;
   if (item.kind === "add") return `+${item.copies}× Add from ${place}`;
   return item.kind === "held" ? `In ${item.ready_decks.map((i) => names[i]).join(", ")}` : "Missing";
@@ -828,7 +809,7 @@ function _hubSwapRow(item, names, decks) {
   const sign = { out: "−", add: "+" }[item.kind] || "";
   const where = item.kind === "missing" ? "Missing"
     : item.kind === "held" ? `In ${item.ready_decks.map((i) => names[i]).join(", ")}`
-      : item.basic ? "Basic lands" : _hubPlace(item, names);
+      : _hubPlace(item, names);
   return `<li class="hub-swap-${item.kind}" data-card="${escapeHtml(item.oracle_id)}" tabindex="0">`
     + `<div class="name"><span class="inv-qty-badge">${sign}${item.copies}×</span>${escapeHtml(item.name)}`
     + `<span class="role-tags">${_hubCardChips({ ...card, place: item.place, deck_id: item.deck_id }, decks)}</span></div>`
@@ -1076,6 +1057,10 @@ function _hubArrow(e) {
   if (onFace) _hubPickPane().querySelector("[name=hubFace]:checked").focus();
 }
 
+function _hubUses(card, deckId) {
+  return card.slots.filter((s) => s.marks.includes(deckId)).length;
+}
+
 function _hubPaintPick() {
   const pane = _hubPickPane();
   const at = _hubAt(_hubPick);
@@ -1085,7 +1070,9 @@ function _hubPaintPick() {
   const view = _hubCardView(card, action);
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
-  const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
+  const marks = view.marks.filter((i) => decks[i]).map((i) => ({
+    ...decks[i], draw: view.draw.includes(i), copies: !action && card.copies > 1 ? _hubUses(card, i) : 0,
+  }));
   const copies = action ? _hubCopies(view) : view.copies > 1 ? `${view.copies} copies` : "";
   const lines = [
     [_hubPlaceText(view, names), copies].filter(Boolean).join(" · "),
