@@ -478,7 +478,7 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 
 | Endpoint | Does |
 |---|---|
-| `GET /hub` | The pool, its decks and marks, cards by section, missing, ready decks. Read only. |
+| `GET /hub` | The pool, its decks and marks, cards by section, missing, ready decks. Read only. `q` (name text or search syntax) narrows `cards`. |
 | `PUT /hub/colours` | `{"scope":"default"\|"pool","colours":[{"name","hex"}]}`, 1 to 12. |
 | `GET /hub/draft` | The draft and its to-do list; 404 without one. |
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |

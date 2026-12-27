@@ -124,6 +124,11 @@ class FakeStore:
             for v in CATALOGUE.values() if v[0] in oracle_ids
         }
 
+    async def matching_cards(self, conn: Any, q: str, oracle_ids: list[str]) -> Any:
+        if q != "t:artifact":
+            return None
+        return {v[0] for v in CATALOGUE.values() if v[1] == "Artifact" and v[0] in oracle_ids}
+
     async def colour_identities(self, conn: Any, oracle_ids: list[str]) -> Any:
         return {v[0]: v[2] for v in CATALOGUE.values() if v[0] in oracle_ids}
 
@@ -514,3 +519,16 @@ async def test_each_deck_lists_its_own_basics_so_the_lists_add_up(
         solo = sum(c["copies"] for s in body["sections"]["solo"]
                    if s["deck_id"] == deck_id for c in s["cards"])
         assert shared + solo + sum(b["copies"] for b in deck["basics"]) == deck["cards"]
+
+
+@pytest.mark.asyncio
+async def test_cards_can_be_narrowed_by_search_syntax_or_name(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    everything = await hub(app)
+    syntax = (await call(app, "GET", "/hub?q=t:artifact")).json()
+    name = (await call(app, "GET", "/hub?q=rIn")).json()
+    assert list(syntax["cards"]) == [SOL] and len(everything["cards"]) > 1
+    assert [c["name"] for c in name["cards"].values()] == ["Sol Ring"]
+    assert syntax["sections"] == everything["sections"]

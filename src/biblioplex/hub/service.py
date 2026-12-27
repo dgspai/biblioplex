@@ -279,8 +279,17 @@ def _card_views(
     return views
 
 
-async def overview(conn: _Connection) -> dict[str, Any]:
-    """GET /hub. Reads only."""
+async def _narrow(
+    conn: _Connection, q: str, views: dict[str, dict[str, Any]], names: dict[str, str]
+) -> dict[str, dict[str, Any]]:
+    found = await store.matching_cards(conn, q, list(views))
+    if found is None:
+        found = {o for o in views if q.lower() in names.get(o, "").lower()}
+    return {o: v for o, v in views.items() if o in found}
+
+
+async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
+    """GET /hub. Reads only. `q` narrows `cards` alone."""
     pool = await store.get_pool(conn)
     version, state = 0, EMPTY_STATE
     draft: dict[str, Any] | None = None
@@ -355,6 +364,8 @@ async def overview(conn: _Connection) -> dict[str, Any]:
         })
     deck_names = {d["deck_id"]: d["name"] for d in decks}
     views = _card_views(state, planned, missing)
+    if q and q.strip() and views:
+        views = await _narrow(conn, q.strip(), views, names)
     facts = await store.card_facts(conn, list(views)) if views else {}
     unknown = {"type_line": None, "cmc": 0.0, "colour": 0}
     return {

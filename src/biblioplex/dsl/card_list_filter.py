@@ -44,14 +44,19 @@ def _uses_known_key(node: Expr) -> bool:
     return False
 
 
-def dsl_select(q: str, table: str) -> sa.Select[Any] | None:
-    """Oracle ids in `table` matching `q`, or None when `q` is name text."""
+def dsl_where(q: str) -> Any | None:
+    """Condition on CARDS for `q`, or None when `q` is name text."""
     try:
         ast = parse(q)
-        if not _uses_known_key(ast):
-            return None
-        where = compile_ast(ast, CARDS)
+        return compile_ast(ast, CARDS) if _uses_known_key(ast) else None
     except (ParseError, ValueError):
+        return None
+
+
+def dsl_select(q: str, table: str) -> sa.Select[Any] | None:
+    """Oracle ids in `table` matching `q`, or None when `q` is name text."""
+    where = dsl_where(q)
+    if where is None:
         return None
     listed: sa.Select[Any] = sa.select(sa.column("oracle_id")).select_from(sa.table(table))
     return sa.select(CARDS.c.oracle_id).where(where, CARDS.c.oracle_id.in_(listed))
