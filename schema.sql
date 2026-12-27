@@ -649,3 +649,42 @@ CREATE TABLE IF NOT EXISTS deck_cards (
 
 CREATE INDEX IF NOT EXISTS deck_cards_deck_idx ON deck_cards (deck_id);
 CREATE INDEX IF NOT EXISTS deck_cards_oracle_idx ON deck_cards (oracle_id);
+
+-- The Hub (docs/design/hub.md): pools of decks that share cards.
+CREATE TABLE IF NOT EXISTS pools (
+    id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        text        NOT NULL,
+    colours     jsonb       NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Immutable snapshots. No deck FK: retired marks outlive a deleted deck.
+CREATE TABLE IF NOT EXISTS pool_versions (
+    pool_id     uuid        NOT NULL REFERENCES pools(id) ON DELETE CASCADE,
+    version     int         NOT NULL CHECK (version >= 1),
+    state       jsonb       NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (pool_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS pool_drafts (
+    pool_id      uuid  PRIMARY KEY REFERENCES pools(id) ON DELETE CASCADE,
+    base_version int   NOT NULL,
+    added        jsonb NOT NULL DEFAULT '[]'::jsonb,
+    retired      jsonb NOT NULL DEFAULT '[]'::jsonb,
+    ticks        jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
+-- What each ready deck physically holds: {oracle_id: qty}.
+CREATE TABLE IF NOT EXISTS pool_ready (
+    pool_id   uuid        NOT NULL REFERENCES pools(id) ON DELETE CASCADE,
+    deck_id   uuid        NOT NULL,
+    cards     jsonb       NOT NULL,
+    built_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (pool_id, deck_id)
+);
+
+CREATE TABLE IF NOT EXISTS hub_settings (
+    id       int   PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    colours  jsonb NOT NULL
+);
