@@ -152,6 +152,32 @@ Because decks share cards, usually only one deck per pool can be ready at a time
 keeps 46 cards, moves 23 to or from the pool box, and swaps the solo cards as stacks. Very different decks keep far
 fewer: Aminatou to Karn keeps 8.
 
+## Plan
+
+The aim is to replace the current system, where a shared card has one mark and every other deck holds a placeholder
+that is swapped by hand. The slow part is hunting for cards one at a time. The marks are tested before the Hub is
+built, because two decks can be marked from a plain list.
+
+1. Print the test strip and try the pens on a sleeve: does the ink rub off, and can it be read? Then print the stencil.
+2. Pick two decks that are played but rarely change, and that share a good number of cards. Mark them from a list made
+   from the saved decks. A third deck that uses one of those cards keeps its placeholder, which now points to the pool.
+3. Switch between them a few times, and time it against the current system.
+4. Work the changes below into this spec, then build the first two steps of **First build**.
+5. Test the Hub with the same two decks, then try a new deck as a trial.
+
+## Agreed, not yet in the rules above
+
+- **Storage**: the pool is one big box (a Gamegenic Game's Lair 600+) with a section for shared cards, one for each
+  deck's solo cards, and one for basic lands. There are no deck boxes. It will probably go to game night, so
+  switching has to be fast at the table.
+- **Ready decks**: more than one. Two AFIING 200 boxes hold two decks each, precons included. The Hub shows which cards
+  two ready decks both need.
+- **Trial deck**: a new deck borrows cards without marks and without changing the other decks. The Hub gives a pull
+  list. **Keep** makes it a normal deck, with a mark; **Drop** gives a list of where each card goes back.
+- **While building a deck**: each card shows whether it is in the pool, used by another deck, or free.
+- **Order**: marks, Switch, trials and seeing where cards are come first. New-version notices and ready decks come
+  next. Several pools, colour suggestions and undo can wait.
+
 ## First build
 
 1. One pool: add a deck, its mark and colour, the to-do list and **Done**.
@@ -174,4 +200,4 @@ fewer: Aminatou to Karn keeps 8.
   Missing cards and undo need a little more stored.
 - The order of the 56 spots exists only in the stencil's `generate.py`. The app needs its own copy.
 - How to guess a deck's archetype. If there is no good way, ask the user and suggest nothing.
-- First trial: two of the user's own decks, through an update as well as an add, before marking a whole pool.
+- The first trial should go through an update as well as an add, before a whole pool is marked.
