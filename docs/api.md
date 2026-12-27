@@ -487,7 +487,7 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `POST /hub/draft/done` | `{"base_version":n}`; 409 when the pool moved on. |
 | `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. |
 
-In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id`, `marks` (deck ids), `draw` (marks the draft still adds), `from` (where the draft moves it from), `copies`, `commander_of` and `ready_decks`; `place` and `marks` are those of the first copy. Each deck has `basics`, its own quantity of each basic land. A to-do action has `result`, the marks its first card ends with, and `copy`, its first copy number.
+In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position) and `copies`, one entry per real card: `copy` (its number), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of` and `ready_decks`. A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; an action's `result` is the marks it ends with.
 
 A deck's `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it.
 

@@ -86,11 +86,10 @@ def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
     ]
 
 
-def test_copies_are_named_only_when_they_matter(tmp_path: Path) -> None:
+def test_copies_are_numbered_only_when_there_are_several(tmp_path: Path) -> None:
     got = _node(tmp_path, _fn("_hubCopies")
-                + "console.log(JSON.stringify([[1, 1], [2, 4], [1, 4], [3, 3]]"
-                ".map(([copies, of]) => _hubCopies({ copies, of }))));")
-    assert got == ["", "2 of 4 copies", "1 of 4 copies", "3 copies"]
+                + "console.log(JSON.stringify([[1, 1], [2, 4]].map(([copy, of]) => _hubCopies({ copy, of }))));")
+    assert got == ["", "2 of 4"]
 
 
 def _queue(tmp_path: Path, body: str) -> Any:
@@ -192,7 +191,7 @@ def _sorting() -> str:
 
 
 def test_every_sort_breaks_ties_by_name(tmp_path: Path) -> None:
-    got = _node(tmp_path, _sorting() + f"const c = {json.dumps(CARDS)}, f = {json.dumps(FACTS)};"
+    got = _node(tmp_path, _sorting() + f"const f = {json.dumps(FACTS)}, c = {json.dumps(CARDS)}.map((x) => ({{ ...x, marks: f[x.oracle_id].marks }}));"
                 'console.log(JSON.stringify(["name","colour","type","cmc","marks"].map('
                 "(s) => _hubSorted(c, s, f).map((x) => x.oracle_id).join(''))));")
     assert got == ["lbsw", "lswb", "wbsl", "lbsw", "wbsl"]
@@ -208,18 +207,6 @@ def test_a_to_do_row_sorts_by_the_marks_it_will_have(tmp_path: Path) -> None:
 
 def test_sorted_to_do_rows_keep_their_own_tick_box() -> None:
     assert "_hubSorted(g.indices" in _fn("_hubTodoHtml")
-
-
-def test_a_row_preview_shows_that_rows_marks_and_which_are_new(tmp_path: Path) -> None:
-    card = {"name": "Sol Ring", "place": "shared", "marks": ["a"], "draw": [], "copies": 2}
-    action = {"from": {"place": "shared", "deck_id": None},
-              "to": {"place": "shared", "deck_id": None}, "result": ["a", "b"],
-              "marks": [{"deck_id": "b"}], "copies": 1, "of": 2}
-    got = _node(tmp_path, _fn("_hubCardView") + f"const c = {json.dumps(card)};"
-                f"console.log(JSON.stringify([_hubCardView(c, null), _hubCardView(c, "
-                f"{json.dumps(action)})]));")
-    assert got[0]["marks"] == ["a"] and got[0]["draw"] == []
-    assert got[1]["marks"] == ["a", "b"] and got[1]["draw"] == ["b"] and got[1]["from"] is None
 
 
 def test_the_card_drawing_has_every_mark_and_rings_the_new_ones(tmp_path: Path) -> None:
@@ -325,61 +312,50 @@ def test_a_mark_chip_says_spot_stroke_and_pen_and_refuses_a_bad_colour(tmp_path:
     assert 'visually-hidden"> red' in plain and "visually-hidden" not in named and "red" in named
 
 
-HUB_DATA = {
-    "decks": [
-        {"deck_id": "t", "state": "marked", "basics": [{"oracle_id": "isl", "copies": 2}]},
-        {"deck_id": "k", "state": "marked", "basics": [{"oracle_id": "isl", "copies": 3}]},
-        {"deck_id": "old", "state": "retired", "basics": []},
-    ],
-    "sections": {
-        "shared": [{"oracle_id": "sol", "copies": [{"marks": ["t", "k", "old"]}, {"marks": ["k"]}]}],
-        "solo": [{"deck_id": "t", "cards": [{"oracle_id": "man", "copies": 1}]}],
-        "basics": [{"oracle_id": "isl", "copies": 3}],
-    },
-    "missing": [{"oracle_id": "gone", "copies": 1, "deck_ids": ["t"]}],
-    "unused": [{"oracle_id": "ink", "copies": 1}],
-    "cards": {
-        "sol": {"name": "Sol Ring", "place": "shared", "deck_id": None, "marks": ["t", "k", "old"], "draw": []},
-        "man": {"name": "Academy Manufactor", "place": "solo", "deck_id": "t", "marks": [], "draw": []},
-        "isl": {"name": "Island", "place": "shared", "deck_id": None, "marks": [], "draw": []},
-        "gone": {"name": "Mana Drain", "place": "missing", "deck_id": None, "marks": [], "draw": []},
-        "ink": {"name": "Opt", "place": "shared", "deck_id": None, "marks": ["old"], "draw": []},
-        "new": {"name": "Ponder", "place": "solo", "deck_id": "p", "marks": [], "draw": [],
-                "from": {"place": "collection", "deck_id": None}},
-    },
-}  # fmt: skip
+def _copy(place: str, decks: list[str], n: int = 1, **more: Any) -> dict[str, Any]:
+    return {"copy": n, "place": place, "decks": decks, "marks": decks, "from": None, **more}
 
 
-def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[list[Any]]]:
-    return _node(tmp_path, _fn("_hubEntries") + _fn("_hubFiltered")
-                 + f"const d = {json.dumps(HUB_DATA)}, e = _hubEntries(d);"
-                 f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => _hubFiltered(d.cards, e, "
-                 "{ ...f, match: f.ids && new Set(f.ids) }).map((r) => [r.oracle_id, r.n]))));")
+HUB_CARDS = {
+    "sol": {"name": "Sol Ring", "copies": [_copy("shared", ["t", "k"], marks=["t", "k", "old"])]},
+    "man": {"name": "Academy Manufactor", "copies": [_copy("solo", ["t"])]},
+    "isl": {"name": "Island", "copies": [_copy("shared", ["t", "k"]), _copy("shared", ["t", "k"], 2),
+                                         _copy("solo", ["k"], 3)]},
+    "gone": {"name": "Mana Drain", "copies": [_copy("missing", ["t"], marks=[])]},
+    "ink": {"name": "Opt", "copies": [_copy("shared", [], marks=["old"])]},
+    "out": {"name": "Ponder", "copies": [
+        _copy("collection", ["t"], marks=[], **{"from": {"place": "solo", "deck_id": "t"}})]},
+}
 
 
-def test_deck_and_section_filters_combine_and_count_only_that_decks_copies(tmp_path: Path) -> None:
-    got = _rows(tmp_path, {"deck": "t"}, {"deck": "t", "section": "shared"},
-                {"deck": "k"}, {"section": "solo"}, {"section": "basics"},
-                {"section": "missing"}, {"section": "unused"})
+def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[Any]]:
+    return _node(tmp_path, _fn("_hubSection") + _fn("_hubFiltered")
+                 + f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => _hubFiltered("
+                 f"{json.dumps(HUB_CARDS)}, {{ ...f, match: f.ids && new Set(f.ids) }})"
+                 ".map((r) => r.oracle_id + r.copy + '/' + r.of))));")
+
+
+def test_each_copy_is_a_row_found_by_its_own_decks_and_section(tmp_path: Path) -> None:
+    got = _rows(tmp_path, {"deck": "t"}, {"deck": "t", "section": "shared"}, {"deck": "k"},
+                {"section": "solo"}, {"section": "missing"}, {"section": "unused"})
     assert got == [
-        [["sol", 1], ["man", 1], ["isl", 2], ["gone", 1]],
-        [["sol", 1]],
-        [["sol", 2], ["isl", 3]],
-        [["man", 1], ["new", 1]],
-        [["isl", 3]],
-        [["gone", 1]],
-        [["ink", 1]],
+        ["sol1/1", "man1/1", "isl1/3", "isl2/3", "gone1/1", "out1/1"],
+        ["sol1/1", "isl1/3", "isl2/3"],
+        ["sol1/1", "isl1/3", "isl2/3", "isl3/3"],
+        ["man1/1", "isl3/3", "out1/1"],
+        ["gone1/1"],
+        ["ink1/1"],
     ]
 
 
-def test_no_filter_lists_every_card_with_all_its_copies(tmp_path: Path) -> None:
+def test_no_filter_lists_every_copy_once(tmp_path: Path) -> None:
     [got] = _rows(tmp_path, {})
-    assert dict(map(tuple, got)) == {"sol": 2, "man": 1, "isl": 3, "gone": 1, "ink": 1, "new": 1}
+    assert len(got) == len(set(got)) == 8
 
 
 def test_text_filters_by_name_and_syntax_by_the_servers_matches(tmp_path: Path) -> None:
     got = _rows(tmp_path, {"q": " MANU "}, {"q": "t:artifact", "ids": ["sol"]})
-    assert [[r[0] for r in g] for g in got] == [["man"], ["sol"]]
+    assert got == [["man1/1"], ["sol1/1"]]
 
 
 def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> None:
@@ -388,24 +364,24 @@ def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> No
                 "to": {"place": dst, "deck_id": None}, "result": list(result), "marks": []}
 
     actions = [act("man", "solo", "shared", "t", ["t", "k"]), act("sol", "shared", "shared", None, ["k"]),
-               act("isl", "collection", "shared")]
-    got = _node(tmp_path, _fn("_hubEntries") + _fn("_hubActionShown")
-                + f"const d = {json.dumps(HUB_DATA)}, e = _hubEntries(d), a = {json.dumps(actions)};"
+               act("isl", "collection", "shared", None, ["t"])]
+    got = _node(tmp_path, _fn("_hubActionShown")
+                + f"const a = {json.dumps(actions)};"
                 "console.log(JSON.stringify([{ deck: 't' }, { section: 'solo' }, { section: 'shared' }, "
-                "{ section: 'basics' }, { q: 'SO' }].map((f) => a.filter((x) => _hubActionShown(x, e, f))"
+                "{ q: 'SO' }].map((f) => a.filter((x) => _hubActionShown(x, f))"
                 ".map((x) => x.oracle_id))));")
-    assert got == [["man", "isl"], ["man"], ["man", "sol"], ["isl"], ["sol"]]
+    assert got == [["man", "isl"], ["man"], ["man", "sol", "isl"], ["sol"]]
 
 
 def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
-    action = {"oracle_id": "s", "name": "Sol Ring", "copies": 1, "of": 1, "new_sleeve": False,
+    action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
               "ready_decks": [], "marks": []}
     got = _node(tmp_path, "const escapeHtml = String; const _hubChip = () => '';"
                 + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
                 + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
     labels = re.findall(r"<label.*?</label>", got, re.S)
     assert labels and not any("<button" in label for label in labels)
-    assert 'data-card="s"' in got and 'data-action="7"' in got and 'data-i="7"' in got
+    assert 'data-card="s"' in got and 'data-copy="1"' in got and 'data-i="7"' in got
 
 
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
@@ -413,19 +389,20 @@ def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert "hubTodoActions" in _fn("_hubRenderCards")
 
 
-def test_a_solo_card_shows_its_decks_tag_filled_once_marked(tmp_path: Path) -> None:
+def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:
     decks = {"t": {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}}
-    base = {"oracle_id": "x", "name": "X", "n": 1, "commander_of": [], "draw": [], "ready_decks": []}
-    cards = [{**base, "place": "solo", "deck_id": "t", "marks": []},
-             {**base, "place": "solo", "deck_id": "t", "marks": ["t"]}]
-    solo, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
+    base = {"oracle_id": "x", "name": "X", "copy": 2, "of": 5, "commander_of": [], "draw": [],
+            "ready_decks": [], "from": None, "deck_id": "t", "place": "solo", "decks": ["t"]}
+    cards = [{**base, "marks": []}, {**base, "marks": ["t"]}]
+    bare, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
-                         + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText",
-                                             "_hubMeta", "_hubCardChips", "_hubCardRow")))
+                         + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText", "_hubCopies",
+                                             "_hubMeta", "_hubSame", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
-                         f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}, false))));")
-    assert solo.count("9 |") == 1 and "no-ink" in solo
+                         f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}))));")
+    assert bare.count("9 |") == 1 and "no-ink" in bare
     assert marked.count("9 |") == 1 and "no-ink" not in marked
+    assert "2 of 5" in marked and 'data-copy="2"' in marked and "×" not in marked
 
 
 def test_switch_is_a_list_when_several_decks_are_possible(tmp_path: Path) -> None:
@@ -441,26 +418,22 @@ def test_switch_is_a_list_when_several_decks_are_possible(tmp_path: Path) -> Non
     assert '_hubSwitchPick("from"' in deck and '_hubSwitchPick("to"' in deck
 
 
-def test_switch_is_one_list_red_then_green_with_basics_netted(tmp_path: Path) -> None:
-    def item(name: str, action: str, place: str, copies: int = 1, basic: bool = False) -> Any:
-        return {"name": name, "action": action, "place": place, "copies": copies, "basic": basic}
+def test_switch_is_one_list_red_then_green(tmp_path: Path) -> None:
+    def item(name: str, action: str, place: str) -> Any:
+        return {"name": name, "action": action, "place": place}
 
     items = [
         item("In", "add", "shared"), item("New", "add", "solo"),
-        item("Own", "take_out", "solo", 2), item("Out", "take_out", "shared"),
-        item("Island", "add", "shared", 3, True), item("Swamp", "take_out", "shared", 2, True),
-        item("Forest", "add", "shared", 2, True), item("Forest", "take_out", "shared", 2, True),
+        item("Own", "take_out", "solo"), item("Out", "take_out", "shared"),
         item("Held", "in_ready_deck", "shared"), item("Stay", "keep", "shared"),
-        item("Plains", "keep", "shared", 4, True),
     ]
     got = _node(tmp_path, _fn("_hubSwitchPlan")
-                + f"const p = _hubSwitchPlan({json.dumps(items)}, [{{ name: 'Gone', copies: 1 }}], (c) => c);"
-                "console.log(JSON.stringify({ ...p, rows: p.rows.map((r) => [r.kind, r.name, r.copies]) }));")
+                + f"const p = _hubSwitchPlan({json.dumps(items)}, [{{ name: 'Gone' }}], (c) => c);"
+                "console.log(JSON.stringify({ ...p, rows: p.rows.map((r) => [r.kind, r.name]) }));")
     assert got == {
-        "rows": [["out", "Out", 1], ["out", "Swamp", 2], ["out", "Own", 2],
-                 ["add", "In", 1], ["add", "Island", 3], ["add", "New", 1],
-                 ["held", "Held", 1], ["missing", "Gone", 1]],
-        "out": 5, "add": 5, "stay": 7, "held": 1, "changes": 7,
+        "rows": [["out", "Out"], ["out", "Own"], ["add", "In"], ["add", "New"],
+                 ["held", "Held"], ["missing", "Gone"]],
+        "out": 2, "add": 2, "stay": 1, "held": 1, "changes": 4,
     }  # fmt: skip
 
 
@@ -478,10 +451,8 @@ def test_switch_counts_come_from_the_list_the_screen_shows() -> None:
 
 
 def test_changes_count_swapped_cards_once_and_cards_in_other_ready_decks(tmp_path: Path) -> None:
-    def item(action: str, copies: int) -> Any:
-        return {"name": action, "action": action, "place": "shared", "copies": copies, "basic": False}
-
-    items = [item("take_out", 80), item("add", 40), item("in_ready_deck", 48), item("keep", 12)]
+    counts = {"take_out": 80, "add": 40, "in_ready_deck": 48, "keep": 12}
+    items = [{"name": a, "action": a, "place": "shared"} for a, n in counts.items() for _ in range(n)]
     got = _node(tmp_path, _fn("_hubSwitchPlan")
                 + f"console.log(JSON.stringify(_hubSwitchPlan({json.dumps(items)}, [], (c) => c).changes));")
     assert got == 88
@@ -489,10 +460,11 @@ def test_changes_count_swapped_cards_once_and_cards_in_other_ready_decks(tmp_pat
 
 
 def test_card_steps_follow_the_list_and_stop_at_its_ends(tmp_path: Path) -> None:
-    got = _node(tmp_path, "let _hubList = [{ id: 'a' }, { id: 'b' }, { id: 'a' }];" + _fn("_hubAt")
-                + "console.log(JSON.stringify([_hubAt({ id: 'b' }), _hubAt({ id: 'a', at: 2 }), "
-                "_hubAt({ id: 'a', at: 1 }), _hubAt({ id: 'z' })]));")
-    assert got == [1, 2, 0, -1]
+    got = _node(tmp_path, "let _hubList = [{ id: 'a', copy: 1 }, { id: 'b', copy: 1 }, { id: 'a', copy: 2 }];"
+                + _fn("_hubSame") + _fn("_hubAt")
+                + "console.log(JSON.stringify([_hubAt({ id: 'b', copy: 1 }), _hubAt({ id: 'a', copy: 2 }), "
+                "_hubAt({ id: 'z', copy: 1 })]));")
+    assert got == [1, 2, -1]
     html = _node(tmp_path, "let _hubList = [{ id: 'a' }, { id: 'b' }];" + _fn("_hubStepsHtml")
                  + "console.log(JSON.stringify(_hubStepsHtml(0)));")
     assert 'aria-label="Previous card" disabled' in html and 'aria-label="Next card">' in html
@@ -520,3 +492,14 @@ def test_arrow_keys_step_only_when_nothing_else_uses_them(tmp_path: Path) -> Non
     # Up and down still switch Outline and Image, so left and right are free there.
     assert "[name=hubFace]" in _fn("_hubArrow")
     assert "checkbox" in _fn("_hubArrow") and "separator" in _fn("_hubArrow")
+
+
+def test_the_to_do_list_keeps_a_filtered_decks_missing_cards(tmp_path: Path) -> None:
+    missing = [{"oracle_id": "m1", "name": "Mana Drain", "deck_ids": ["t"]},
+               {"oracle_id": "m2", "name": "Opt", "deck_ids": ["k"]}]
+    filters = [{}, {"deck": "t"}, {"q": "opt"}, {"q": "t:x", "match": True}, {"section": "missing"}, {"section": "solo"}]
+    got = _node(tmp_path, _fn("_hubMissingShown")
+                + f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => {json.dumps(missing)}"
+                ".filter((m) => _hubMissingShown(m, { ...f, match: f.match && new Set(['m1']) })).map((m) => m.oracle_id))));")
+    assert got == [["m1", "m2"], ["m1"], ["m2"], ["m1"], ["m1", "m2"], []]
+    assert _fn("_hubTodoHtml").count("_hubMissingShown(") == 2
