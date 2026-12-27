@@ -144,7 +144,9 @@ def _draft_payload(
     pool: _Pool,
     result: Plan,
     ready: dict[str, dict[str, Any]],
+    state: State,
 ) -> dict[str, Any]:
+    saved = {d["deck_id"] for d in state["decks"]}
     ticks = draft["ticks"]
     actions = []
     for a in result.actions:
@@ -160,7 +162,7 @@ def _draft_payload(
         "base_version": draft["base_version"],
         "stale": draft["base_version"] != version,
         "added": [
-            {**d, "commanders": [
+            {**d, "fixed": d["deck_id"] in saved, "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in d["commanders"]
             ]}
             for d in draft["added"]
@@ -258,7 +260,7 @@ async def overview(conn: _Connection) -> dict[str, Any]:
             for e, s in entries
             if e["deck_id"] not in adding
         ] + [(d, "not_marked") for d in adding.values()]
-        full = _draft_payload(version, draft, after, _compare(state, after), ready)
+        full = _draft_payload(version, draft, after, _compare(state, after), ready, state)
         summary = {
             "base_version": draft["base_version"],
             "stale": full["stale"],
@@ -332,7 +334,24 @@ async def read_draft(conn: _Connection) -> dict[str, Any]:
     version, state = await store.latest_version(conn, pool["id"])
     after = await _gather(conn, state, draft)
     ready = await store.get_ready(conn, pool["id"])
-    return _draft_payload(version, draft, after, _compare(state, after), ready)
+    return _draft_payload(version, draft, after, _compare(state, after), ready, state)
+
+
+def _still_drawn(
+    ticks: dict[str, bool], before: dict[str, dict[str, Any]], entries: list[dict[str, Any]]
+) -> dict[str, bool]:
+    """Drop the ticks of rows that draw a mark which has since changed."""
+    changed = {
+        e["deck_id"] for e in entries
+        if (prior := before.get(e["deck_id"]))
+        and any(prior[k] != e[k] for k in ("spot", "stroke", "colour"))
+    }
+
+    def drawn(key: str) -> set[str]:
+        parts = key.split(":")
+        return set(parts[5].split(",")) if len(parts) > 5 else set()
+
+    return {k: v for k, v in ticks.items() if not changed & drawn(k)}
 
 
 async def save_draft(
@@ -428,6 +447,7 @@ async def save_draft(
             "commanders": prior["commanders"] if prior else sorted(loaded.commanders),
         })
 
+    ticks = _still_drawn(ticks, before, entries)
     if pool is None:
         pool = await store.create_pool(conn, POOL_NAME, colours)
     draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks}

@@ -397,3 +397,24 @@ def test_hub_routes_are_mcp_tools(app: FastAPI) -> None:
         "get_hub", "set_hub_colours", "get_hub_draft", "set_hub_draft", "discard_hub_draft",
         "tick_hub_draft", "complete_hub_draft", "get_hub_switch", "switch_hub_decks",
     } <= names
+
+
+@pytest.mark.asyncio
+async def test_draft_says_which_marks_are_fixed(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A)
+    await done(app, retired=(A,))
+    draft = await put_draft(app, A, B)
+    assert [d["fixed"] for d in draft["added"]] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_changing_a_mark_unticks_the_rows_that_draw_it(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    draft = await put_draft(app, A, B)
+    ticks = {a["key"]: True for a in draft["actions"]}
+    await call(app, "PATCH", "/hub/draft/ticks", {"ticks": ticks})
+    moved = {"added": [{"deck_id": A, "spot": 30, "stroke": "|"}, {"deck_id": B}]}
+    draft = (await call(app, "PUT", "/hub/draft", moved)).json()
+    for action in draft["actions"]:
+        assert action["ticked"] is all(m["deck_id"] != A for m in action["marks"]), action["name"]
