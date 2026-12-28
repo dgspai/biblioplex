@@ -250,3 +250,11 @@ def test_too_few_basics_for_the_cards_that_search_for_them(
     assert ("few_basics" in tips) is warned
     if warned:
         assert tips["few_basics"] == "25 cards search for basics; the deck has 16."
+
+
+def test_only_commander_decks_are_measured_against_the_commander_template() -> None:
+    analysis = _analysis(counts={"land": 24, "ramp": 0}, curve={"1": 36}, coverage_pct=90.0)
+    assert _codes(evaluate_deck(for_format(analysis, "modern"))) == {"partial_ownership"}
+    for deck_format in (None, "commander", "pauperEdh", "duelCommander"):
+        tips = _codes(evaluate_deck(for_format(analysis, deck_format)))
+        assert {"wrong_size", "low_lands", "partial_ownership"} <= tips, deck_format

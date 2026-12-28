@@ -77,8 +77,8 @@ def _str(value: UUID | None) -> str | None:
     description=(
         "Read only. `pool` is null before the first draft. A deck's `to_do` counts the cards it "
         "still needs work on. A copy is in the first of `ready_decks`, else at `place`; "
-        "`to_ready` is the ready deck it is in once the draft is done. Cards that are no longer owned are "
-        "`missing`. 422 for a mistyped `q`. MCP tool `get_hub`."
+        "`to_ready` is the ready deck it is in once the draft is done. Cards that are no longer "
+        "owned are `missing`. 422 for a mistyped `q`. MCP tool `get_hub`."
     ),
     responses={422: _ERRORS[422]},
 )
