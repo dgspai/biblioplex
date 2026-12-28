@@ -7,7 +7,7 @@ const _DECK_LABEL_ORDER = [
 ];
 
 function _deltaClass(delta) {
-  if (delta > 0) return "over";
+  if (delta > 0) return delta < 5 ? "over" : "far";
   if (delta < 0) return "under";
   return "zero";
 }

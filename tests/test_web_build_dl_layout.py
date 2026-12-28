@@ -20,7 +20,7 @@ def test_row_tail_wraps_as_one_right_aligned_group() -> None:
     row = BUILD[BUILD.index("function _dlRow(") :]
     row = row[: row.index("\n}\n")]
     end = row[row.index('<span class="build-dl-end">') :]
-    assert end.index("${tags}") < end.index("build-dl-cost") < end.index("${rm}") < end.index("</span>${health}")
+    assert end.index("${tags}") < end.index("build-dl-cost") < end.index("${rm}") < end.index("</span>${_hubWhereTag(")
     rule = CSS[CSS.index(".build-dl-end {") :].split("}", 1)[0]
     assert "margin-left: auto" in rule and "nowrap" in rule
 

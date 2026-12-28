@@ -69,7 +69,7 @@ console.log(JSON.stringify([short, is('ramp')]));"""
 def test_our_land_pick_moves_on_when_its_goal_is_met_and_never_yours() -> None:
     start = BUILD.index("const _LAND_GAP_FACETS")
     facets = BUILD[start : BUILD.index("};\n", start) + 3]
-    js = facets + _fn(BUILD, "_advanceLandGap") + """
+    js = facets + "const _buildLandDry = new Set();" + _fn(BUILD, "_advanceLandGap") + """
 const _LAND_STEP = 5, _build = { step: 5 }, _buildLandSel = new Set(['dual']);
 let _buildLandAuto = true, picks = 0, n = 11;
 let _buildAnalysis = { lands: { categories: { dual: 11 } } };
@@ -77,8 +77,11 @@ const _buildLandMix = () => ({ dual: 12, fetch: 3, tri: 0, rainbow: 2, utility: 
 const _pickLandGap = () => { picks++; }, _runBuildSearch = () => {}, buildPaneEl = { querySelector: () => null };
 const log = []; const go = () => { _advanceLandGap(); log.push(picks); };
 go(); _buildAnalysis.lands.categories.dual = 12; go(); _buildLandAuto = false; go();
-console.log(JSON.stringify(log));"""
-    assert _run(js) == [0, 1, 1]
+_buildLandAuto = true; _buildAnalysis.lands.categories.dual = 0; _advanceLandGap(true); log.push(picks);
+console.log(JSON.stringify([log, [..._buildLandDry]]));"""
+    assert _run(js) == [[0, 1, 1, 2], ["dual"]]
+    assert _fn(BUILD, "_runBuildSearch").count("_advanceLandGap(true)") == 3
+    assert "!_buildLandDry.has(k)" in _fn(BUILD, "_buildLandGapFacets")
 
 
 def test_cut_names_what_it_cut_and_always_offers_the_land_chip() -> None:
@@ -102,6 +105,20 @@ def test_a_role_box_shows_its_count_against_a_fixed_target() -> None:
 console.log(JSON.stringify(_renderDeckSlots({ counts: { ramp: 24 }, deltas: { ramp: 12 }, targets: { ramp: 12 } })));"""
     html = _run(js)
     assert "24 / 12" in html and "+12" in html and "on theme" not in html
+    classes = _run(_fn(src, "_deltaClass") + "console.log(JSON.stringify([-1, 0, 2, 5].map(_deltaClass)));")
+    assert classes == ["under", "zero", "over", "far"]
+
+
+def test_a_few_missing_cards_are_named_on_review() -> None:
+    js = _fn(BUILD, "_missingText") + """
+const m = (...names) => names.map((name) => ({ name }));
+console.log(JSON.stringify([_missingText(1, m('Opt')), _missingText(4, m('a', 'b', 'c', 'd')), _missingText(0, [])]));"""
+    assert _run(js) == ["missing Opt", "4 missing", "0 missing"]
+
+
+def test_the_hub_filter_is_there_only_with_a_pool() -> None:
+    assert '"bsHubOpt"${_hubHasDecks() ? "" : " hidden"}' in BUILD
+    assert '_hubHasDecks() && $("#bsHub")' in _fn(BUILD, "_runBuildSearch")
 
 
 def test_compare_leads_with_the_summary_and_uses_deck_names() -> None:

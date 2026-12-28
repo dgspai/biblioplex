@@ -40,7 +40,8 @@ _TRIVIA_RE = re.compile(
     r"dnd.*|.*-commander|cycle(-.*)?|alliteration|card-names|naming scheme|(punny|rhyming)-name|"
     r"unique-(?!mechanic).*|same ability, variable effect|variable effect, same ability|"
     r"times-resolved-matters|references[ -](mechanic|keyword)|un-design|commander-tax-evasion|"
-    r"tutor(s|ed)-by-name)"
+    r"tutor(s|ed)-by-name|double[ -]keyword|mix[ -]and[ -]match|repeatable[ -]dilemma|"
+    r"enters[ -]in[ -]company)"
 )
 
 

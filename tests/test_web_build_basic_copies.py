@@ -87,9 +87,10 @@ def test_colorless_commander_fills_with_wastes() -> None:
     assert _run(_state({}), "_pipBasicAllocation(10)") == {"Wastes": 10}
 
 
-def test_colorless_pips_get_wastes() -> None:
+def test_a_coloured_deck_never_fills_with_wastes() -> None:
     s = _state({}, pips={"W": 1, "C": 1}, ci=["W"])
-    assert _run(s, "_pipBasicAllocation(10)") == {"Plains": 5, "Wastes": 5}
+    assert _run(s, "_pipBasicAllocation(10)") == {"Plains": 10}
+    assert _run(_state({}, pips={"C": 3}), "_pipBasicAllocation(10)") == {"Wastes": 10}
 
 
 def test_basics_fill_stops_at_the_mix() -> None:

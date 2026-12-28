@@ -1181,7 +1181,33 @@ async function _hubLoadPool() {
   try { _hubPool = await api("/hub"); } catch (_e) { return; }
   _hubPoolNames = _hubShortNames(_hubPool.decks);
   for (const el of document.querySelectorAll("[data-hub-where]")) el.outerHTML = _hubWhereTag(el.dataset.hubWhere);
+  _hubPaintCount();
+  const opt = $("#bsHubOpt");
+  if (opt && opt.hidden && _hubHasDecks()) {
+    opt.hidden = false;
+    if ($("#bsHub").checked) _runBuildSearch();
+  }
   if (_build.step === _REVIEW_STEP) _renderReviewSummary();
+}
+
+function _hubHasDecks() {
+  return !!_hubPool && _hubPool.decks.some((d) => d.state !== "retired");
+}
+
+function _hubPaintCount() {
+  const el = $("#buildHubCount");
+  if (el) el.textContent = _hubBuildCount();
+}
+
+// After a save: the way to bring the pool up to the version just saved.
+async function _hubUpdateButton(deckId) {
+  const member = await _hubMembership(deckId).catch(() => null);
+  return member && member.update
+    ? `<button type="button" class="btn btn--sm" data-hub-update="${escapeHtml(deckId)}">${_hubUpdateLabel(member)}</button>` : "";
+}
+
+function _hubUpdateLabel(d) {
+  return `Update the Hub · ${plural(d.update.cards, "change")}`;
 }
 
 // The empty tag stays, so the pool can fill it in when it loads.
@@ -1193,7 +1219,7 @@ function _hubWhereTag(oracleId) {
 }
 
 function _hubBuildCount() {
-  if (!_hubPool || !_hubPool.decks.length) return "";
+  if (!_hubHasDecks() || !_build.commander) return "";
   const list = [..._buildCmdNames().map((n) => [n, 1]), ...Object.entries(_build.deck)];
   const n = _hubHas(_hubPool.cards, list.map(([name, qty]) => [(_cardMetaCache[name.toLowerCase()] || {}).oracle_id, qty]));
   return ` · ${n} in the Hub`;

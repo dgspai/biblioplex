@@ -28,7 +28,7 @@
   --pred-plan-bg: #e6e1ee; --pred-plan-fg: #3d2f5c; --pred-plan-bd: #c2b8d6;
   --diff-add-bg: #e2f4e6; --diff-add-fg: #14532d;
   --diff-del-bg: #fbe3e3; --diff-del-fg: #7f1d1d;
-  --delta-over: #1f4a2a; --delta-under: #6b1f1f;
+  --delta-under: #6b1f1f;
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.14);
   --bg-hover: color-mix(in srgb, var(--fg) 5%, transparent);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.45);
@@ -65,7 +65,7 @@
     --pred-plan-bg: #251c3a; --pred-plan-fg: #c2b8d6; --pred-plan-bd: #443760;
     --diff-add-bg: #16301d; --diff-add-fg: #86efac;
     --diff-del-bg: #341a1a; --diff-del-fg: #fca5a5;
-    --delta-over: #a7cdaf; --delta-under: #f0a8a8;
+    --delta-under: #f0a8a8;
   }
 }
 :root[data-theme="dark"] {
@@ -91,7 +91,7 @@
   --pred-plan-bg: #251c3a; --pred-plan-fg: #c2b8d6; --pred-plan-bd: #443760;
   --diff-add-bg: #16301d; --diff-add-fg: #86efac;
   --diff-del-bg: #341a1a; --diff-del-fg: #fca5a5;
-  --delta-over: #a7cdaf; --delta-under: #f0a8a8;
+  --delta-under: #f0a8a8;
 }
 
 * { box-sizing: border-box; }
@@ -639,9 +639,9 @@ ul.combos-cards .meta { color: var(--fg-muted); font-size: var(--fs-xs); margin-
 }
 :is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-count { font-variant-numeric: tabular-nums; }
 :is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta { font-weight: 700; font-variant-numeric: tabular-nums; }
-:is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta.over { color: var(--delta-over); }
+:is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta.far { color: var(--warn); }
 :is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta.under { color: var(--delta-under); }
-:is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta.zero { color: var(--fg-muted); }
+:is(#buildScoreboard, #deckScoreboard) .deck-slot .deck-slot-delta:is(.zero, .over) { color: var(--fg-muted); }
 
 /* Step 8 review: scoreboard slots become clickable buttons; clicking one
    lights its cards in the decklist sidebar and dims the rest. */
@@ -779,7 +779,7 @@ ul.cards .meta .foil { color: var(--accent); }
 .hub-tag.no-ink { background: none; }
 .hub-where { max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--fg-muted); }
 .hub-where:empty { display: none; }
-.build-dl-end:has(.hub-where:not(:empty)) { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+.build-dl-row > .hub-where { flex-basis: 100%; max-width: none; margin-top: -2px; padding-left: calc(1.1em + 0.4rem); }
 .build-stack-ctl .hub-where { padding: 2px 6px; border-radius: var(--radius-pill); background: var(--bg); }
 .hub-split .role-tags { flex-wrap: wrap; }
 .hub-split ul.cards .deck-current { margin-left: 0.35rem; }
@@ -1349,8 +1349,9 @@ dialog .inv-paste summary { color: var(--fg-muted); font-size: var(--fs-sm); }
 .build-scoreboard { position: sticky; top: 0; background: var(--bg); box-shadow: 0 -1rem 0 var(--bg); padding: 0.4rem 0; z-index: 3; border-bottom: 1px solid var(--border); margin-bottom: 0.8rem; }
 .build-score-line { display: none; }
 .build-score-line .role-tag { padding: 3px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.build-score-line .role-tag:last-child { border-color: var(--border); }
-.build-score-line .role-tag:not(.short) { opacity: 0.55; }
+.build-score-line .role-tag:not([class*="pred-"]) { border-color: var(--border); }
+.build-score-line .over-bracket { color: var(--error-fg); }
+.build-score-line .role-tag:not(.short, .over-bracket) { opacity: 0.55; }
 .build-drift:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem 0.8rem; margin-bottom: 1.2rem; border: 1px solid var(--accent, var(--border)); border-radius: 8px; }
 .build-step h2 { margin: 0.2rem 0; }
 .build-slot-goals { font-weight: 600; margin: 0.2rem 0 0.6rem; text-transform: capitalize; }
