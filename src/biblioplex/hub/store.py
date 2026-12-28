@@ -81,6 +81,26 @@ async def latest_version(conn: _Connection, pool_id: str) -> tuple[int, dict[str
     return (row["version"], upgrade(row["state"])) if row else (0, EMPTY_STATE)
 
 
+async def version_state(conn: _Connection, pool_id: str, version: int) -> dict[str, Any]:
+    row = await _one(
+        conn,
+        "SELECT state FROM pool_versions WHERE pool_id = CAST(:pool AS uuid) "
+        "AND version = :version",
+        pool=pool_id,
+        version=version,
+    )
+    return upgrade(row["state"]) if row else EMPTY_STATE
+
+
+async def delete_version(conn: _Connection, pool_id: str, version: int) -> None:
+    await _run(
+        conn,
+        "DELETE FROM pool_versions WHERE pool_id = CAST(:pool AS uuid) AND version = :version",
+        pool=pool_id,
+        version=version,
+    )
+
+
 async def insert_version(
     conn: _Connection, pool_id: str, version: int, state: dict[str, Any]
 ) -> bool:
@@ -184,6 +204,18 @@ async def card_rows(conn: _Connection, deck_id: str, version: int) -> tuple[str,
     found = await deck_service.get_version(conn, deck_id, version)
     decklist = (found or {}).get("decklist") or ""
     return decklist, await deck_service._live_deck_card_rows(conn, decklist)
+
+
+async def deck_cards(conn: _Connection) -> list[Any]:
+    """Every saved deck's current cards, last changed deck first."""
+    return list((
+        await conn.execute(text(
+            "SELECT d.id AS deck_id, d.name AS deck, d.format, d.commander, "
+            "       dc.section, dc.card_name, dc.oracle_id, dc.qty "
+            "FROM decks d LEFT JOIN deck_cards dc ON dc.deck_id = d.id "
+            "ORDER BY d.updated_at DESC, d.id"
+        ))
+    ).mappings().all())
 
 
 async def colour_identities(conn: _Connection, oracle_ids: list[str]) -> dict[str, list[str]]:

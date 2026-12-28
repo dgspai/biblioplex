@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from collections import Counter
 from typing import Any
 
@@ -26,8 +27,11 @@ def deck(deck_id: str, cards: dict[str, int], commanders: tuple[str, ...] = ()) 
     return Deck(deck_id, f"Deck {deck_id}", 1, spot, "|", RED, cards, commanders)
 
 
-def run(state: dict[str, Any], *decks: Deck, owned: dict[str, int] | None = None) -> Any:
-    return plan(state, list(decks), CARDS, PLENTY if owned is None else owned)
+def run(
+    state: dict[str, Any], *decks: Deck, owned: dict[str, int] | None = None,
+    finished: set[str] | None = None,
+) -> Any:
+    return plan(state, list(decks), CARDS, PLENTY if owned is None else owned, finished)
 
 
 def moves(result: Any) -> list[tuple[Any, ...]]:
@@ -166,10 +170,11 @@ def test_two_to_four_to_two_copies_across_retire_and_readd() -> None:
     gone = run(four.state, other)
     assert moves(gone) == [("bolt", 2, "solo:A", "collection", "", False)]
     back = run(gone.state, deck("A", {"bolt": 2}), other)
-    assert back.actions == []
+    # Two inked copies are no longer used, and their live mark would bring them in.
+    assert moves(back) == [("bolt", 2, "collection", "collection", "", True)]
 
 
-def test_retire_keeps_ink_drops_solo_and_readding_returns_the_mark() -> None:
+def test_retire_keeps_ink_and_readding_draws_nothing() -> None:
     a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
     state = run(EMPTY_STATE, a, b).state
     retired = run(state, b)
@@ -179,7 +184,7 @@ def test_retire_keeps_ink_drops_solo_and_readding_returns_the_mark() -> None:
         ("A", True, 1), ("B", False, 2),
     ]
     back = run(retired.state, a, b)
-    assert moves(back) == [("rift", 1, "collection", "solo:A", "A", False)]
+    assert moves(back) == [("rift", 1, "collection", "solo:A", "", False)]
     assert not any(d["retired"] for d in back.state["decks"])
 
 
@@ -359,3 +364,85 @@ def test_a_ready_deck_holds_the_copies_with_its_mark() -> None:
         ("island", 1): "A", ("island", 2): "A", ("island", 3): "A",
         ("island", 4): "B", ("island", 5): "B",
     }
+
+
+def test_retired_ink_is_remembered_in_the_collection() -> None:
+    a, b = deck("A", {"rift": 1, "bolt": 1}), deck("B", {"rift": 1})
+    gone = run(run(EMPTY_STATE, a).state).state
+    assert copies(gone, "rift") == [(1, "collection", None, "A")]
+    assert run(gone).actions == []
+    # Another deck takes the inked card: both marks, so Shared.
+    assert moves(run(gone, b)) == [("rift", 1, "collection", "shared", "B", False)]
+    # A comes back without it: its live mark would bring the wrong card.
+    back = run(gone, deck("A", {"bolt": 1}))
+    assert moves(back) == [
+        ("rift", 1, "collection", "collection", "", True),
+        ("bolt", 1, "collection", "solo:A", "", False),
+    ]
+    assert copies(back.state, "rift") == []
+
+
+def test_remembered_ink_goes_when_the_card_is_sold() -> None:
+    a = deck("A", {"rift": 1})
+    gone = run(run(EMPTY_STATE, a).state).state
+    out = run(gone, a, owned={"rift": 0})
+    assert out.actions == [] and [m["oracle_id"] for m in out.missing] == ["rift"]
+
+
+def test_cards_in_the_collection_cannot_be_built_with() -> None:
+    a = deck("A", {"rift": 1})
+    gone = run(run(EMPTY_STATE, a).state).state
+    out = switch(gone, None, a, CARDS, {})
+    assert out.held == {} and [m["oracle_id"] for m in out.missing] == ["rift"]
+
+
+def test_saving_part_of_a_list_leaves_exactly_the_rest() -> None:
+    a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
+    full = run(EMPTY_STATE, a, b)
+    sol = next(x["key"] for x in full.actions if x["oracle_id"] == "sol")
+    part = run(EMPTY_STATE, a, b, finished={sol})
+    assert copies(part.state, "sol") == [(1, "shared", None, "AB")]
+    assert copies(part.state, "rift") == []
+    rest = run(part.state, a, b)
+    assert [x["oracle_id"] for x in rest.actions] == ["rift"]
+    assert rest.state == full.state
+
+
+def test_any_order_of_partial_saves_ends_in_the_same_pool() -> None:
+    rng = random.Random(7)
+
+    def random_deck(deck_id: str) -> Deck:
+        cards = {c: rng.randint(1, 4) for c in CARDS if rng.random() < 0.6}
+        return deck(deck_id, cards, tuple(c for c in ("tivit",) if c in cards))
+
+    def shape(state: dict[str, Any]) -> Counter[tuple[Any, ...]]:
+        return Counter(
+            (c["oracle_id"], c["place"], c["deck_id"], tuple(sorted(c["marks"])))
+            for c in state["copies"]
+        )
+
+    for _ in range(300):
+        state = EMPTY_STATE
+        for _ in range(3):
+            wanted = [random_deck(i) for i in "ABCD" if rng.random() < 0.7]
+            full = run(state, *wanted)
+            for _ in range(200):
+                todo = run(state, *wanted).actions
+                if not todo:
+                    break
+                picked = {a["key"] for a in todo if rng.random() < 0.5}
+                state = run(state, *wanted, finished=picked).state
+                assert len(run(state, *wanted).actions) == len(todo) - len(picked)
+                numbers = Counter((c["oracle_id"], c["copy"]) for c in state["copies"])
+                assert not numbers or max(numbers.values()) == 1
+            assert shape(state) == shape(full.state)
+
+
+def test_a_ready_deck_is_completed_with_what_is_free_now() -> None:
+    state = _built(A, B)
+    everything = switch(state, None, A, CARDS, {}).held
+    partly = {k: v for k, v in everything.items() if k != "sol"}
+    out = switch(state, "A", A, CARDS, {"A": partly})
+    assert [i["oracle_id"] for i in out.items if i["action"] == "add"] == ["sol"]
+    assert not [i for i in out.items if i["action"] == "take_out"]
+    assert out.held == everything

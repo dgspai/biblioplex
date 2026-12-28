@@ -92,6 +92,20 @@ async def get_hub(
         return await service.overview(conn, q)
 
 
+@router.get(
+    "/candidates",
+    summary="Decks that could join the pool",
+    description=(
+        "Every saved deck that is not in the pool, with its commander, its number of `cards` "
+        "and how many of them are already `in_pool`. MCP tool `list_hub_candidates`."
+    ),
+)
+async def list_hub_candidates(engine: _Engine = Depends(get_read_engine)) -> Any:
+    """List decks to add, with what they share with the pool."""
+    async with engine.connect() as conn:
+        return {"object": "list", "data": await service.candidates(conn)}
+
+
 @router.put(
     "/colours",
     summary="Set the pen colours, by default or for the pool",
@@ -133,8 +147,9 @@ async def get_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
     "/draft",
     summary="Replace the draft",
     description=(
-        "Takes the whole wanted draft: decks to add and deck ids to retire. Omitted spot, "
-        "stroke and colour are suggested. Deck versions are pinned. Creates the pool on first "
+        "Takes the whole wanted draft: decks to add and deck ids to retire. Adding a deck that "
+        "is already in the pool updates it to its latest version. Omitted spot, stroke and "
+        "colour are suggested. Deck versions are pinned. Creates the pool on first "
         "use. MCP tool `set_hub_draft`."
     ),
     responses=_ERRORS,
@@ -164,7 +179,7 @@ async def discard_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
 @router.patch(
     "/draft/ticks",
     summary="Tick or untick to-do items",
-    description="Ticks only keep the place; Done saves. MCP tool `tick_hub_draft`.",
+    description="Tick the cards that are finished; Done saves those. MCP tool `tick_hub_draft`.",
     responses=_ERRORS,
 )
 async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_engine)) -> Any:
@@ -179,15 +194,16 @@ async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_eng
 
 @router.post(
     "/draft/done",
-    summary="Save the draft as the pool's new version",
+    summary="Save the ticked cards as the pool's new version",
     description=(
-        "409 when `base_version` is no longer current. Returns the Hub. "
+        "Cards without a tick stay in the draft; 422 when none is ticked. 409 when "
+        "`base_version` is no longer current. Returns the Hub. "
         "MCP tool `complete_hub_draft`."
     ),
     responses=_ERRORS,
 )
 async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_engine)) -> Any:
-    """Record that the real cards now match the draft."""
+    """Record that the ticked cards are marked and in their place."""
     try:
         async with engine.begin() as conn:
             return await service.done(conn, body.base_version)
@@ -195,10 +211,32 @@ async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_
         return _error(exc)
 
 
+@router.post(
+    "/undo",
+    summary="Take back the last Done",
+    description=(
+        "Removes the pool's last version and restores its draft with the ticks. `base_version` "
+        "is that version. 409 while another change is planned, or when a deck in it was "
+        "deleted. Returns the Hub. MCP tool `undo_hub_done`."
+    ),
+    responses=_ERRORS,
+)
+async def undo_hub_done(body: DoneBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+    """Go back to the to-do list as it was before Done."""
+    try:
+        async with engine.begin() as conn:
+            return await service.undo(conn, body.base_version)
+    except service.HubError as exc:
+        return _error(exc)
+
+
 @router.get(
     "/switch",
     summary="What to move to switch ready decks",
-    description="`from`, `to`, or both. Writes nothing. MCP tool `get_hub_switch`.",
+    description=(
+        "`from`, `to`, or both. A ready `to` is completed. Writes nothing. "
+        "MCP tool `get_hub_switch`."
+    ),
     responses=_ERRORS,
 )
 async def get_hub_switch(

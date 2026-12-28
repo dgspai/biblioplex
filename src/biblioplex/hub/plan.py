@@ -99,7 +99,10 @@ def _assign(
 def _transition(
     record: dict[str, Any] | None, ids: list[str], commander: bool, current: set[str]
 ) -> tuple[str, str | None, list[str], list[str], bool]:
-    """One copy: (place, solo deck, marks it ends with, marks to draw, new sleeve)."""
+    """One copy: (place, solo deck, marks it ends with, marks to draw, new sleeve).
+
+    A card back in the collection keeps its ink, so its record stays as long as it has any.
+    """
     old = record["marks"] if record else []
     sleeve = any(m in current and m not in ids for m in old)
     ink = [] if sleeve else old
@@ -109,13 +112,17 @@ def _transition(
         return "solo", ids[0], ends_with, draw, sleeve
     if ids or (ink and record and record["place"] == "shared"):
         return "shared", None, ends_with, draw, sleeve
-    return "collection", None, [], [], sleeve
+    return "collection", None, ends_with, [], sleeve
 
 
 def plan(
-    state: State, wanted: list[Deck], cards: dict[str, Card], owned: dict[str, int]
+    state: State, wanted: list[Deck], cards: dict[str, Card], owned: dict[str, int],
+    finished: set[str] | None = None,
 ) -> Plan:
-    """Compare the pool as it is with the decks it should hold. Missing copies are not saved."""
+    """Compare the pool as it is with the decks it should hold. Missing copies are not saved.
+
+    `finished` holds the keys of the actions already done: the others leave their card as it is.
+    """
     current = {d.deck_id for d in wanted}
     entries = {e["deck_id"]: e for e in state["decks"]}
     for gone in set(entries) - current:
@@ -144,6 +151,9 @@ def plan(
         name = name_of(oracle_id)
         need = max((d.cards.get(oracle_id, 0) for d in wanted), default=0)
         have = records.get(oracle_id, [])
+        sold = len(have) - owned.get(oracle_id, len(have))
+        for gone_copy in [r for r in have if r["place"] == "collection"][:max(0, sold)]:
+            have.remove(gone_copy)
 
         users = [
             [d.deck_id for d in wanted if d.cards.get(oracle_id, 0) >= n]
@@ -167,15 +177,16 @@ def plan(
         for number, (record, ids) in enumerate(todo, 1):
             commander = any(oracle_id in d.commanders for d in wanted if d.deck_id in ids)
             place, solo, ends_with, draw, sleeve = _transition(record, ids, commander, current)
-            if place != "collection":
-                new_copies.append({
-                    "oracle_id": oracle_id, "name": name, "copy": number,
-                    "place": place, "deck_id": solo, "marks": ends_with,
-                })
+            after = {
+                "oracle_id": oracle_id, "name": name, "copy": number,
+                "place": place, "deck_id": solo, "marks": ends_with,
+            } if place != "collection" or ends_with else None
             source = (record["place"], record["deck_id"]) if record else ("collection", None)
             if source != (place, solo) or draw or sleeve:
                 parts = [oracle_id, source[0], source[1] or "", place, solo or ""]
                 parts += [",".join(sorted(draw)), "sleeve" if sleeve else "", str(number)]
+                if finished is not None and ":".join(parts) not in finished:
+                    after = {**record, "copy": number} if record else None
                 actions.append({
                     "key": ":".join(parts),
                     "oracle_id": oracle_id,
@@ -188,6 +199,8 @@ def plan(
                     "new_sleeve": sleeve,
                     "result": ends_with,
                 })
+            if after:
+                new_copies.append(after)
 
     def rank(where: dict[str, Any]) -> tuple[int, str]:
         deck_id = where["deck_id"]
@@ -203,6 +216,8 @@ def plan(
 
 
 def _can_use(copy: dict[str, Any], deck_id: str) -> bool:
+    if copy["place"] == "collection":
+        return False
     if copy["place"] == "solo":
         return bool(copy["deck_id"] == deck_id)
     # A Shared copy without marks is a basic land from before they were marked: anyone's.
@@ -236,7 +251,10 @@ def switch(
     cards: dict[str, Card],
     ready: dict[str, dict[str, int]],
 ) -> Switch:
-    """Take `old` apart and build `new`. `ready` is what each ready deck physically holds."""
+    """Take `old` apart and build `new`. `ready` is what each ready deck physically holds.
+
+    The same deck twice completes it: what it holds stays, what it lacks is added.
+    """
     where = placed(state, ready)
     pool = _by_card(state)
     items: list[dict[str, Any]] = []
