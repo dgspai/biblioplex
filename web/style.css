@@ -823,6 +823,8 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 .hub-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; border-radius: var(--radius-sm); cursor: pointer; }
 .hub-row:hover { background: var(--bg-hover); }
 .hub-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hub-row .meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-size: var(--fs-xs); color: var(--fg-muted); }
+#hubAddList .hub-row { padding: var(--sp-1) 0; }
 #hubSwapList li.hub-swap-add, .hub-stack.hub-swap-add > summary { background: var(--diff-add-bg); }
 #hubSwapList li.hub-swap-out, .hub-stack.hub-swap-out > summary { background: var(--diff-del-bg); }
 .hub-steps { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
@@ -912,7 +914,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   :is(.hub-tick, .hub-row, .hub-group h3) input[type="checkbox"] { width: 22px; height: 22px; }
   ul.cards li.hub-tick { padding-left: 46px; }
   .hub-tick .hub-name { margin: -12px 0; }
-  #hubCardsForm input[type="search"] { flex: 1 1 calc(100% - 100px); }
+  #hubCardsForm input[type="search"] { flex: 1 1 calc(100% - 120px); }
   #hubToolsBtn { display: inline-flex; align-items: center; }
   #hubToolsBtn.selected { border-color: var(--accent); }
   #hubTools { display: none; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }

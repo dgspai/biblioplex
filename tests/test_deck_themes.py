@@ -113,3 +113,13 @@ def test_a_theme_named_like_a_keyword_also_takes_the_cards_that_have_it() -> Non
     sql = str(compile_theme("double-strike", CARDS).compile(
         dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
     assert "'double-strike'" in sql and "keywords @> " in sql and "'Double strike'" in sql
+
+
+@pytest.mark.parametrize("tag", ["double keyword", "repeated-effect", "mix-and-match", "enters-in-company"])
+def test_tags_about_wording_are_not_themes(tag: str) -> None:
+    assert theme_ideas([None], commander_tags([_row(tag, 4.0, "ab")])) == []
+
+
+def test_a_rewarded_keyword_is_offered_once_and_early() -> None:
+    ideas = theme_ideas([None], commander_tags([_row("mill", 4.0, "ab")]), keywords=["mill", "surveil"])
+    assert ideas == ["mill", "surveil"]

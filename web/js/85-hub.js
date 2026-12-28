@@ -801,7 +801,9 @@ function _hubPaintTicks() {
   const left = [...hubCardsListEl.querySelectorAll("input[data-i]:not(:checked)")].map((box) => actions[box.dataset.i]);
   const draw = left.reduce((n, a) => n + a.marks.length, 0);
   const move = left.filter((a) => a.from.place !== a.to.place || a.from.deck_id !== a.to.deck_id).length;
-  $("#hubSummary").textContent = `${plural(left.length, "card")} · ${plural(draw, "mark")} · ${plural(move, "move")}`;
+  // The To do button has the total, so the cards are counted again only under a filter.
+  $("#hubSummary").textContent = [left.length < _hubLeft() && plural(left.length, "card"), plural(draw, "mark"), plural(move, "move")]
+    .filter(Boolean).join(" · ");
   $("#hubTodoBtn").textContent = _hubTodoLabel();
   const ticked = actions.filter((a) => a.ticked).length;
   const done = $('#hubTodoActions [data-hub="done"]');
