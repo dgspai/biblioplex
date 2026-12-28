@@ -86,6 +86,38 @@ def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
     ]
 
 
+def test_a_ready_decks_cards_are_looked_for_in_that_deck(tmp_path: Path) -> None:
+    shared, back = ("shared", None), ("collection", None)
+    actions = [
+        {**_action("stays", shared, shared), "ready_decks": ["t"], "result": ["t", "e"]},
+        {**_action("leaves", shared, back), "ready_decks": ["t"], "result": []},
+        {**_action("free", shared, shared), "ready_decks": [], "result": ["e"]},
+    ]
+    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubGroups")
+                + f"console.log(JSON.stringify(_hubGroups({json.dumps(actions)}, {{ t: 'Tivit' }}).map((g) => g.title)));")
+    assert got == ["Ready · Tivit", "Ready · Tivit → Collection", "Shared"]
+
+
+def test_a_second_tap_on_a_group_gives_back_the_ticks_made_by_hand(tmp_path: Path) -> None:
+    got = _node(tmp_path, _fn("_hubGroupKeys") + """
+const mine = new Set(), rows = ["a", "b", "c"].map((key) => ({ key, ticked: key === "a" }));
+const tap = (value) => { const keys = _hubGroupKeys(mine, rows, value);
+  for (const r of rows) if (keys.includes(r.key)) r.ticked = value; return keys; };
+console.log(JSON.stringify([tap(true), tap(false), rows.map((r) => r.ticked), tap(true), tap(false), tap(true)]));""")
+    assert got == [["b", "c"], ["b", "c"], [True, False, False], ["b", "c"], ["b", "c"], ["b", "c"]]
+    # All ticked by hand: one tap clears them.
+    got = _node(tmp_path, _fn("_hubGroupKeys") + "console.log(JSON.stringify("
+                "_hubGroupKeys(new Set(), [{ key: 'a', ticked: true }], false)));")
+    assert got == ["a"]
+
+
+def test_dialogs_open_from_either_hub_menu() -> None:
+    for pane in ("hubPane", "hubCardsPane"):
+        start = INDEX.index(f'<section id="{pane}"')
+        assert "<dialog" not in INDEX[start : INDEX.index("\n  </section>", start)]
+    assert 'id="hubAddDialog"' in INDEX and 'id="hubMarkDialog"' in INDEX
+
+
 def test_copies_are_numbered_only_when_there_are_several(tmp_path: Path) -> None:
     got = _node(tmp_path, _fn("_hubCopies")
                 + "console.log(JSON.stringify([[1, 1], [2, 4]].map(([copy, of]) => _hubCopies({ copy, of }))));")
@@ -157,7 +189,9 @@ def test_both_colour_lists_use_one_editor() -> None:
 def test_done_waits_for_ticks_and_handles_a_stale_list() -> None:
     body = _fn("_hubDone")
     assert body.index(".idle()") < body.index('"/hub/draft/done"')
-    assert "409" in body and "base_version" in body
+    assert "409" in body and "base_version" in body and "confirm(" not in body
+    paint = _fn("_hubPaintTicks")
+    assert "done.disabled = actions.length > 0 && !ticked" in paint and "Done · ${ticked}" in paint
     assert "confirm(" in _fn("_hubDiscard")
 
 
@@ -387,6 +421,41 @@ def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> No
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert INDEX.count('data-hub="done"') == 1 and INDEX.count('data-hub="discard"') == 1
     assert "hubTodoActions" in _fn("_hubRenderCards")
+
+
+def _deck_page(tmp_path: Path, deck: dict[str, Any], ready: list[dict[str, Any]]) -> str:
+    base = {"deck_id": "k", "name": "Karn", "state": "marked", "ready": bool(ready), "cards": 83, "update": None,
+            "commanders": [], "spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}, "deleted": False}
+    data = {"decks": [{**base, **deck}], "ready": ready, "unresolved": []}
+    return _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;"
+                 f"const _hubData = {json.dumps(data)}, _hubNames = () => ({{}});"
+                 "const _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
+                 + "".join(map(_fn, ("_hubButton", "_hubSwitchPick", "_hubReady", "_hubDeckSize", "_hubFold", "_hubDeckHtml")))
+                 + "console.log(JSON.stringify(_hubDeckHtml(_hubData.decks[0])));")
+
+
+def test_a_ready_deck_says_what_it_holds_and_can_take_the_rest(tmp_path: Path) -> None:
+    html = _deck_page(tmp_path, {}, [{"deck_id": "k", "cards": 83, "of": 100, "can_add": 17}])
+    assert "83 of 100 cards" in html and "Complete · 17 cards" in html and "Take apart" in html
+    full = _deck_page(tmp_path, {}, [{"deck_id": "k", "cards": 100, "of": 100, "can_add": 0}])
+    assert "Complete" not in full and " of " not in full
+
+
+def test_a_newer_version_is_offered_on_the_deck(tmp_path: Path) -> None:
+    html = _deck_page(tmp_path, {"update": {"version": 3, "cards": 1}}, [])
+    assert "Update · 1 change<" in html and html.count("btn--primary") == 1
+    assert "Update" not in _deck_page(tmp_path, {}, [])
+
+
+def test_a_solo_stack_is_one_row_to_swap(tmp_path: Path) -> None:
+    rows = [{"kind": "out", "place": "shared", "name": "a"},
+            *[{"kind": "out", "place": "solo", "deck_id": "t", "name": n} for n in "bc"],
+            {"kind": "add", "place": "solo", "deck_id": "k", "name": "d"}]
+    html = _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}s`;"
+                 "const _hubSwapRow = (r) => `[${r.name}]`;" + _fn("_hubPlace") + _fn("_hubSwapList")
+                 + f"console.log(JSON.stringify(_hubSwapList({json.dumps(rows)}, {{ t: 'Tivit' }}, {{}})));")
+    assert html.count("<details") == 1 and "Solo · Tivit" in html and "2 cards" in html
+    assert "[b][c]" in html and html.index("[a]") < html.index("<details") < html.index("[d]")
 
 
 def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:
