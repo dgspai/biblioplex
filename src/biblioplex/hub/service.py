@@ -194,12 +194,11 @@ def _into_ready(
     return out
 
 
-def _deck_ids(action: dict[str, Any]) -> set[str]:
-    """The decks an action is work for."""
-    return {
-        *(m["deck_id"] for m in action["marks"]), *action["dropped"],
-        action["from"]["deck_id"], action["to"]["deck_id"],
-    } - {None}
+def _work_for(action: dict[str, Any]) -> set[str]:
+    """The decks a card has to be marked for, or has to leave."""
+    decks = {m["deck_id"] for m in action["marks"]} | set(action["dropped"])
+    source = action["from"]["deck_id"]
+    return decks | {source} if source and source not in action["result"] else decks
 
 
 def _draft_payload(
@@ -441,7 +440,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
 
     ticks = draft["ticks"] if draft else {}
     to_do = Counter(
-        i for a in (planned or result).actions if not ticks.get(a["key"]) for i in _deck_ids(a)
+        i for a in (planned or result).actions if not ticks.get(a["key"]) for i in _work_for(a)
     )
     held = {d.deck_id: d for d in now.wanted}
     readiness = _readiness(state, now, ready)

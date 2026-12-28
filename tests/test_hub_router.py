@@ -809,6 +809,19 @@ async def test_each_deck_says_how_many_cards_it_has_to_do(
 
 
 @pytest.mark.asyncio
+async def test_a_finished_deck_has_nothing_to_do_when_another_one_shares_its_cards(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A)
+    await put_draft(app, B)
+    assert [d["to_do"] for d in (await hub(app))["decks"]] == [0, 2]
+    await done(app, B)
+    await put_draft(app, retired=(A,))
+    tivit, aminatou = (await hub(app))["decks"]
+    assert tivit["to_do"] > 0 and aminatou["to_do"] == 0
+
+
+@pytest.mark.asyncio
 async def test_a_mistyped_search_is_an_error_but_a_name_never_is(
     app: FastAPI, fake: FakeStore
 ) -> None:
