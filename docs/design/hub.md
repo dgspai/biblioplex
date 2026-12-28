@@ -1,6 +1,6 @@
 # Hub: sharing cards between decks
 
-**Status: approved on 2026-12-26, rules updated on 2026-12-27. Steps 1 to 4 of the First build are built.**
+**Status: approved on 2026-12-26, rules updated on 2026-12-28. The First build is built.**
 
 The Hub is its own section, next to Decks, for decks that share cards instead of each having its own copies. It says
 which cards are shared, which mark each one carries, and what to change on the real cards when a deck is added,
@@ -48,7 +48,7 @@ Two AFIING 200 boxes, for two decks each, are another place for ready decks when
 ## Main path
 
 Every change to a pool is a draft. The to-do list is the difference between the draft and the current version, and
-**Done** saves the draft as the new version.
+**Done** saves the ticked cards as the new version. The others stay on the list, so a long job can be done in parts.
 
 **Add a deck**
 
@@ -68,16 +68,15 @@ A draft can hold several added decks. Each card is then handled once, with all i
 | This deck's commander | Draw the mark, put it in Shared |
 | Missing | Buy it, or change the deck |
 
-5. **Done** records that the real cards now match.
+5. **Done** records that the ticked cards now match.
 
 **Update a deck**
 
 1. A pool keeps the version of each deck it was last given. When a deck gets a new version with different
-   cards, the Hub shows a notice: "Tivit has a new version: 4 cards to update", with **Review** and **Later**.
-2. **Review** shows the changes. **Update pool** makes a draft fixed to that version, so further edits cannot change
-   the list halfway. A newer version gives a new notice after **Done**.
-3. **Later** leaves a badge. The pool keeps using the version it has.
-4. Added cards follow the table above. For removed cards:
+   cards, the deck list says "4 changes", and the deck and the builder's **Save** offer **Update**.
+2. **Update** makes a draft fixed to that version, so further edits cannot change the list halfway. A newer version
+   is offered after **Done**. Until then the pool keeps using the version it has.
+3. Added cards follow the table above. For removed cards:
 
 | The card | To do |
 |---|---|
@@ -91,7 +90,7 @@ A single other deck keeps its mark, and the card stays in Shared, if the card is
 **Retire a deck**
 
 1. Its mark stays on the cards and is not given to another deck in the pool. Nothing is drawn or re-sleeved.
-2. Its Solo cards go back to the collection as they are. Its cards in Shared stay there, even when only one deck, or
+2. Its Solo cards go back to the collection as they are, and the Hub remembers their ink. Its cards in Shared stay there, even when only one deck, or
    none, still uses them. The Hub shows the ones no deck uses, so they can be taken out for space.
 3. Adding the deck again brings its mark back. Only cards that changed since then need work.
 
@@ -110,6 +109,8 @@ A new deck being tried out is an ordinary deck: mark it, and retire it if it doe
 | The new deck only, one mark | Add, from its Solo cards |
 
 2. **Done** makes the new deck the ready one.
+3. A deck can be ready without all its cards, because another ready deck has them or their marks are still to do. It
+   says "83 of 100", and **Complete** lists the ones it can take now.
 
 Taking a deck apart gives the same list with no new deck, and building one gives it with no old deck.
 
@@ -120,7 +121,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - There can be several pools. The main one opens first.
 - A deck is in one pool or none, and the user picks which decks go in.
 - A sideboard counts as part of the deck, except in Commander, where it is ignored.
-- Deleting a deck that is in a pool warns first, and retires its mark.
+- Deleting a deck that is in a pool warns first, retires its mark, and lists its Solo cards to put away.
 
 **Copies**
 
@@ -150,7 +151,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
   Shared, and the Hub shows which deck it leads.
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
-- The Hub remembers every mark on each copy, retired ones included.
+- The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
+  forgets one when no copy is owned any more, or when a card gets a new inner sleeve.
 - A pool saved when basic lands were only counted shows them as to do. Until then any deck can use them.
 
 **Marks and colours**
@@ -171,6 +173,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - Versions are kept in order, with no branches, because the real cards can only be in one state. The history shows
   what changed in each.
 - A pool has one draft at a time. Discarding it warns first if any card is ticked.
+- **Undo last Done** is for a mistaken **Done**: it removes that version and brings its list back with the ticks. It waits
+  until the current draft is finished or discarded.
 - Going back makes a draft that leads to an earlier version, and **Done** saves it as a new one. Nothing in the history
   is lost. Ink cannot be erased: a deck that leaves this way is retired.
 - Getting rid of one deck is **Retire**, not going back, which would also undo later changes to other decks.
@@ -185,13 +189,15 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 **To-do lists**
 
 - They compare with the last **Done**, so several deck versions in a row give one list with the final difference.
-- Cards can be ticked while working. Ticks only keep the place; **Done** is what saves.
+- Cards can be ticked while working. Ticks only keep the place; **Done** is what saves them.
+- A card of a ready deck is listed under that deck, because that is where it is.
 - Missing cards do not block **Done**. They stay on the list until a copy is owned.
 
 **While building a deck**
 
 - Each card shows where it is: Shared, Solo and whose, Ready and in which deck, free, or missing.
-- The total shows how much of the new deck the pool already has.
+- The total shows how much of the new deck the pool already has, and **In the Hub** (`is:hub`) searches only its cards.
+- **Add decks** shows how many cards of each deck the pool already has.
 
 ## Pages
 
@@ -208,7 +214,7 @@ now, so there is no pool picker.
   can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
 - **Switch** is one list without ticks: red cards come out, then green cards go in, and each row has its sign and says
-  where the card goes or comes from. The deck choices show how many cards differ, with a swap as one change. The card
+  where the card goes or comes from. A Solo stack is one row that opens. The deck choices show how many cards differ, with a swap as one change. The card
   detail repeats the move and steps to the previous and next card.
 
 Every card list sorts by name, colour, type, mana value or number of marks, so it can follow the order of the box.
@@ -252,7 +258,7 @@ The marks are tested before the Hub is built, because a few decks can be marked 
 3. Retiring a deck, and adding it again.
 4. Where each card is, while building a deck: **Shared**, **Solo · Tivit** or **Ready · Karn**. A free copy wins over one
    in a ready deck. Before the first **Done** it is where the draft will put the card.
-5. The notice for a new deck version, and updating the pool with it.
+5. Updating the pool when a deck has a new version.
 
 Then: the history and going back, the cards two ready decks both need, several pools, and colour suggestions.
 

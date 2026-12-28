@@ -21,6 +21,7 @@ Operators with no Scryfall equivalent, or that read data Scryfall doesn't have (
 | `in:inventory`, `is:owned`, `is:unowned`, `owned>=N`, `owned:0` | Your collection (imported from a Deckbox CSV or set per card) |
 | `in:wishlist`, `is:wanted`, `is:unwanted`, `wanted>=N` | Your wishlist |
 | `is:favorite` (`is:fav`) | Cards you marked as favorites |
+| `is:hub` | Cards in the Hub's pool now |
 | bare words with typos | Name matching tolerates typos via trigram similarity (`invason` finds Invasion cards) |
 
 In `o:`, `~` stands for the card itself: its name, either face, a legend's short name, or "this creature"/"this land"-style wording. In `o:/regex/`, `^` and `$` anchor each line of rules text, as on Scryfall.

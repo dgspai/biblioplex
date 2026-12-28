@@ -1431,10 +1431,13 @@ function _advanceLandGap(empty = false) {
   const picked = Object.keys(_LAND_GAP_FACETS).find((k) => _buildLandSel.has(_LAND_GAP_FACETS[k][0]));
   if (!picked || (!empty && (have[picked] || 0) < mix[picked])) return;
   if (empty) _buildLandDry.add(picked);
+  _repickLandGap();
+  _runBuildSearch();
+}
+function _repickLandGap() {
   _pickLandGap();
   const el = buildPaneEl.querySelector(".build-land-facets");
   if (el) el.outerHTML = _landFacetChipsHtml();
-  _runBuildSearch();
 }
 function _refreshLandGoals() {
   const goals = $("#buildLandGoals");
@@ -2027,7 +2030,10 @@ buildPaneEl.addEventListener("change", async (e) => {
   _buildPrefs[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   _saveBuildPrefs();
   if (id === "bsSlot") _dropAutoFacets();
-  _buildLandDry.clear();  // another filter may fill a kind that was empty
+  if (_buildLandDry.size) {  // another filter may fill a kind that was empty
+    _buildLandDry.clear();
+    if (_buildLandAuto) _repickLandGap();
+  }
   if (id.startsWith("bs")) await _runBuildSearch();
 });
 // One delegated listener for the whole wizard.

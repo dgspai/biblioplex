@@ -74,7 +74,7 @@ const _LAND_STEP = 5, _build = { step: 5 }, _buildLandSel = new Set(['dual']);
 let _buildLandAuto = true, picks = 0, n = 11;
 let _buildAnalysis = { lands: { categories: { dual: 11 } } };
 const _buildLandMix = () => ({ dual: 12, fetch: 3, tri: 0, rainbow: 2, utility: 2, colorless: 3 });
-const _pickLandGap = () => { picks++; }, _runBuildSearch = () => {}, buildPaneEl = { querySelector: () => null };
+const _repickLandGap = () => { picks++; }, _runBuildSearch = () => {}, buildPaneEl = { querySelector: () => null };
 const log = []; const go = () => { _advanceLandGap(); log.push(picks); };
 go(); _buildAnalysis.lands.categories.dual = 12; go(); _buildLandAuto = false; go();
 _buildLandAuto = true; _buildAnalysis.lands.categories.dual = 0; _advanceLandGap(true); log.push(picks);
