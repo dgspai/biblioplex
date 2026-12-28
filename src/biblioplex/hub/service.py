@@ -197,8 +197,9 @@ def _into_ready(
 def _work_for(action: dict[str, Any]) -> set[str]:
     """The decks a card has to be marked for, or has to leave."""
     decks = {m["deck_id"] for m in action["marks"]} | set(action["dropped"])
-    source = action["from"]["deck_id"]
-    return decks | {source} if source and source not in action["result"] else decks
+    if action["to"]["place"] == "collection":
+        decks.add(action["from"]["deck_id"])
+    return decks - {None}
 
 
 def _draft_payload(

@@ -825,7 +825,7 @@ function _hubPaintTicks() {
   const draw = left.reduce((n, a) => n + a.marks.length, 0);
   const move = left.filter((a) => a.from.place !== a.to.place || a.from.deck_id !== a.to.deck_id).length;
   // The To do button has the total, so the cards are counted again only under a filter.
-  $("#hubSummary").textContent = [left.length < _hubLeft() && plural(left.length, "card"), plural(draw, "mark"), plural(move, "move")]
+  $("#hubSummary").textContent = [left.length < _hubLeft() && plural(left.length, "card"), draw && plural(draw, "mark"), move && plural(move, "move")]
     .filter(Boolean).join(" · ");
   $("#hubTodoBtn").textContent = _hubTodoLabel();
   const ticked = actions.filter((a) => a.ticked).length;
