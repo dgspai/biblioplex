@@ -11,8 +11,10 @@ def _sql(q: str) -> str:
     return render(compile_ast(parse(q), cards_table()))
 
 
-def test_a_tag_theme_is_otag() -> None:
-    assert _sql('theme:"synergy-treasure"') == _sql('otag:"synergy-treasure"')
+def test_a_tag_theme_is_the_tag_or_the_keyword_of_that_name() -> None:
+    sql = _sql("theme:double-strike")
+    assert "oracle_tags" in sql and "'double-strike', 'doublestrike'" in sql
+    assert "keywords @> " in sql and "'Double strike'" in sql
 
 
 def test_a_card_type_theme_reads_the_type_line() -> None:
@@ -34,7 +36,8 @@ def test_a_creature_type_theme_is_its_tag_or_a_creature_of_that_type() -> None:
 
 def test_typal_tags_that_name_no_type_stay_tags() -> None:
     for tag in ("typal-creature", "typal-choose", "typal-share", "synergy-treasure"):
-        assert _sql(f"theme:{tag}") == _sql(f"otag:{tag}")
+        sql = _sql(f"theme:{tag}")
+        assert f"'{tag}'" in sql and "type_line" not in sql
 
 
 def test_an_equipment_theme_skips_changelings() -> None:
