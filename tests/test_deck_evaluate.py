@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from biblioplex.decklist.evaluate import evaluate_deck, role_targets
+from biblioplex.decklist.evaluate import evaluate_deck, for_format, role_targets
 
 
 def _analysis(

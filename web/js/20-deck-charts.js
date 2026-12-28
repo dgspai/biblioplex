@@ -95,6 +95,6 @@ function _renderDeckCurve(curve, targets) {
       <span class="deck-curve-label">${b}</span>
     </div>`;
   }).join("");
-  return `<div class="deck-curve" aria-label="Mana curve" title="Bars = this deck's curve. Dashed lines = the guide's target card count per mana value (from the deck guide).">${bars}</div>`;
+  return `<div class="deck-curve" aria-label="Mana curve" title="Bars = this deck's curve.${targets ? " Dashed lines = the guide's target card count per mana value (from the deck guide)." : ""}">${bars}</div>`;
 }
 

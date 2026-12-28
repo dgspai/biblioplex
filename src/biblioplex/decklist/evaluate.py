@@ -82,6 +82,18 @@ def _missing_suffix(missing: list[dict[str, Any]]) -> str:
     return f" Missing: {', '.join(names)}."
 
 
+# Tips that hold for any format; the rest measure a Commander deck.
+_ANY_FORMAT = {"few_basics", "partial_ownership"}
+
+
+def for_format(analysis: dict[str, Any], deck_format: str | None) -> dict[str, Any]:
+    """The analysis, without the Commander template when the deck is for another format."""
+    name = (deck_format or "commander").lower()
+    if "commander" in name or "edh" in name:
+        return analysis
+    return {**analysis, "targets": {}, "deltas": {}, "curve_deltas": {}, "land_target": None}
+
+
 def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
     """Summarise + grade an analyze payload against the guide template."""
     counts: dict[str, int] = analysis.get("counts", {})
@@ -246,4 +258,6 @@ def evaluate_deck(analysis: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    if not targets:
+        tips = [t for t in tips if t["code"] in _ANY_FORMAT]
     return {"object": "deck_evaluation", "summary": summary, "tips": tips}

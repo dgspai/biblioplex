@@ -23,7 +23,7 @@ from fastapi import Path as _FastPath
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, StringConstraints
 
-from biblioplex.decklist.evaluate import evaluate_deck
+from biblioplex.decklist.evaluate import evaluate_deck, for_format
 from biblioplex.decklist.importers import to_decklist
 from biblioplex.decklist.sections import parse_sections
 from biblioplex.decks import service as deck_service
@@ -769,7 +769,8 @@ async def get_deck_shared_cards(
         "below 38, a functional slot under target) or `info` for curve "
         "shaping, plan headroom and ownership. The full `/decks/analyze` "
         "payload rides along under `analysis` so a client renders the "
-        "curve and slot bars without a second call. Errors: 404 "
+        "curve and slot bars without a second call. A deck that is not for Commander has no "
+        "targets, and only the tips that hold for any format. Errors: 404 "
         "`not_found`. Auto-registered as MCP tool `evaluate_deck`."
     ),
     responses={404: _ERROR_RESPONSE},
@@ -788,7 +789,9 @@ async def evaluate_stored_deck(
         deck = await deck_service.get_deck(conn, deck_id)
         if deck is None:
             return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
-        analysis = await _analyze_pipeline(deck["decklist"], conn)
+        analysis = for_format(
+            await _analyze_pipeline(deck["decklist"], conn), deck.get("format")
+        )
     result = evaluate_deck(analysis)
     return {
         "object": "deck_evaluation",

@@ -884,16 +884,18 @@ async function _renderDeckStats(deck) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ decklist: deck.decklist }),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [a, b, combos, ev, shared] = await Promise.all([post("analyze"), post("bracket"), post("combos"),
+    const [b, combos, ev, shared] = await Promise.all([post("bracket"), post("combos"),
       api(`/decks/${encodeURIComponent(deck.id)}/evaluate`).catch(() => null),
       api(`/decks/${encodeURIComponent(deck.id)}/shared-cards`).catch(() => null)]);
-    if (!a) { el.innerHTML = ""; return; }
+    if (!ev) { el.innerHTML = ""; return; }
+    const a = ev.analysis;
     const lands = (a.counts && a.counts.land) || 0;
     const nonland = Object.values(a.curve || {}).reduce((s, v) => s + v, 0);
     const total = deck.total_cards ?? nonland + lands;
-    const bracket = bracketHtml(b, total);
-    el.innerHTML = `<div class="help deck-stats">${plural(total, "card")} · ${lands} lands / ${a.land_target}${bracket ? " · " + bracket : ""}</div>`
-      + _renderDeckSlots(a) + _renderDeckCurve(a.curve, _CURVE_TARGET_MAP)
+    const guide = a.land_target; // only a Commander deck is measured against the guide
+    const bracket = guide ? bracketHtml(b, total) : "";
+    el.innerHTML = `<div class="help deck-stats">${plural(total, "card")} · ${lands} lands${guide ? ` / ${guide}` : ""}${bracket ? " · " + bracket : ""}</div>`
+      + _renderDeckSlots(a) + _renderDeckCurve(a.curve, guide ? _CURVE_TARGET_MAP : null)
       + _deckTipsHtml(ev)
       + _deckSharedHtml(shared && shared.data)
       + _renderLandSummary(a.lands)
