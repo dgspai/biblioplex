@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum, auto
 
+from biblioplex.errors import UserError
+
 __all__ = ["Token", "TokenKind", "tokenize", "TokenizeError"]
 
 
@@ -61,7 +63,7 @@ class Token:
     value_regex: bool = False
 
 
-class TokenizeError(ValueError):
+class TokenizeError(UserError):
     """Raised when the input cannot be lexed (unterminated quote/regex)."""
 
 

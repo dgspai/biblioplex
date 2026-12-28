@@ -15,6 +15,7 @@ from biblioplex.dsl.card_list_filter import (
     card_list_order,
     card_list_where,
 )
+from biblioplex.errors import UserError
 from biblioplex.inventory.deckbox import ParsedDeckboxItem, export_kind
 
 
@@ -105,7 +106,7 @@ async def resolve_card_names(
     return name_to_oracle
 
 
-class ImportShrinkError(ValueError):
+class ImportShrinkError(UserError):
     """A replace that would leave less than half of what is stored."""
 
     def __init__(self, before: int, after: int) -> None:
@@ -116,7 +117,7 @@ class ImportShrinkError(ValueError):
         self.after = after
 
 
-class WrongListError(ValueError):
+class WrongListError(UserError):
     """A CSV exported from the other Deckbox list."""
 
     def __init__(self, kind: str) -> None:

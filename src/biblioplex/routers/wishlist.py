@@ -106,7 +106,7 @@ async def sync_wishlist_csv(
                 conn, req.csv_text, req.mode, allow_shrink=req.allow_shrink
             )
         except _UnusableCsvError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "bad_request", exc.details)
         except (ImportShrinkError, WrongListError) as exc:
             return guard_response(exc)
 
@@ -140,7 +140,7 @@ async def upload_wishlist_csv(
                 conn, csv_text, mode, filename=file.filename, allow_shrink=allow_shrink
             )
         except _UnusableCsvError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "bad_request", exc.details)
         except (ImportShrinkError, WrongListError) as exc:
             return guard_response(exc)
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from biblioplex.dsl.tokenizer import Token, TokenKind, tokenize
+from biblioplex.errors import UserError
 
 __all__ = [
     "And",
@@ -102,7 +103,7 @@ Expr = BareWord | Exact | Regex | KeyValue | Not | And | Or
 # ----------------------------------------------------------------------------
 
 
-class ParseError(ValueError):
+class ParseError(UserError):
     """Raised when the token stream doesn't conform to the grammar."""
 
 

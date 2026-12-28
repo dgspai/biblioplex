@@ -45,8 +45,8 @@ from biblioplex.dsl.compiler import (
     compile_rank,
     text_to_numeric,
 )
-from biblioplex.dsl.parser import ParseError, parse
-from biblioplex.errors import ErrorEnvelope
+from biblioplex.dsl.parser import parse
+from biblioplex.errors import ErrorEnvelope, UserError
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.projection import ProjectionError, parse_projection, project
 from biblioplex.routers._combo_requires import REQUIRES_COLUMN, requires_payload
@@ -165,7 +165,7 @@ def _apply_projection(
     try:
         paths = parse_projection(projection)
     except ProjectionError as exc:
-        return _invalid_projection(str(exc))
+        return _invalid_projection(exc.details)
     return project(payload, paths)
 
 
@@ -622,9 +622,9 @@ async def search_cards(
         # `order=relevance`, and ignores `rank` entirely for every other order.
         rank = compile_rank(ast, _CARDS) if order is SearchOrder.relevance else None
     except UnsupportedOperatorError as exc:
-        return _scryfall_error(422, "unsupported_operator", str(exc))
-    except (ParseError, ValueError) as exc:
-        return _scryfall_error(422, "bad_request", str(exc))
+        return _scryfall_error(422, "unsupported_operator", exc.details)
+    except UserError as exc:
+        return _scryfall_error(422, "bad_request", exc.details)
 
     # `order=relevance` with no bare-word terms falls back to `name`'s sort.
     # Resolve `dir=auto` against the *effective* order so the fallback gets
@@ -690,7 +690,7 @@ async def search_cards(
         try:
             projection_paths = parse_projection(projection)
         except ProjectionError as exc:
-            return _invalid_projection(str(exc))
+            return _invalid_projection(exc.details)
     else:
         projection_paths = None
 
@@ -1011,7 +1011,7 @@ async def get_similar_cards(
         try:
             projection_paths = parse_projection(projection)
         except ProjectionError as exc:
-            return _invalid_projection(str(exc))
+            return _invalid_projection(exc.details)
     else:
         projection_paths = None
 
@@ -1111,7 +1111,7 @@ async def get_substitutes(
         try:
             projection_paths = parse_projection(projection)
         except ProjectionError as exc:
-            return _invalid_projection(str(exc))
+            return _invalid_projection(exc.details)
     else:
         projection_paths = None
 
@@ -1495,9 +1495,9 @@ async def random_card(
             ast = parse(trimmed)
             where = compile_ast(ast, _CARDS)
         except UnsupportedOperatorError as exc:
-            return _scryfall_error(422, "unsupported_operator", str(exc))
-        except (ParseError, ValueError) as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "unsupported_operator", exc.details)
+        except UserError as exc:
+            return _scryfall_error(422, "bad_request", exc.details)
 
     stmt = (
         sa.select(
@@ -2047,7 +2047,7 @@ async def validate_search(
         ast = parse(q)
         compile_ast(ast, _CARDS)
     except UnsupportedOperatorError as exc:
-        key = _extract_offending_key(str(exc))
+        key = _extract_offending_key(exc.details)
         hint = _did_you_mean(key) if key else []
         return JSONResponse(
             status_code=422,
@@ -2056,11 +2056,11 @@ async def validate_search(
                 "status": 422,
                 "code": "unsupported_operator",
                 "message": "unsupported operator in q",
-                "details": str(exc),
+                "details": exc.details,
                 "did_you_mean": hint or [],
             },
         )
-    except (ParseError, ValueError) as exc:
+    except UserError as exc:
         return JSONResponse(
             status_code=422,
             content={
@@ -2068,7 +2068,7 @@ async def validate_search(
                 "status": 422,
                 "code": "bad_request",
                 "message": "failed to parse q",
-                "details": str(exc),
+                "details": exc.details,
                 "did_you_mean": None,
             },
         )

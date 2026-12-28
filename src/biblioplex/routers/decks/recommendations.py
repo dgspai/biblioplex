@@ -25,7 +25,8 @@ from biblioplex.dsl.compiler import (
     compile_theme,
     theme_subtype,
 )
-from biblioplex.dsl.parser import ParseError, parse
+from biblioplex.dsl.parser import parse
+from biblioplex.errors import UserError
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.routers.cards import SEARCH_Q_MAX_LEN, _decorate, _Engine, get_read_engine
 
@@ -184,9 +185,9 @@ async def decklist_recommendations(
         try:
             where = compile_ast(parse(q), CARDS)
         except UnsupportedOperatorError as exc:
-            return _scryfall_error(422, "unsupported_operator", str(exc))
-        except (ParseError, ValueError) as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "unsupported_operator", exc.details)
+        except UserError as exc:
+            return _scryfall_error(422, "bad_request", exc.details)
 
         names = [e.name for e in sections.commander + sections.main]
         resolved, unresolved = await resolve_and_fetch_deck_rows(conn, names)

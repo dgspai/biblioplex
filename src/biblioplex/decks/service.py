@@ -26,6 +26,7 @@ from sqlalchemy import text
 from biblioplex.decklist.diff import QtyMap, diff_qty_maps
 from biblioplex.decklist.resolve import named_card_sql, resolve_names
 from biblioplex.decklist.sections import parse_sections, subtract_entries
+from biblioplex.errors import UserError
 
 _Connection = Any
 
@@ -399,7 +400,7 @@ async def append_version(
     wins: a pinned deck ignores `trunk_branch` entirely.
     """
     if branch not in VALID_BRANCHES:
-        raise ValueError(f"branch must be one of {', '.join(VALID_BRANCHES)}")
+        raise UserError(f"branch must be one of {', '.join(VALID_BRANCHES)}")
 
     head_row = (
         await conn.execute(
@@ -574,13 +575,13 @@ def normalize_folder(raw: str | None) -> str | None:
     if raw is None:
         return None
     if any(ch < " " or ch == "\x7f" for ch in raw):
-        raise ValueError("folder must not contain control characters")
+        raise UserError("folder must not contain control characters")
     segments = [seg.strip() for seg in raw.strip().split("/")]
     path = "/".join(seg for seg in segments if seg)
     if not path:
         return None
     if len(path) > MAX_FOLDER_LEN:
-        raise ValueError(f"folder too long (max {MAX_FOLDER_LEN})")
+        raise UserError(f"folder too long (max {MAX_FOLDER_LEN})")
     return path
 
 
@@ -679,7 +680,7 @@ async def rename_folder(
     source = normalize_folder(old)
     if source is None:
         # Without this guard the UPDATE would match every unfiled deck.
-        raise ValueError("folder to rename is required")
+        raise UserError("folder to rename is required")
     target = normalize_folder(new)
 
     assignment = (
@@ -1453,16 +1454,16 @@ async def list_decks(
     if completion is not None:
         predicate = _COMPLETION_PREDICATES.get(completion)
         if predicate is None:
-            raise ValueError(f"unknown completion {completion!r}")
+            raise UserError(f"unknown completion {completion!r}")
         clauses.append(predicate)
     where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
 
     expression = _SORT_EXPRESSIONS.get(sort)
     if expression is None:
-        raise ValueError(f"unknown sort {sort!r}")
+        raise UserError(f"unknown sort {sort!r}")
     resolved = (direction or _DEFAULT_DIRECTION[sort]).upper()
     if resolved not in ("ASC", "DESC"):
-        raise ValueError(f"unknown direction {direction!r}")
+        raise UserError(f"unknown direction {direction!r}")
     # NULLS LAST regardless of direction: "no coverage known" is never the
     # best answer to "which deck is closest to built?".
     order_by = f"{expression} {resolved} NULLS LAST"

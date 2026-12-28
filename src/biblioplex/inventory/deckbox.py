@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import httpx
 
 from biblioplex.decklist.parser import normalize_card_name
+from biblioplex.errors import UserError
 
 # Prefix marking a warning that means "this file is not a usable Deckbox
 # CSV at all", as opposed to a per-row nit. The router refuses to touch the
@@ -47,6 +48,10 @@ class ParsedDeckboxItem:
     oracle (D14.11) and therefore under-values an actual collection."""
 
 
+class DeckboxFetchError(UserError):
+    """The address is not a Deckbox set, or Deckbox did not answer with a CSV export."""
+
+
 def extract_deckbox_export_url(url_or_id: str) -> str:
     """Extract canonical Deckbox CSV export URL from a set URL or bare set ID.
 
@@ -62,13 +67,9 @@ def extract_deckbox_export_url(url_or_id: str) -> str:
     cleaned = url_or_id.strip()
     match = re.search(r"(\d+)", cleaned)
     if not match:
-        raise ValueError(f"Invalid Deckbox URL or Set ID: '{url_or_id}'")
+        raise DeckboxFetchError(f"Invalid Deckbox URL or Set ID: '{url_or_id}'")
     set_id = match.group(1)
     return f"https://deckbox.org/sets/{set_id}/export?format=csv"
-
-
-class DeckboxFetchError(RuntimeError):
-    """Deckbox answered, but not with a CSV export."""
 
 
 def _assert_csv_body(resp: httpx.Response, export_url: str) -> str:
@@ -101,7 +102,7 @@ async def fetch_deckbox_csv(
       (canonical_export_url, csv_text)
 
     Raises:
-      DeckboxFetchError: the response body was not a CSV export.
+      DeckboxFetchError: a bad address, or a response body that was not a CSV export.
     """
     export_url = extract_deckbox_export_url(url_or_id)
     headers = {

@@ -405,7 +405,17 @@ async def test_deckbox_network_failure_is_502(app: FastAPI) -> None:
 
     assert resp.status_code == 502
     assert resp.json()["code"] == "bad_gateway"
+    assert resp.json()["details"] == "Could not reach Deckbox"
     fake_conn.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_bad_deckbox_url_is_a_422(app: FastAPI) -> None:
+    app.state.read_engine = _make_mock_engine(AsyncMock())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post("/inventory/sync/deckbox", json={"url": "nonsense"})
+    assert resp.status_code == 422
+    assert "Invalid Deckbox URL" in resp.json()["details"]
 
 
 @pytest.mark.asyncio

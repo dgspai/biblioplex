@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal, Protocol
 
 import httpx
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from biblioplex.dsl.card_list_filter import ListDirection, ListSort
+from biblioplex.errors import UserError
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.inventory.deckbox import (
     DeckboxFetchError,
@@ -29,6 +31,8 @@ from biblioplex.inventory.service import (
 )
 from biblioplex.inventory.uploads import record_upload
 from biblioplex.routers.cards import get_read_engine
+
+_log = logging.getLogger(__name__)
 
 
 class _Engine(Protocol):
@@ -53,11 +57,11 @@ ALLOW_SHRINK_HELP = (
 def guard_response(exc: ImportShrinkError | WrongListError) -> Any:
     """409 saying what looks wrong, so a client can ask before repeating the import."""
     if isinstance(exc, WrongListError):
-        return _scryfall_error(409, "wrong_list", str(exc), kind=exc.kind)
-    return _scryfall_error(409, "would_shrink", str(exc), before=exc.before, after=exc.after)
+        return _scryfall_error(409, "wrong_list", exc.details, kind=exc.kind)
+    return _scryfall_error(409, "would_shrink", exc.details, before=exc.before, after=exc.after)
 
 
-class _UnusableCsvError(ValueError):
+class _UnusableCsvError(UserError):
     """The payload was not a usable Deckbox CSV export."""
 
 
@@ -177,11 +181,10 @@ async def sync_deckbox_inventory(
                         "A Deckbox URL, set ID, or csv_text is required for sync",
                     )
         except DeckboxFetchError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "bad_request", exc.details)
         except httpx.HTTPError as exc:
-            return _scryfall_error(
-                502, "bad_gateway", f"Could not reach Deckbox: {exc}"
-            )
+            _log.warning("Deckbox fetch failed: %r", exc)
+            return _scryfall_error(502, "bad_gateway", "Could not reach Deckbox")
 
         try:
             return await _sync_csv_text(
@@ -189,7 +192,7 @@ async def sync_deckbox_inventory(
                 allow_shrink=body.allow_shrink,
             )
         except _UnusableCsvError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "bad_request", exc.details)
         except (ImportShrinkError, WrongListError) as exc:
             return guard_response(exc)
 
@@ -233,7 +236,7 @@ async def upload_deckbox_inventory(
                 conn, csv_text, mode, filename=file.filename, allow_shrink=allow_shrink
             )
         except _UnusableCsvError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+            return _scryfall_error(422, "bad_request", exc.details)
         except (ImportShrinkError, WrongListError) as exc:
             return guard_response(exc)
 

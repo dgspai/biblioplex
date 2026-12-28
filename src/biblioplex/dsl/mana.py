@@ -109,7 +109,7 @@ def _accumulate(out: Counter[str], payload: str) -> None:
     """
     if not payload:
         return
-    if payload.isdigit():
+    if payload.isdecimal() and len(payload) < 10:
         out[GENERIC] += int(payload)
         return
     out[payload] += 1

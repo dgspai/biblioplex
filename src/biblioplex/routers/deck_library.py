@@ -27,7 +27,7 @@ from biblioplex.decklist.evaluate import evaluate_deck, for_format
 from biblioplex.decklist.importers import to_decklist
 from biblioplex.decklist.sections import parse_sections
 from biblioplex.decks import service as deck_service
-from biblioplex.errors import ErrorEnvelope
+from biblioplex.errors import ErrorEnvelope, UserError
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.hub import service as hub_service
 from biblioplex.routers.cards import get_read_engine
@@ -335,8 +335,8 @@ def _folder_or_error(raw: str | None) -> tuple[str | None, str | None]:
     """
     try:
         return deck_service.normalize_folder(raw), None
-    except ValueError as exc:
-        return None, str(exc)
+    except UserError as exc:
+        return None, exc.details
 
 
 @router.post(
@@ -560,8 +560,8 @@ async def list_decks(
                 completion=completion,
                 card=str(card) if card else None,
             )
-        except ValueError as exc:
-            return _scryfall_error(422, "bad_request", str(exc))
+        except UserError as exc:
+            return _scryfall_error(422, "bad_request", exc.details)
 
 
 @router.get(
@@ -689,8 +689,8 @@ async def rename_deck_folder(
     try:
         async with engine.begin() as conn:
             moved = await deck_service.rename_folder(conn, req.from_, req.to)
-    except ValueError as exc:
-        return _scryfall_error(422, "bad_request", str(exc))
+    except UserError as exc:
+        return _scryfall_error(422, "bad_request", exc.details)
 
     # Safe to re-normalise unguarded: `rename_folder` already validated
     # both sides above, so an invalid path has 422'd before reaching here.
