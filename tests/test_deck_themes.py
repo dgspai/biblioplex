@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from biblioplex.decklist.themes import commander_tags, telling, theme_ideas
 from biblioplex.dsl.cards_table import CARDS
@@ -109,5 +110,6 @@ def test_creature_abilities_means_creatures_that_have_one() -> None:
 
 
 def test_a_theme_named_like_a_keyword_also_takes_the_cards_that_have_it() -> None:
-    sql = str(compile_theme("double-strike", CARDS).compile(compile_kwargs={"literal_binds": True}))
-    assert "double-strike" in sql and "'Double strike' = ANY" in sql
+    sql = str(compile_theme("double-strike", CARDS).compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "'double-strike'" in sql and "keywords @> " in sql and "'Double strike'" in sql
