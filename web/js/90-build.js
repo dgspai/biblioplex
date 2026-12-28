@@ -864,8 +864,9 @@ ${slotPred === "t:land" ? "" : `<div id="buildTypeChips" class="build-themes"></
       <div class="build-search-q">
         <input type="search" id="bsQ" enterkeyhint="search" aria-label="Search cards" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Search cards">
         <button type="button" class="icon-btn" data-filter-for="bsQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
+        <button type="button" class="btn" id="bsToolsBtn" aria-expanded="false" aria-controls="bsTools">Filters</button>
       </div>
-      <div class="build-search-opts">
+      <div class="build-search-opts" id="bsTools">
         ${slotChk}
         <label><input type="checkbox" id="bsOwned"${on("bsOwned")}> Owned</label>
         <label><input type="checkbox" id="bsWish"${on("bsWish")}> Wishlist</label>
@@ -2091,6 +2092,8 @@ buildPaneEl.addEventListener("input", (e) => {
   }, 200);
 });
 buildPaneEl.addEventListener("click", async (e) => {
+  const tools = e.target.closest("#bsToolsBtn");
+  if (tools) { tools.setAttribute("aria-expanded", String(tools.getAttribute("aria-expanded") !== "true")); return; }
   const named = e.target.closest(".build-dl-name, .cut-name, .cut-vs-name");
   const namedId = named && named.closest("[data-id]")?.dataset.id;
   if (namedId) { openCardDialog(namedId); return; }

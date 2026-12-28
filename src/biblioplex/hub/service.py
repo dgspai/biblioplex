@@ -312,7 +312,7 @@ def _card_views(
             c, c, c["marks"], users,
             a["from"] if a and a["from"] != a["to"] else None,
             [m["deck_id"] for m in a["marks"]] if a else [],
-            into.get(a["key"]) if a else None,
+            into.get(a["key"]) if a else held.get((c["oracle_id"], c["copy"])),
         )
     for a in changes.values():  # what leaves the pool
         deck_id = a["from"]["deck_id"]
@@ -439,7 +439,10 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
         }
         into = {a["key"]: a["to_ready"] for a in full["actions"]}
 
-    to_do = Counter(i for a in (planned or result).actions for i in _deck_ids(a))
+    ticks = draft["ticks"] if draft else {}
+    to_do = Counter(
+        i for a in (planned or result).actions if not ticks.get(a["key"]) for i in _deck_ids(a)
+    )
     held = {d.deck_id: d for d in now.wanted}
     readiness = _readiness(state, now, ready)
     decks = []

@@ -66,7 +66,8 @@ def test_marks_sit_on_the_stencil_spots(tmp_path: Path) -> None:
 
 def _action(name: str, src: tuple[str, str | None], dst: tuple[str, str | None]) -> dict[str, Any]:
     where = lambda w: {"place": w[0], "deck_id": w[1]}  # noqa: E731
-    return {"key": name, "name": name, "from": where(src), "to": where(dst)}
+    return {"key": name, "name": name, "from": where(src), "to": where(dst),
+            "ready_decks": [], "to_ready": None}
 
 
 def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
@@ -76,7 +77,7 @@ def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
         _action("c", ("collection", None), ("shared", None)),
         _action("d", ("shared", None), ("shared", None)),
     ]
-    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubGroups")
+    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubMove") + _fn("_hubGroups")
                 + f"console.log(JSON.stringify(_hubGroups({json.dumps(actions)}, {{ d1: 'Tivit' }})"
                 ".map((g) => [g.title, g.actions.map((a) => a.key)])));")
     assert got == [
@@ -89,13 +90,33 @@ def test_rows_are_grouped_by_from_and_to(tmp_path: Path) -> None:
 def test_a_ready_decks_cards_are_looked_for_in_that_deck(tmp_path: Path) -> None:
     shared, back = ("shared", None), ("collection", None)
     actions = [
-        {**_action("stays", shared, shared), "ready_decks": ["t"], "result": ["t", "e"]},
-        {**_action("leaves", shared, back), "ready_decks": ["t"], "result": []},
-        {**_action("free", shared, shared), "ready_decks": [], "result": ["e"]},
+        {**_action("stays", shared, shared), "ready_decks": ["t"], "to_ready": "t"},
+        {**_action("leaves", shared, back), "ready_decks": ["t"]},
+        {**_action("joins", back, shared), "to_ready": "t"},
+        _action("free", shared, shared),
     ]
-    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubGroups")
+    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubMove") + _fn("_hubGroups")
                 + f"console.log(JSON.stringify(_hubGroups({json.dumps(actions)}, {{ t: 'Tivit' }}).map((g) => g.title)));")
-    assert got == ["Ready · Tivit", "Ready · Tivit → Collection", "Shared"]
+    assert got == ["Ready · Tivit", "Ready · Tivit → Collection", "Collection → Ready · Tivit", "Shared"]
+
+
+def test_a_card_has_one_place_and_does_not_repeat_its_own_deck(tmp_path: Path) -> None:
+    base = {"deck_id": None, "from": None, "ready_decks": [], "to_ready": None}
+    held = {**base, "place": "shared", "ready_decks": ["t"], "to_ready": "t"}
+    solo = {**base, "place": "solo", "deck_id": "t"}
+    rows = [[held, None], [held, "t"], [solo, None], [solo, "t"], [{**base, "place": "missing"}, None],
+            [{**solo, "from": {"place": "collection", "deck_id": None}}, "t"]]
+    got = _node(tmp_path, _fn("_hubPlace") + _fn("_hubMove") + _fn("_hubPlaceText")
+                + f"console.log(JSON.stringify({json.dumps(rows)}.map(([v, own]) => "
+                "_hubPlaceText(v, { t: 'Tivit' }, own))));")
+    assert got == ["Ready · Tivit", "", "Solo · Tivit", "Solo", "Missing", "Collection → Solo · Tivit"]
+
+
+def test_missing_copies_of_a_card_are_one_row(tmp_path: Path) -> None:
+    missing = [{"oracle_id": "i", "name": "Island", "copy": n, "deck_ids": d} for n, d in ((3, ["a"]), (4, ["a", "b"]))]
+    got = _node(tmp_path, "const _hubCardList = (cards) => cards;" + _fn("_hubMissing")
+                + f"console.log(JSON.stringify(_hubMissing({json.dumps(missing)}, {{}})));")
+    assert [(c["copies"], c["deck_ids"]) for c in got] == [(2, ["a", "b"])]
 
 
 def test_a_second_tap_on_a_group_gives_back_the_ticks_made_by_hand(tmp_path: Path) -> None:
@@ -197,7 +218,7 @@ def test_done_waits_for_ticks_and_handles_a_stale_list() -> None:
 
 def test_deck_screen_offers_the_pool_and_warns_before_retiring_a_mark() -> None:
     assert 'id="deckHubBtn"' in DECKS and "_hubDeckButton(" in DECKS
-    assert "mark will be retired" in DECKS
+    assert "_hubDeleteNote(" in DECKS and "mark will be retired" in _fn("_hubDeleteNote")
 
 
 def test_a_large_tick_batch_is_not_sent_keepalive(tmp_path: Path) -> None:
@@ -395,16 +416,17 @@ def test_text_filters_by_name_and_syntax_by_the_servers_matches(tmp_path: Path) 
 def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> None:
     def act(oid: str, src: str, dst: str, deck: str | None = None, result: Any = ()) -> Any:
         return {"oracle_id": oid, "name": oid, "from": {"place": src, "deck_id": deck},
-                "to": {"place": dst, "deck_id": None}, "result": list(result), "marks": []}
+                "to": {"place": dst, "deck_id": None}, "result": list(result), "marks": [], "dropped": [],
+                "ready_decks": ["t"] if oid == "man" else []}
 
     actions = [act("man", "solo", "shared", "t", ["t", "k"]), act("sol", "shared", "shared", None, ["k"]),
                act("isl", "collection", "shared", None, ["t"])]
     got = _node(tmp_path, _fn("_hubActionShown")
                 + f"const a = {json.dumps(actions)};"
                 "console.log(JSON.stringify([{ deck: 't' }, { section: 'solo' }, { section: 'shared' }, "
-                "{ q: 'SO' }].map((f) => a.filter((x) => _hubActionShown(x, f))"
+                "{ q: 'SO' }, { deck: 't', section: 'away' }].map((f) => a.filter((x) => _hubActionShown(x, f))"
                 ".map((x) => x.oracle_id))));")
-    assert got == [["man", "isl"], ["man"], ["man", "sol", "isl"], ["sol"]]
+    assert got == [["man", "isl"], ["man"], ["man", "sol", "isl"], ["sol"], ["isl"]]
 
 
 def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
@@ -425,11 +447,11 @@ def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
 
 def _deck_page(tmp_path: Path, deck: dict[str, Any], ready: list[dict[str, Any]]) -> str:
     base = {"deck_id": "k", "name": "Karn", "state": "marked", "ready": bool(ready), "cards": 83, "update": None,
-            "commanders": [], "spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}, "deleted": False}
+            "commanders": [], "spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}, "deleted": False, "to_do": 0}
     data = {"decks": [{**base, **deck}], "ready": ready, "unresolved": []}
     return _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;"
                  f"const _hubData = {json.dumps(data)}, _hubNames = () => ({{}});"
-                 "const _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
+                 "const _hubBoxed = () => [], _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
                  + "".join(map(_fn, ("_hubButton", "_hubSwitchPick", "_hubReady", "_hubDeckSize", "_hubFold", "_hubDeckHtml")))
                  + "console.log(JSON.stringify(_hubDeckHtml(_hubData.decks[0])));")
 
@@ -439,6 +461,13 @@ def test_a_ready_deck_says_what_it_holds_and_can_take_the_rest(tmp_path: Path) -
     assert "83 of 100 cards" in html and "Complete · 17 cards" in html and "Take apart" in html
     full = _deck_page(tmp_path, {}, [{"deck_id": "k", "cards": 100, "of": 100, "can_add": 0}])
     assert "Complete" not in full and " of " not in full
+
+
+def test_a_deck_with_work_left_leads_with_it(tmp_path: Path) -> None:
+    html = _deck_page(tmp_path, {"to_do": 80}, [])
+    assert "To do 80<" in html and "Build<" in html and html.count("btn--primary") == 1
+    assert html.index("btn--primary") < html.index("To do 80") < html.index("Build<")
+    assert "To do" not in _deck_page(tmp_path, {}, [])
 
 
 def test_a_newer_version_is_offered_on_the_deck(tmp_path: Path) -> None:
@@ -461,11 +490,11 @@ def test_a_solo_stack_is_one_row_to_swap(tmp_path: Path) -> None:
 def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:
     decks = {"t": {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}}
     base = {"oracle_id": "x", "name": "X", "copy": 2, "of": 5, "commander_of": [], "draw": [],
-            "ready_decks": [], "from": None, "deck_id": "t", "place": "solo", "decks": ["t"]}
+            "ready_decks": [], "from": None, "deck_id": "t", "place": "solo", "decks": ["t"], "to_ready": None}
     cards = [{**base, "marks": []}, {**base, "marks": ["t"]}]
     bare, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
-                         + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubPlaceText", "_hubCopies",
+                         + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubMove", "_hubPlaceText", "_hubCopies",
                                              "_hubMeta", "_hubSame", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}))));")

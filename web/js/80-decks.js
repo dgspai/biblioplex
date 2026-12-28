@@ -1550,9 +1550,9 @@ if (deckDetailEl) {
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}/versions/${restore.dataset.version}/restore`, "POST");
         await _loadDeck(_deckSelectedId);
       } else if (delDeck) {
-        const marked = await _hubRetiresMark(_deckSelectedId);
+        const note = await _hubDeleteNote(_deckSelectedId);
         if (!window.confirm("Delete this deck and its entire version history? This cannot be undone."
-          + (marked ? " It is in the Hub pool: its mark will be retired." : ""))) return;
+          + note)) return;
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}`, "DELETE");
         _deckSelectedId = null;
         _deckDetailData = null;
