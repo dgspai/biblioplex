@@ -27,6 +27,15 @@ _LADDER: tuple[tuple[int, dict[str, int], bool], ...] = (
 )
 
 
+def game_changer_limit(target: int | None) -> int | None:
+    """How many game changers a deck may run and stay in its target bracket; None for any."""
+    if target is None:
+        return None
+    over = [least["game_changers"] for rung, least, _ in _LADDER
+            if rung > target and "game_changers" in least]
+    return min(over) - 1 if over else None
+
+
 @dataclass(frozen=True)
 class BracketEstimate:
     bracket: int

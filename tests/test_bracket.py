@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from biblioplex.decklist.bracket import SIGNALS, estimate_bracket
+from biblioplex.decklist.bracket import SIGNALS, estimate_bracket, game_changer_limit
 
 
 @pytest.mark.parametrize(
@@ -52,3 +52,7 @@ def test_low_brackets_say_when_combos_are_not_ingested(
 ) -> None:
     notes = estimate_bracket(counts, 0, combos_enabled=enabled).notes
     assert any("combos signal disabled" in n for n in notes) is noted
+
+
+def test_game_changer_limit_follows_the_ladder() -> None:
+    assert [game_changer_limit(b) for b in (None, 1, 2, 3, 4, 5)] == [None, 0, 0, 3, None, None]

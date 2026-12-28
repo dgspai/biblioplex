@@ -177,6 +177,12 @@ async def _theme_cards(
     return themes
 
 
+async def game_changers(conn: Any, oids: Sequence[str]) -> list[str]:
+    """The game changers among ``oids``, by name."""
+    stmt = select(CARDS.c.name).where(_IN_OIDS, compile_ast(parse("is:gamechanger"), CARDS))
+    return [name for (name, *_) in (await conn.execute(stmt, {"oids": list(oids)})).all()]
+
+
 def _on_theme(themes: Mapping[str, list[str]], scored: Collection[str]) -> set[str]:
     return {n.lower() for t in scored for n in themes.get(t, [])}
 

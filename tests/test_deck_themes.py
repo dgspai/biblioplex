@@ -106,3 +106,8 @@ def test_telling_themes_come_rarest_first() -> None:
 def test_creature_abilities_means_creatures_that_have_one() -> None:
     sql = str(compile_theme("creature abilities", CARDS).compile(compile_kwargs={"literal_binds": True}))
     assert "creature" in sql and "activated-ability" in sql and " AND " in sql
+
+
+def test_a_theme_named_like_a_keyword_also_takes_the_cards_that_have_it() -> None:
+    sql = str(compile_theme("double-strike", CARDS).compile(compile_kwargs={"literal_binds": True}))
+    assert "double-strike" in sql and "'Double strike' = ANY" in sql

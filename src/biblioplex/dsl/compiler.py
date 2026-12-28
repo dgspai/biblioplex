@@ -788,7 +788,9 @@ def compile_theme(theme: str, cards: sa.Table) -> sa.ColumnElement[bool]:
     if value == THEME_ABILITIES:
         return sa.and_(_type_has(cards, "creature"), _compile_otag("activated-ability", cards))
     if value != THEME_DRAW:
-        return _compile_otag(value, cards)
+        # Tagger tags the cards that reward a keyword, not the ones that have it.
+        keyword = value.replace("-", " ").capitalize()
+        return sa.or_(_compile_otag(value, cards), cards.c.keywords.any(keyword))
     text = cards.c.oracle_search
     return sa.and_(
         _compile_otag("draw", cards),
@@ -977,7 +979,17 @@ def _compile_is(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:
         return sa.not_(_compile_in_wishlist(cards))
     if value in ("favorite", "favorites", "fav"):
         return _compile_is_favorite(cards)
+    if value == "hub":
+        return cards.c.oracle_id.in_(sa.text(_IN_HUB_SQL))
     raise UnsupportedOperatorError(f"unsupported is: value: {node.value}")
+
+
+# A copy back in the collection stays in the pool's state only for its ink.
+_IN_HUB_SQL = (
+    "SELECT CAST(c->>'oracle_id' AS uuid) FROM (SELECT DISTINCT ON (pool_id) state "
+    "FROM pool_versions ORDER BY pool_id, version DESC) hub, "
+    "jsonb_array_elements(hub.state->'copies') c WHERE c->>'place' <> 'collection'"
+)
 
 
 def _compile_in_inventory(cards: sa.Table) -> sa.ColumnElement[bool]:
