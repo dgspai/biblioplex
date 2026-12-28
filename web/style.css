@@ -785,7 +785,7 @@ ul.cards .meta .foil { color: var(--accent); }
 .hub-split ul.cards .deck-current { margin-left: 0.35rem; }
 #hubDeckSel, #hubSectionSel { max-width: 200px; text-overflow: ellipsis; }
 :is(#hubTodoBtn, #hubToolsBtn) { cursor: pointer; }
-#hubToolsBtn { display: none; }
+#hubToolsBtn, #bsToolsBtn { display: none; }
 #hubTools { display: contents; }
 #hubTodoBtn[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #hubTodoActions:not([hidden]) { display: inline-flex; gap: var(--sp-1); }
@@ -816,8 +816,8 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 .hub-tick .hub-hit { padding-left: 10px; }
 .hub-hit { position: absolute; inset: 0; display: flex; align-items: center; cursor: pointer; }
 .hub-hit ~ * { position: relative; pointer-events: none; }
-:is(.hub-tick, .hub-row):has(input:checked) { opacity: 0.5; }
-:is(.hub-tick, .hub-row):has(input:checked) .hub-name { text-decoration: line-through; }
+.hub-tick:has(input:checked) { opacity: 0.5; }
+.hub-tick:has(input:checked) .hub-name { text-decoration: line-through; }
 .hub-name { max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; pointer-events: auto; }
 .hub-name:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .hub-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; border-radius: var(--radius-sm); cursor: pointer; }
@@ -852,6 +852,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 .hub-face .hub-under { stroke: #fff; stroke-width: 1.45; }
 .hub-face .hub-halo { stroke: #000; stroke-width: 1.15; }
 .hub-face .hub-ink { stroke: var(--ink); stroke-width: 0.9; }
+.hub-face .other { opacity: 0.3; }
 .hub-face .hub-ring-under { stroke: #fff; stroke-width: 1; }
 .hub-face .hub-ring { stroke: #000; stroke-width: 0.5; stroke-dasharray: 1.6 1; }
 .hub-spot-group { display: flex; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
@@ -874,6 +875,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   padding: 0 var(--sp-3); border-radius: var(--radius-sm); color: var(--fg-muted); cursor: pointer;
 }
 .hub-choices label > span:hover { color: var(--fg); }
+.hub-choices input:disabled + span { opacity: 0.35; cursor: default; }
 .hub-choices input:checked + span { background: var(--bg-hover); color: var(--fg); }
 .hub-choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hub-swatch { width: 16px; height: 16px; border-radius: var(--radius-pill); border: 1px solid var(--fg-muted); }
@@ -915,7 +917,9 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   ul.cards li.hub-tick { padding-left: 46px; }
   .hub-tick .hub-name { margin: -12px 0; }
   #hubCardsForm input[type="search"] { flex: 1 1 calc(100% - 120px); }
-  #hubToolsBtn { display: inline-flex; align-items: center; }
+  #hubToolsBtn, #bsToolsBtn { display: inline-flex; align-items: center; }
+  .build-search-q:has([aria-expanded="false"]) + .build-search-opts { display: none; }
+  .build-search-body:has(:is(#bsOwned, #bsWish, #bsFav, #bsHub):checked) #bsToolsBtn { border-color: var(--accent); }
   #hubToolsBtn.selected { border-color: var(--accent); }
   #hubTools { display: none; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }
   .tools-open #hubTools { display: flex; }

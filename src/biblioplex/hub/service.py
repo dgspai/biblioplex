@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from biblioplex.decks.service import effective_commander
+from biblioplex.dsl.card_list_filter import dsl_error
 from biblioplex.hub import marks, store
 from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, Plan, State, placed, plan, switch
 
@@ -106,11 +107,35 @@ async def _gather(
             {"deck_id": e["deck_id"], "name": name, "copies": qty}
             for name, qty in loaded.unresolved
         ]
+    rest = {c["oracle_id"] for c in state["copies"]} - out.owned.keys()
+    out.owned.update(await store.owned(conn, sorted(rest)))
     return out
 
 
 def _compare(state: State, pool: _Pool, finished: set[str] | None = None) -> Plan:
     return plan(state, pool.wanted, pool.info, pool.owned, finished)
+
+
+async def _renamed(conn: _Connection, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The entries with the names their decks have today; a deleted deck keeps its last one."""
+    out = []
+    for e in entries:
+        meta = await store.get_deck(conn, e["deck_id"])
+        out.append({**e, "name": meta["name"]} if meta else e)
+    return out
+
+
+async def _load_state(conn: _Connection, pool: dict[str, Any]) -> tuple[int, State, _Pool]:
+    """The saved pool without the cards that are no longer owned, and its decks."""
+    version, state = await store.latest_version(conn, pool["id"])
+    state = {**state, "decks": await _renamed(conn, state["decks"])}
+    now = await _gather(conn, state)
+    return version, _compare(state, now, set()).state, now
+
+
+async def _load_draft(conn: _Connection, pool: dict[str, Any]) -> dict[str, Any] | None:
+    draft = await store.get_draft(conn, pool["id"])
+    return {**draft, "added": await _renamed(conn, draft["added"])} if draft else None
 
 
 def _boxed(state: State) -> list[dict[str, Any]]:
@@ -147,6 +172,36 @@ def _holder(
     return [deck_id] if deck_id and (source or {}).get("place") != "collection" else []
 
 
+def _into_ready(
+    actions: list[dict[str, Any]],
+    held: dict[tuple[str, int], str],
+    ready: dict[str, dict[str, Any]],
+    wanted: list[Deck],
+) -> dict[str, str]:
+    """Action key -> the ready deck its card stays in, or goes straight into because it lacks it."""
+    needs = {d.deck_id: Counter(d.cards) - Counter(ready[d.deck_id]["cards"])
+             for d in wanted if d.deck_id in ready}
+    out: dict[str, str] = {}
+    for a in actions:
+        oracle_id = a["oracle_id"]
+        now = _holder(held, a, a["from"])
+        lacking = [d for d, need in needs.items() if need[oracle_id] > 0]
+        deck_id = next((d for d in now or lacking if d in a["result"]), None)
+        if deck_id:
+            out[a["key"]] = deck_id
+            if not now:
+                needs[deck_id][oracle_id] -= 1
+    return out
+
+
+def _work_for(action: dict[str, Any]) -> set[str]:
+    """The decks a card has to be marked for, or has to leave."""
+    decks = {m["deck_id"] for m in action["marks"]} | set(action["dropped"])
+    if action["to"]["place"] == "collection":
+        decks.add(action["from"]["deck_id"])
+    return decks - {None}
+
+
 def _draft_payload(
     version: int,
     draft: dict[str, Any],
@@ -158,8 +213,10 @@ def _draft_payload(
     saved = {d["deck_id"] for d in state["decks"]}
     ticks = draft["ticks"]
     held = _held(state, ready)
+    into = _into_ready(result.actions, held, ready, pool.wanted)
     actions = [
-        {**a, "ready_decks": _holder(held, a, a["from"]), "ticked": bool(ticks.get(a["key"]))}
+        {**a, "ready_decks": _holder(held, a, a["from"]), "to_ready": into.get(a["key"]),
+         "ticked": bool(ticks.get(a["key"]))}
         for a in result.actions
     ]
     names = {oid: card.name for oid, card in pool.info.items()}
@@ -218,6 +275,7 @@ def _card_views(
     planned: Plan | None,
     missing: list[dict[str, Any]],
     ready: dict[str, dict[str, Any]],
+    into: dict[str, str],
 ) -> dict[str, list[dict[str, Any]]]:
     """Every copy of each card as saved, or as the draft will leave it."""
     after = planned.state if planned else state
@@ -229,6 +287,7 @@ def _card_views(
     def view(
         copy: dict[str, Any], where: dict[str, Any], inked: list[str], decks: list[str],
         source: dict[str, Any] | None = None, draw: list[str] | None = None,
+        to_ready: str | None = None,
     ) -> None:
         oracle_id = copy["oracle_id"]
         views.setdefault(oracle_id, []).append({
@@ -243,6 +302,7 @@ def _card_views(
                 i for i in inked if i in current and oracle_id in current[i]["commanders"]
             ],
             "ready_decks": _holder(held, copy, source),
+            "to_ready": to_ready,
         })
 
     for c in _boxed(after):
@@ -252,6 +312,7 @@ def _card_views(
             c, c, c["marks"], users,
             a["from"] if a and a["from"] != a["to"] else None,
             [m["deck_id"] for m in a["marks"]] if a else [],
+            into.get(a["key"]) if a else held.get((c["oracle_id"], c["copy"])),
         )
     for a in changes.values():  # what leaves the pool
         deck_id = a["from"]["deck_id"]
@@ -269,6 +330,9 @@ async def _narrow(
     found = await store.matching_cards(conn, q, list(views))
     if found is None:
         found = {o for o in views if q.lower() in names.get(o, "").lower()}
+        error = None if found else dsl_error(q)
+        if error:
+            raise HubError(422, error)
     return {o: v for o, v in views.items() if o in found}
 
 
@@ -299,15 +363,20 @@ def _readiness(state: State, pool: _Pool, ready: dict[str, dict[str, Any]]) -> d
     return out
 
 
+def _finished(cards: int, deck_format: str | None) -> bool:
+    return cards == 100 if deck_format in (None, "commander") else cards >= 60
+
+
 async def candidates(conn: _Connection) -> list[dict[str, Any]]:
-    """Decks that could join the pool, with how many of their cards it already has."""
+    """Decks that could join the pool, finished ones first, with how many cards it has of each."""
     pool = await store.get_pool(conn)
-    state = (await store.latest_version(conn, pool["id"]))[1] if pool else EMPTY_STATE
+    state = (await _load_state(conn, pool))[1] if pool else EMPTY_STATE
     draft = await store.get_draft(conn, pool["id"]) if pool else None
     taken = {e["deck_id"] for e in state["decks"] if not e["retired"]}
     taken |= {d["deck_id"] for d in draft["added"]} if draft else set()
     have = Counter(c["oracle_id"] for c in _boxed(state))
     decks: dict[str, dict[str, Any]] = {}
+    formats: dict[str, str | None] = {}
     needs: dict[str, Counter[str]] = {}
     for row in await store.deck_cards(conn):
         deck_id = str(row["deck_id"])
@@ -316,6 +385,7 @@ async def candidates(conn: _Connection) -> list[dict[str, Any]]:
         deck = decks.setdefault(deck_id, {
             "deck_id": deck_id, "name": row["deck"], "commander": row["commander"], "cards": 0,
         })
+        formats[deck_id] = row["format"]
         need = needs.setdefault(deck_id, Counter())
         if not row["qty"] or (row["section"] == "sideboard" and row["format"] == "commander"):
             continue
@@ -324,20 +394,21 @@ async def candidates(conn: _Connection) -> list[dict[str, Any]]:
         deck["cards"] += row["qty"]
         if row["oracle_id"]:
             need[str(row["oracle_id"])] += row["qty"]
-    return [{**d, "in_pool": (needs[i] & have).total()} for i, d in decks.items()]
+    out = [{**d, "in_pool": (needs[i] & have).total()} for i, d in decks.items()]
+    return sorted(out, key=lambda d: not _finished(d["cards"], formats[d["deck_id"]]))
 
 
 async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
     """GET /hub. Reads only. `q` narrows `cards` alone."""
     pool = await store.get_pool(conn)
     version, state = 0, EMPTY_STATE
+    now = _Pool([], {}, {}, [])
     draft: dict[str, Any] | None = None
     ready: dict[str, dict[str, Any]] = {}
     if pool:
-        version, state = await store.latest_version(conn, pool["id"])
-        draft = await store.get_draft(conn, pool["id"])
+        version, state, now = await _load_state(conn, pool)
+        draft = await _load_draft(conn, pool)
         ready = await store.get_ready(conn, pool["id"])
-    now = await _gather(conn, state)
     result = _compare(state, now)
 
     names = {**_names(state), **{o: c.name for o, c in now.info.items()}}
@@ -345,6 +416,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
     summary = None
     planned: Plan | None = None
     missing = result.missing
+    into: dict[str, str] = {}
     if draft:
         after = await _gather(conn, state, draft)
         names.update({o: c.name for o, c in after.info.items()})
@@ -365,7 +437,12 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             "retired": draft["retired"],
             **full["summary"],
         }
+        into = {a["key"]: a["to_ready"] for a in full["actions"]}
 
+    ticks = draft["ticks"] if draft else {}
+    to_do = Counter(
+        i for a in (planned or result).actions if not ticks.get(a["key"]) for i in _work_for(a)
+    )
     held = {d.deck_id: d for d in now.wanted}
     readiness = _readiness(state, now, ready)
     decks = []
@@ -392,12 +469,13 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             # Only a retired mark can outlive its deck.
             "deleted": deck_state == "retired" and await store.get_deck(conn, deck_id) is None,
             "cards": cards,
+            "to_do": to_do[deck_id],
             "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in e["commanders"]
             ],
         })
     deck_names = {d["deck_id"]: d["name"] for d in decks}
-    views = _card_views(state, planned, missing, ready)
+    views = _card_views(state, planned, missing, ready, into)
     if q and q.strip() and views:
         views = await _narrow(conn, q.strip(), views, names)
     facts = await store.card_facts(conn, list(views)) if views else {}
@@ -421,9 +499,25 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             for d, r in ready.items()
         ],
         "pending": len(result.actions),
-        "can_undo": version > 0 and not (draft and (draft["added"] or draft["retired"])),
+        "can_undo": pool is not None and await _can_undo(conn, pool, version, draft),
         "draft": summary,
     }
+
+
+async def _can_undo(
+    conn: _Connection, pool: dict[str, Any], version: int, draft: dict[str, Any] | None
+) -> bool:
+    if not version or (draft and (draft["added"] or draft["retired"])):
+        return False
+    before = await store.version_state(conn, pool["id"], version - 1)
+    return not await _deleted(conn, before)
+
+
+async def _deleted(conn: _Connection, state: State) -> list[dict[str, Any]]:
+    return [
+        e for e in state["decks"]
+        if not e["retired"] and await store.get_deck(conn, e["deck_id"]) is None
+    ]
 
 
 async def set_colours(
@@ -439,10 +533,10 @@ async def set_colours(
 
 async def read_draft(conn: _Connection) -> dict[str, Any]:
     pool = await store.get_pool(conn)
-    draft = await store.get_draft(conn, pool["id"]) if pool else None
+    draft = await _load_draft(conn, pool) if pool else None
     if pool is None or draft is None:
         raise HubError(404, "There is no draft")
-    version, state = await store.latest_version(conn, pool["id"])
+    version, state, _ = await _load_state(conn, pool)
     after = await _gather(conn, state, draft)
     ready = await store.get_ready(conn, pool["id"])
     return _draft_payload(version, draft, after, _compare(state, after), ready, state)
@@ -476,7 +570,7 @@ async def save_draft(
     before: dict[str, dict[str, Any]] = {}
     ticks: dict[str, bool] = {}
     if pool:
-        version, state = await store.latest_version(conn, pool["id"])
+        version, state, _ = await _load_state(conn, pool)
         old = await store.get_draft(conn, pool["id"])
         if old:
             before = {d["deck_id"]: d for d in old["added"]}
@@ -588,11 +682,11 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     """Save the ticked cards as the next version. The others stay as the draft."""
     await store.lock(conn)
     pool = await _require_pool(conn)
-    version, state = await store.latest_version(conn, pool["id"])
+    version, state, _ = await _load_state(conn, pool)
     stale = HubError(409, "The pool changed since this list was made. Reload it.")
     if base_version != version:
         raise stale
-    draft = await store.get_draft(conn, pool["id"])
+    draft = await _load_draft(conn, pool)
     if draft is None:
         raise HubError(404, "There is no draft")
     if draft["base_version"] != version:
@@ -602,20 +696,28 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     finished = {a["key"] for a in actions if draft["ticks"].get(a["key"])}
     if actions and not finished:
         raise HubError(422, "Tick the cards that are finished first")
-    saved = _compare(state, after, finished).state
+    ready = await store.get_ready(conn, pool["id"])
+    # `ready` is what each ready deck held before, for Undo.
+    before = {d: r["cards"] for d, r in ready.items()}
+    saved = {**_compare(state, after, finished).state, "ready": before}
     if not await store.insert_version(conn, pool["id"], version + 1, saved):
         raise stale
     if len(finished) < len(actions):
         await store.save_draft(conn, pool["id"], _rest(version + 1))
     else:
         await store.delete_draft(conn, pool["id"])
-    # A card that left a ready deck is no longer in it.
-    ready = await store.get_ready(conn, pool["id"])
+    # Cards for a ready deck go straight into it; one that left it is no longer in it.
+    was = _held(state, ready)
+    into = _into_ready(actions, was, ready, after.wanted)
+    holds = {d: Counter(cards) for d, cards in before.items()}
+    for a in actions:
+        if a["key"] in finished and a["key"] in into and not _holder(was, a, a["from"]):
+            holds[into[a["key"]]][a["oracle_id"]] += 1
     now: dict[str, Counter[str]] = {d: Counter() for d in ready}
-    for (oracle_id, _), deck_id in _held(saved, ready).items():
+    for (oracle_id, _), deck_id in placed(saved, {d: dict(h) for d, h in holds.items()}).items():
         now[deck_id][oracle_id] += 1
     for deck_id, held in now.items():
-        if held != ready[deck_id]["cards"]:
+        if held != before[deck_id]:
             await store.set_ready(conn, pool["id"], deck_id, dict(held))
     return await overview(conn)
 
@@ -626,10 +728,15 @@ def _rest(version: int, ticks: dict[str, bool] | None = None) -> dict[str, Any]:
 
 
 async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
-    """Take back the last Done: its version goes, and its draft returns with its ticks."""
+    """Take back the last Done: its version goes, and its draft returns with its ticks.
+
+    Decks that are still ready hold again what they held before it.
+    """
     await store.lock(conn)
     pool = await _require_pool(conn)
     version, state = await store.latest_version(conn, pool["id"])
+    held = state.get("ready", {})
+    state = {**state, "decks": await _renamed(conn, state["decks"])}
     if base_version != version:
         raise HubError(409, "The pool changed. Reload it.")
     if not version:
@@ -638,13 +745,14 @@ async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
     if draft and (draft["added"] or draft["retired"]):
         raise HubError(409, "Finish or discard the current changes first")
     before = await store.version_state(conn, pool["id"], version - 1)
+    before = {**before, "decks": await _renamed(conn, before["decks"])}
     old = {e["deck_id"]: e for e in before["decks"]}
     current = {i for i, e in old.items() if not e["retired"]}
     names = {e["deck_id"]: e["name"] for e in state["decks"]}
-    for deck_id in current:
-        if await store.get_deck(conn, deck_id) is None:
-            raise HubError(409, f"{names[deck_id]} was deleted, so this cannot be undone")
-    for deck_id in await store.get_ready(conn, pool["id"]):
+    for e in await _deleted(conn, before):
+        raise HubError(409, f"{e['name']} was deleted, so this cannot be undone")
+    ready = await store.get_ready(conn, pool["id"])
+    for deck_id in ready:
         if deck_id not in current:
             raise HubError(409, f"Take {names[deck_id]} apart first")
 
@@ -663,6 +771,8 @@ async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
     back["ticks"].update(draft["ticks"] if draft else {})
     await store.delete_version(conn, pool["id"], version)
     await store.save_draft(conn, pool["id"], back)
+    for deck_id in ready.keys() & held.keys():
+        await store.set_ready(conn, pool["id"], deck_id, held[deck_id])
     return await overview(conn)
 
 
@@ -680,17 +790,16 @@ async def switch_decks(
     if apply:
         await store.lock(conn)
     pool = await _require_pool(conn)
-    _, state = await store.latest_version(conn, pool["id"])
+    _, state, now = await _load_state(conn, pool)
     ready = await store.get_ready(conn, pool["id"])
-    now = await _gather(conn, state)
     decks = {d.deck_id: d for d in now.wanted}
     for deck_id in (old, new):
         if deck_id is not None and deck_id not in decks:
-            raise HubError(404, f"Deck {deck_id} is not marked in the pool")
+            raise HubError(404, "That deck is not marked in the pool")
     if old is not None and old not in ready:
-        raise HubError(409, f"Deck {old} is not ready")
+        raise HubError(409, f"{decks[old].name} is not ready")
     if old is not None and new is not None and new in ready:
-        raise HubError(409, f"Deck {new} is already ready")
+        raise HubError(409, f"{decks[new].name} is already ready")
     completing = new is not None and new in ready
     if new is not None:
         draft = await store.get_draft(conn, pool["id"])
@@ -724,9 +833,12 @@ async def retire_deleted_deck(conn: _Connection, deck_id: str) -> None:
     pool = await store.get_pool(conn)
     if pool is None:
         return
-    version, state = await store.latest_version(conn, pool["id"])
+    version, state, _ = await _load_state(conn, pool)
     draft = await store.get_draft(conn, pool["id"])
-    if any(e["deck_id"] == deck_id and not e["retired"] for e in state["decks"]):
+    entry = next((e for e in state["decks"] if e["deck_id"] == deck_id), None)
+    if entry and deck_id in await store.get_ready(conn, pool["id"]):
+        raise HubError(409, f"Take {entry['name']} apart first")
+    if entry and not entry["retired"]:
         others = await _gather(conn, state, {"added": [], "retired": [deck_id]})
         kept = _compare(state, others, set())
         version += 1
@@ -734,7 +846,6 @@ async def retire_deleted_deck(conn: _Connection, deck_id: str) -> None:
             raise HubError(409, "The pool changed while the deck was being deleted")
         if kept.actions and not draft:
             draft = _rest(version)
-    await store.delete_ready(conn, pool["id"], deck_id)
     if draft:
         await store.save_draft(conn, pool["id"], {
             **draft,

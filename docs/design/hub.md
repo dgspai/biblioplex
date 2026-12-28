@@ -121,7 +121,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - There can be several pools. The main one opens first.
 - A deck is in one pool or none, and the user picks which decks go in.
 - A sideboard counts as part of the deck, except in Commander, where it is ignored.
-- Deleting a deck that is in a pool warns first, retires its mark, and lists its Solo cards to put away.
+- Deleting a deck that is in a pool warns first, retires its mark, and lists its Solo cards to put away. A ready deck
+  has to be taken apart first, the same as before **Retire**.
+- A deck has the same name everywhere, also after it is renamed.
 
 **Copies**
 
@@ -174,7 +176,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
   what changed in each.
 - A pool has one draft at a time. Discarding it warns first if any card is ticked.
 - **Undo last Done** is for a mistaken **Done**: it removes that version and brings its list back with the ticks. It waits
-  until the current draft is finished or discarded.
+  until the current draft is finished or discarded, and is not offered when a deck it would bring back was deleted.
+  A deck that is still ready holds again what it held before.
 - Going back makes a draft that leads to an earlier version, and **Done** saves it as a new one. Nothing in the history
   is lost. Ink cannot be erased: a deck that leaves this way is retired.
 - Getting rid of one deck is **Retire**, not going back, which would also undo later changes to other decks.
@@ -185,6 +188,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - Several decks can be ready. The Hub shows which cards two of them both need. For each one the user can use another
   copy, replace it, or leave it out.
 - Every list says which of its cards are in a ready deck.
+- When a ready deck gets a new version, **Done** puts its new cards straight into it, unless another ready deck has them.
 
 **To-do lists**
 
@@ -192,6 +196,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - Cards can be ticked while working. Ticks only keep the place; **Done** is what saves them.
 - A card of a ready deck is listed under that deck, because that is where it is.
 - Missing cards do not block **Done**. They stay on the list until a copy is owned.
+- A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then a
+  wrong import can be corrected.
 
 **While building a deck**
 

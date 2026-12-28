@@ -478,7 +478,7 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 
 | Endpoint | Does |
 |---|---|
-| `GET /hub` | The pool, its decks and marks, cards by section, missing, ready decks. Read only. `q` (name text or search syntax) narrows `cards`. |
+| `GET /hub` | The pool, its decks and marks, cards by section, missing, ready decks. Read only. `q` (name text or search syntax) narrows `cards`; 422 when it is mistyped. |
 | `PUT /hub/colours` | `{"scope":"default"\|"pool","colours":[{"name","hex"}]}`, 1 to 12. |
 | `GET /hub/draft` | The draft and its to-do list; 404 without one. |
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
@@ -489,9 +489,9 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `GET /hub/candidates` | Decks that could be added, with `cards` and how many of them are `in_pool`. |
 | `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. `to` a deck that is already ready adds what it still lacks. |
 
-In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position) and `copies`, one entry per real card: `copy` (its number), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of` and `ready_decks`. A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; an action's `result` is the marks it ends with.
+In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position) and `copies`, one entry per real card: `copy` (its number), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of`, `ready_decks` and `to_ready` (the ready deck it is in once the draft is done). A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; an action's `result` is the marks it ends with, and `dropped` the ones that need a new sleeve.
 
-A deck's `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it. A deck's `update` is `{"version","cards"}` when its newer version changes cards: put the deck in the draft's `added` to take it. Each `ready` deck says how many of its cards it holds (`cards`, `of`) and `can_add` now.
+A deck's `to_do` counts the cards it still has to be marked for or has to give up. Its `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it. A deck's `update` is `{"version","cards"}` when its newer version changes cards: put the deck in the draft's `added` to take it. Each `ready` deck says how many of its cards it holds (`cards`, `of`) and `can_add` now.
 
 ### `GET /decks/completion-plan`
 
@@ -624,7 +624,7 @@ Commander and companion cards are counted in the deck: `total_cards` for a 100-c
 
 Grades a saved deck's HEAD decklist against the [`docs/edh-guide.md`](edh-guide.md) template and returns a `summary` plus an ordered list of improvement `tips`. Composes `deck_service.get_deck` + the `/decks/analyze` pipeline on one connection; the tips engine (`src/biblioplex/decklist/evaluate.py`) is a pure function reused by the Decklist wizard.
 
-`summary` carries `total_cards`, `lands`, `nonland`, `curve_peak`, `coverage_pct` (when an inventory is synced) and per-slot `{count, target, delta}`. Each tip is `{code, severity, message}`: `severity` is `warn` for a hard template gap (lands below 38, a functional slot under target) or `info` for curve shaping (off-peak, 5-drop allergy), light plan, and partial ownership. The full `/decks/analyze` payload rides along under `analysis` so a client renders the curve and slot bars without a second call. `404 not_found` for an unknown/malformed id. Auto-registered as MCP tool `evaluate_deck`.
+`summary` carries `total_cards`, `lands`, `nonland`, `curve_peak`, `coverage_pct` (when an inventory is synced) and per-slot `{count, target, delta}`. Each tip is `{code, severity, message}`: `severity` is `warn` for a hard template gap (lands below 38, a functional slot under target) or `info` for curve shaping (off-peak, 5-drop allergy), light plan, and partial ownership. A deck that is not for Commander has no targets and only gets the tips that hold for any format. The full `/decks/analyze` payload rides along under `analysis` so a client renders the curve and slot bars without a second call. `404 not_found` for an unknown/malformed id. Auto-registered as MCP tool `evaluate_deck`.
 
 ```bash
 curl -fsS localhost:8000/decks/$ID/evaluate | jq '{summary, tips}'
@@ -637,6 +637,8 @@ Patches any subset of the fields. Supplying `decklist` appends a version with `s
 ### `DELETE /decks/:id`
 
 Deletes the deck and every version of it (`ON DELETE CASCADE`). Not recoverable.
+
+`409 conflict` while the deck is ready in the Hub: take it apart first.
 
 ### `GET /decks/:id/cards`
 
