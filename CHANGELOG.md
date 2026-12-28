@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.56.0 (2026-12-28)
+
+### Features
+
+- **hub**: Finish in parts, undo, update and complete, plus deck builder fixes
+  ([#92](https://github.com/dgspai/biblioplex/pull/92),
+  [`41bf0a2`](https://github.com/dgspai/biblioplex/commit/41bf0a2e21de87e4ac511109e906f8a459ba6dde))
+
+
 ## v0.55.0 (2026-12-28)
 
 ### Features
