@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.55.0 (2026-12-28)
+
+### Features
+
+- **hub**: Deck list in the Hub, and card locations in the deck builder
+  ([#91](https://github.com/dgspai/biblioplex/pull/91),
+  [`f1c52ea`](https://github.com/dgspai/biblioplex/commit/f1c52ea452346f21b5793ad95a7f759928a641d7))
+
+
 ## v0.54.0 (2026-12-27)
 
 ### Features
