@@ -83,6 +83,20 @@ class FakeStore:
         self.versions[version] = copy.deepcopy(state)
         return True
 
+    async def version_state(self, conn: Any, pool_id: str, version: int) -> Any:
+        return copy.deepcopy(self.versions.get(version, {"decks": [], "copies": []}))
+
+    async def delete_version(self, conn: Any, pool_id: str, version: int) -> None:
+        del self.versions[version]
+
+    async def deck_cards(self, conn: Any) -> Any:
+        out = []
+        for deck_id, d in self.decks.items():
+            _, rows = await self.card_rows(conn, deck_id, d["version"])
+            out += [{**r, "deck_id": deck_id, "deck": d["name"], "format": d["format"],
+                     "commander": d["commander"]} for r in rows]
+        return out
+
     async def get_draft(self, conn: Any, pool_id: str) -> Any:
         return copy.deepcopy(self.draft)
 
@@ -176,8 +190,14 @@ async def put_draft(app: FastAPI, *added: str, retired: tuple[str, ...] = ()) ->
     return resp.json()
 
 
+async def tick(app: FastAPI, *actions: Any) -> None:
+    ticks = {a["key"]: True for a in actions}
+    assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": ticks})).status_code == 200
+
+
 async def done(app: FastAPI, *added: str, retired: tuple[str, ...] = ()) -> Any:
     draft = await put_draft(app, *added, retired=retired)
+    await tick(app, *draft["actions"])
     resp = await call(app, "POST", "/hub/draft/done", {"base_version": draft["base_version"]})
     assert resp.status_code == 200, resp.text
     return resp.json()
@@ -252,7 +272,7 @@ async def test_stale_done_is_a_409(app: FastAPI, fake: FakeStore) -> None:
 async def test_version_key_stops_a_second_simultaneous_save(
     app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await put_draft(app, A)
+    await tick(app, *(await put_draft(app, A))["actions"])
     monkeypatch.setattr(store, "insert_version", AsyncMock(return_value=False))
     resp = await call(app, "POST", "/hub/draft/done", {"base_version": 0})
     assert resp.status_code == 409 and fake.draft is not None
@@ -359,8 +379,7 @@ async def test_switch_builds_takes_apart_and_refuses_bad_requests(
     assert ("Sol Ring", "keep") in {(i["name"], i["action"]) for i in swap["items"]}
     assert list(fake.ready) == [B]
     for bad, status in (
-        ({}, 422), ({"from": B, "to": B}, 422), ({"from": A}, 409), ({"to": B}, 409),
-        ({"to": C}, 404),
+        ({}, 422), ({"from": B, "to": B}, 422), ({"from": A}, 409), ({"to": C}, 404),
     ):
         assert (await call(app, "POST", "/hub/switch", bad)).status_code == status, bad
 
@@ -393,7 +412,7 @@ async def test_deleting_a_pool_deck_retires_it_in_the_same_transaction(
     app.state.read_engine.begin.assert_called_once()
     state = fake.versions[2]
     assert [(d["deck_id"], d["retired"]) for d in state["decks"]] == [(A, True), (B, False)]
-    assert all(c["marks"] for c in state["copies"])  # ink stays, no new copies
+    assert state["copies"] == fake.versions[1]["copies"]  # still in the box until ticked
     assert fake.ready == {} and fake.draft
     assert fake.draft["base_version"] == 2 and fake.draft["retired"] == [B]
     del fake.decks[A]
@@ -406,6 +425,7 @@ def test_hub_routes_are_mcp_tools(app: FastAPI) -> None:
     assert {
         "get_hub", "set_hub_colours", "get_hub_draft", "set_hub_draft", "discard_hub_draft",
         "tick_hub_draft", "complete_hub_draft", "get_hub_switch", "switch_hub_decks",
+        "undo_hub_done", "list_hub_candidates",
     } <= names
 
 
@@ -545,3 +565,152 @@ async def test_cards_can_be_narrowed_by_search_syntax_or_name(
     assert list(syntax["cards"]) == [SOL] and len(everything["cards"]) > 1
     assert [c["name"] for c in name["cards"].values()] == ["Sol Ring"]
     assert syntax["counts"] == everything["counts"]
+
+
+async def finish(app: FastAPI, base_version: int) -> Any:
+    return await call(app, "POST", "/hub/draft/done", {"base_version": base_version})
+
+
+@pytest.mark.asyncio
+async def test_done_saves_the_ticked_cards_and_keeps_the_rest_to_do(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    draft = await put_draft(app, A, B)
+    assert (await finish(app, 0)).status_code == 422 and fake.versions == {}
+    sol = next(a for a in draft["actions"] if a["oracle_id"] == SOL)
+    await tick(app, sol)
+    body = (await finish(app, 0)).json()
+    assert [c["name"] for c in fake.versions[1]["copies"]] == ["Sol Ring"]
+    assert body["draft"]["actions"] == len(draft["actions"]) - 1
+    left = (await call(app, "GET", "/hub/draft")).json()
+    assert left["added"] == left["retired"] == [] and left["base_version"] == 1
+    await tick(app, *left["actions"])
+    body = (await finish(app, 1)).json()
+    assert body["draft"] is None and body["pending"] == 0 and body["counts"]["total"] == 6
+
+
+@pytest.mark.asyncio
+async def test_a_deck_change_with_nothing_to_do_can_be_saved(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    fake.add_deck(C, "Third", "1 Mystery Card\n")
+    await put_draft(app, C)
+    assert (await finish(app, 0)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_undo_brings_the_draft_back_with_its_ticks(app: FastAPI, fake: FakeStore) -> None:
+    draft = await put_draft(app, A, B)
+    sol, *rest = sorted(draft["actions"], key=lambda a: a["oracle_id"] != SOL)
+    await tick(app, sol)
+    assert (await finish(app, 0)).json()["can_undo"] is True
+    await tick(app, rest[0])
+    body = (await call(app, "POST", "/hub/undo", {"base_version": 1})).json()
+    assert body["pool"]["version"] == 0 and body["can_undo"] is False and fake.versions == {}
+    back = (await call(app, "GET", "/hub/draft")).json()
+    mark = lambda d: [(x["deck_id"], x["spot"], x["colour"]) for x in d["added"]]  # noqa: E731
+    assert mark(back) == mark(draft)
+    assert {a["key"] for a in back["actions"] if a["ticked"]} == {sol["key"], rest[0]["key"]}
+
+
+@pytest.mark.asyncio
+async def test_undo_of_a_retire_and_what_it_refuses(app: FastAPI, fake: FakeStore) -> None:
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 0})).status_code == 404
+    await done(app, A, B)
+    await done(app, retired=(A,))
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 1})).status_code == 409
+    await put_draft(app, C)
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 409
+    await call(app, "DELETE", "/hub/draft")
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 200
+    assert fake.draft and fake.draft["retired"] == [A] and list(fake.versions) == [1]
+    await call(app, "DELETE", "/hub/draft")
+    await call(app, "POST", "/hub/switch", {"to": A})
+    refused = await call(app, "POST", "/hub/undo", {"base_version": 1})
+    assert refused.status_code == 409 and "Tivit" in refused.json()["details"]
+
+
+@pytest.mark.asyncio
+async def test_a_new_deck_version_is_offered_and_updates_only_what_changed(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    body = await done(app, A, B)
+    assert [d["update"] for d in body["decks"]] == [None, None]
+    fake.decks[A]["lists"][2] = "Commander\n1 Tivit\n\nDeck\n1 Rift\n3 Snow-Covered Island\n"
+    fake.decks[A]["version"] = 2
+    assert [d["update"] for d in (await hub(app))["decks"]] == [{"version": 2, "cards": 1}, None]
+    draft = await put_draft(app, A)
+    assert {(a["name"], a["new_sleeve"]) for a in draft["actions"]} == {
+        ("Rift", False), ("Sol Ring", True),
+    }
+    assert [d["state"] for d in (await hub(app))["decks"]] == ["marked", "updating"]
+    body = await done(app, A)
+    assert [d["update"] for d in body["decks"]] == [None, None]
+    resp = await call(app, "PUT", "/hub/draft", {"added": [{"deck_id": A}]})
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_ready_deck_says_what_it_holds_and_is_completed(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    await call(app, "POST", "/hub/switch", {"to": B})
+    ready = {r["deck_id"]: (r["cards"], r["of"], r["can_add"]) for r in (await hub(app))["ready"]}
+    assert ready == {A: (5, 5, 0), B: (1, 2, 0)}  # Sol Ring is in A
+    await call(app, "POST", "/hub/switch", {"from": A})
+    [only] = (await hub(app))["ready"]
+    assert (only["cards"], only["of"], only["can_add"]) == (1, 2, 1)
+    more = (await call(app, "POST", "/hub/switch", {"to": B})).json()
+    assert [i["name"] for i in more["items"] if i["action"] == "add"] == ["Sol Ring"]
+    assert (await hub(app))["ready"][0]["cards"] == 2
+
+
+@pytest.mark.asyncio
+async def test_updating_a_ready_deck_leaves_the_new_card_to_add(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    fake.decks[A]["lists"][2] = "Commander\n1 Tivit\n\nDeck\n1 Rift\n3 Snow-Covered Island\n"
+    fake.decks[A]["version"] = 2
+    [ready] = (await done(app, A))["ready"]
+    assert (ready["cards"], ready["of"], ready["can_add"]) == (4, 5, 1)
+    assert SOL not in fake.ready[A]["cards"]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_tells_cards_to_mark_from_missing_ones(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    draft = await put_draft(app, B)
+    await tick(app, next(a for a in draft["actions"] if a["oracle_id"] == AMINATOU))
+    await finish(app, 0)
+    out = (await call(app, "GET", f"/hub/switch?to={B}")).json()
+    assert [(m["name"], m["to_do"]) for m in out["missing"]] == [("Sol Ring", True)]
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_pool_deck_lists_its_solo_cards(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    with patch.object(deck_service, "delete_deck", new=AsyncMock(return_value=True)):
+        assert (await call(app, "DELETE", f"/decks/{A}")).status_code == 200
+    del fake.decks[A]
+    draft = (await call(app, "GET", "/hub/draft")).json()
+    assert [(a["name"], a["to"]["place"]) for a in draft["actions"]] == [
+        ("Snow-Covered Island", "collection")
+    ] * 3
+    # The deck is gone, so there is nothing to go back to.
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_candidates_say_how_much_of_each_deck_the_pool_has(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A)
+    found = (await call(app, "GET", "/hub/candidates")).json()["data"]
+    assert [(d["name"], d["commander"], d["cards"], d["in_pool"]) for d in found] == [
+        ("Aminatou", "Aminatou", 3, 1), ("Spare", None, 2, 0),
+    ]

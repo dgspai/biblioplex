@@ -26,7 +26,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, literal, select, text, union_all
 
 from biblioplex.decklist.partners import can_pair
-from biblioplex.decklist.themes import COMMANDER_TAGS_SQL, commander_tags, theme_ideas
+from biblioplex.decklist.themes import (
+    COMMANDER_TAGS_SQL,
+    REWARDED_KEYWORDS_SQL,
+    commander_tags,
+    theme_ideas,
+)
 from biblioplex.dsl.cards_table import CARDS
 from biblioplex.dsl.compiler import compile_ast, compile_theme
 from biblioplex.dsl.parser import parse
@@ -253,7 +258,7 @@ async def commander_partners(
     summary="Deck themes a commander suggests",
     description=(
         "Card types the commander names, `creature abilities` when it gains or discounts them, "
-        "`draw on any turn` when it counts draws, then its "
+        "`draw on any turn` when it counts draws, keywords it rewards (`proliferate`), then its "
         "oracle tags, rarest first, near-identical tags folded into one; a theme most of the "
         "pool carries is left out. `owned` and `total` "
         "count the Commander-legal cards in its colours. Pass a `theme` to `focus` on "
@@ -269,10 +274,13 @@ async def commander_themes(
         found = await _resolve_commanders(conn, name)
         if isinstance(found, JSONResponse):
             return found
-        rows = await conn.execute(
-            text(COMMANDER_TAGS_SQL), {"cmds": [str(c.oracle_id) for c in found]}
+        cmds = {"cmds": [str(c.oracle_id) for c in found]}
+        rows = await conn.execute(text(COMMANDER_TAGS_SQL), cmds)
+        rewarded = await conn.execute(text(REWARDED_KEYWORDS_SQL), cmds)
+        ideas = theme_ideas(
+            [c.oracle_search for c in found], commander_tags(rows.all()),
+            keywords=[r.keyword for r in rewarded.all()],
         )
-        ideas = theme_ideas([c.oracle_search for c in found], commander_tags(rows.all()))
         useful = await _telling_themes(conn, ideas, _union_ci(found))
         ideas = [t for t in ideas if t in useful]
         if not ideas:

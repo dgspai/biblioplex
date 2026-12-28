@@ -96,3 +96,12 @@ def test_unowned_but_wanted_composes(cards_table: sa.Table) -> None:
     sql = str(compile_ast(ast, cards_table).compile(compile_kwargs={"literal_binds": True}))
     assert "inventory" in sql.lower()
     assert "wishlist" in sql.lower()
+
+
+def test_is_hub_reads_the_latest_pool_version() -> None:
+    from biblioplex.dsl.cards_table import CARDS
+    from biblioplex.dsl.compiler import compile_ast
+    from biblioplex.dsl.parser import parse
+
+    sql = str(compile_ast(parse("is:hub"), CARDS))
+    assert "cards.oracle_id IN (SELECT" in sql and "ORDER BY pool_id, version DESC" in sql

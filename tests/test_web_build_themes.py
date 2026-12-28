@@ -124,14 +124,15 @@ def test_enter_in_find_a_theme_picks_the_exact_words_then_the_first_match(tmp_pa
         "const _PLAIN_THEMES = []; let _buildThemeTimer = null; const out = [];\n"
         "const $ = () => ({}); const _addTheme = async (t) => out.push(t);\n"
         "const field = (value) => ({ value, setCustomValidity: (m) => out.push(m), reportValidity() {} });\n"
-        "const api = async (p) => ({ data: p.includes('zzz') ? [] :"
-        " [{ slug: 'synergy-land-token' }, { slug: 'lands-matter' }] });\n"
+        "const api = async (p) => ({ data: p.includes('zzz') ? [] : p.startsWith('/keywords')"
+        " ? (p.includes('prol') ? [{ keyword: 'Proliferate', count: 108 }] : [])"
+        " : [{ slug: 'synergy-land-token' }, { slug: 'lands-matter' }] });\n"
         + "async " + _fn("_findThemes") + "async " + _fn("_pickTheme")
-        + "(async () => { for (const value of ['lands matter', 'land', 'zzz', ''])"
+        + "(async () => { for (const value of ['lands matter', 'land', 'zzz', '', 'prol'])"
         " await _pickTheme(field(value)); console.log(JSON.stringify(out)); })();"
     )
     got = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
-    assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”"]
+    assert got == ["lands-matter", "synergy-land-token", "No theme called “zzz”", "proliferate"]
 
 
 def test_a_theme_counts_spells_not_lands(tmp_path: Path) -> None:

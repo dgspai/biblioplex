@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
+from biblioplex.decklist.bracket import game_changer_limit
 from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.cuts import suggest_cuts
 from biblioplex.decklist.legality import check_legality
@@ -37,6 +38,7 @@ from ._common import (
     _telling_themes,
     _theme_cards,
     _union_ci,
+    game_changers,
 )
 from .combos import _COMBOS_SUBSET_SQL
 
@@ -71,6 +73,10 @@ class CutsRequest(BaseModel):
         ),
         examples=[["cast from exile", "enchantment"]],
     )
+    bracket: int | None = Field(
+        default=None, ge=1, le=5,
+        description="Target bracket. Game changers past its limit rank as cuts.",
+    )
 
 
 router = APIRouter(prefix="/decks", tags=["decks"])
@@ -86,7 +92,8 @@ router = APIRouter(prefix="/decks", tags=["decks"])
         "until past the land target) most-cuttable first with weighted reasons (slot surplus, "
         "curve, "
         "role count, combo piece, shared tags with the commanders, `focus` "
-        "themes, EDHREC popularity, ownership). Each ranked card's `vs` names "
+        "themes, EDHREC popularity, ownership, game changers past `bracket`). "
+        "Each ranked card's `vs` names "
         "its nearest stronger keeps in the same role and the deciding edge. "
         "`themes` lists the deck cards carrying each `focus` theme. "
         "The ranking plays the cuts out: a role stops counting as surplus once enough "
@@ -138,7 +145,10 @@ async def decklist_cuts(
         lifts: dict[str, tuple[float, str]] = {}
         similar: dict[tuple[str, str], tuple[float, bool]] = {}
         theme_dist: dict[str, float] = {}
+        changers: list[str] = []
         if deck_oids:
+            if body.bracket is not None:
+                changers = await game_changers(conn, deck_oids)
             combo_rows = (
                 await conn.execute(text(_COMBOS_SUBSET_SQL), {"deck_oids": deck_oids})
             ).all()
@@ -214,6 +224,7 @@ async def decklist_cuts(
             }
         )
 
+    limit_gc = game_changer_limit(body.bracket)
     result = suggest_cuts(
         cards=cards,
         counts=t.counts,
@@ -230,6 +241,8 @@ async def decklist_cuts(
         theme_dist=theme_dist,
         land_target=t.land_target,
         trigger=cast_trigger(texts),
+        game_changers=changers,
+        past_bracket=max(0, len(changers) - limit_gc) if limit_gc is not None else 0,
     )
     result["themes"] = {tag: sorted(names) for tag, names in themes.items()}
     result["unresolved"] = unresolved

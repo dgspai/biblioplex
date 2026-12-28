@@ -356,52 +356,55 @@
       <div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize panes" title="Drag to resize"></div>
       <section id="hubSwapDetail" class="split-pane detail-pane" aria-label="Detail"><p class="empty"></p></section>
     </div>
-
-    <dialog id="hubAddDialog" aria-labelledby="hubAddH">
-      <div class="dialog-head">
-        <h2 id="hubAddH">Add decks</h2>
-        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
-      </div>
-      <form id="hubAddForm">
-        <label for="hubAddFilter" class="visually-hidden">Filter decks</label>
-        <input id="hubAddFilter" type="search" placeholder="Filter" autocomplete="off">
-        <div id="hubAddList"></div>
-        <div class="dialog-actions"><button type="submit">Add</button></div>
-      </form>
-    </dialog>
-
-    <dialog id="hubMarkDialog" aria-labelledby="hubMarkH">
-      <div class="dialog-head">
-        <h2 id="hubMarkH"></h2>
-        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
-      </div>
-      <form id="hubMarkForm"></form>
-    </dialog>
   </section>
+
+  <dialog id="hubAddDialog" aria-labelledby="hubAddH">
+    <div class="dialog-head">
+      <h2 id="hubAddH">Add decks</h2>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+    </div>
+    <form id="hubAddForm">
+      <label for="hubAddFilter" class="visually-hidden">Filter decks</label>
+      <input id="hubAddFilter" type="search" placeholder="Filter" autocomplete="off">
+      <div id="hubAddList"></div>
+      <div class="dialog-actions"><button type="submit">Add</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="hubMarkDialog" aria-labelledby="hubMarkH">
+    <div class="dialog-head">
+      <h2 id="hubMarkH"></h2>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">✕</button>
+    </div>
+    <form id="hubMarkForm"></form>
+  </dialog>
 
   <section id="hubCardsPane" aria-label="Hub cards" hidden>
     <form id="hubCardsForm" class="cards-filters inv-search" role="search">
       <label for="hubQ" class="visually-hidden">Filter pool cards</label>
       <input id="hubQ" type="search" placeholder="Filter" autocomplete="off">
-      <button type="button" class="icon-btn" data-filter-for="hubQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
-      <label for="hubDeckSel" class="visually-hidden">Deck</label>
-      <select id="hubDeckSel"></select>
-      <label for="hubSectionSel" class="visually-hidden">Section</label>
-      <select id="hubSectionSel"></select>
+      <button type="button" id="hubToolsBtn" class="btn" data-hub="tools" aria-expanded="false" aria-controls="hubTools">Filters</button>
+      <span id="hubTools">
+        <button type="button" class="icon-btn" data-filter-for="hubQ" aria-label="Advanced filter" title="Advanced filter"><svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
+        <label for="hubDeckSel" class="visually-hidden">Deck</label>
+        <select id="hubDeckSel"></select>
+        <label for="hubSectionSel" class="visually-hidden">Section</label>
+        <select id="hubSectionSel"></select>
+        <label for="hubSort" class="visually-hidden">Sort</label>
+        <select id="hubSort">
+          <option value="name" selected>Name</option>
+          <option value="colour">Colour</option>
+          <option value="type">Type</option>
+          <option value="cmc">Mana value</option>
+          <option value="marks">Marks</option>
+        </select>
+        <label for="hubSortDir" class="visually-hidden">Sort direction</label>
+        <select id="hubSortDir">
+          <option value="asc" selected>↑</option>
+          <option value="desc">↓</option>
+        </select>
+      </span>
       <button type="button" id="hubTodoBtn" class="chip" data-hub="toggle-todo" aria-pressed="false" hidden></button>
-      <label for="hubSort" class="visually-hidden">Sort</label>
-      <select id="hubSort">
-        <option value="name" selected>Name</option>
-        <option value="colour">Colour</option>
-        <option value="type">Type</option>
-        <option value="cmc">Mana value</option>
-        <option value="marks">Marks</option>
-      </select>
-      <label for="hubSortDir" class="visually-hidden">Sort direction</label>
-      <select id="hubSortDir">
-        <option value="asc" selected>↑</option>
-        <option value="desc">↓</option>
-      </select>
       <button type="submit" class="visually-hidden">Filter</button>
       <div id="hubSummary" class="inv-summary" role="status"></div>
       <span id="hubTodoActions" hidden>

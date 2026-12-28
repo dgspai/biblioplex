@@ -28,6 +28,9 @@ _SLOT_NAMES = {
 # ponytail: hand-tuned integer weights; replace with learned weights if real cut
 # history ever exists to fit against.
 _W_SURPLUS = 2
+_SURPLUS_STEP = 4  # a role this many cards past its target weighs one more, up to _W_SURPLUS_MAX
+_W_SURPLUS_MAX = 5
+_W_PAST_BRACKET = 10  # nothing else keeps a deck out of its bracket
 _W_CURVE = 1
 _W_TAPPED = 1
 _W_NO_ROLE = 2
@@ -70,6 +73,13 @@ def _curve_key(cmc: float | None) -> str | None:
     return "6+" if mv >= 6 else str(mv)
 
 
+def _surplus_weight(count: int, target: float) -> int:
+    """0 at or under target; more the further past it, so a lopsided role is cut first."""
+    if count <= target:
+        return 0
+    return min(_W_SURPLUS_MAX, _W_SURPLUS + int(count - target) // _SURPLUS_STEP)
+
+
 def _free_cuts(
     cards: list[dict[str, Any]],
     violations: Iterable[Violation],
@@ -98,7 +108,7 @@ def _free_cuts(
 
 def _reasons(
     card: dict[str, Any],
-    over_slots: Collection[str],
+    over_slots: Mapping[str, int],
     needed_slots: set[str],
     curve_deltas: dict[str, int],
     combo_names: set[str],
@@ -109,17 +119,20 @@ def _reasons(
     far: set[str],
     trigger: CardTest | None,
     lifts: Mapping[str, tuple[float, str]],
+    past_bracket: Collection[str],
 ) -> list[dict[str, Any]]:
     key = card["name"].lower()
     labels = card["labels"]
     out: list[dict[str, Any]] = []
+    if card["name"] in past_bracket:
+        out.append({"code": "bracket", "text": "past bracket", "weight": _W_PAST_BRACKET})
     for lab in labels:
         if lab in over_slots:
             out.append(
                 {
                     "code": "surplus",
                     "text": f"extra {_SLOT_NAMES.get(lab, lab)}",
-                    "weight": _W_SURPLUS,
+                    "weight": over_slots[lab],
                 }
             )
         elif lab in needed_slots:
@@ -247,7 +260,7 @@ def _play_cuts(
     rank: Callable[..., list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     """Rank, cut the free cuts, then cut from the top down to 100, ranking again
-    whenever a role or mana value stops being a surplus. A role is cut below its
+    whenever a role or mana value becomes less of a surplus. A role is cut below its
     target only when no other card is left to cut."""
     counts, curve = dict(counts), dict(curve_deltas)
     by_name = {c["name"]: c for c in cards}
@@ -258,7 +271,8 @@ def _play_cuts(
         for lab in card["labels"]:
             if lab in counts:
                 was, counts[lab] = counts[lab], counts[lab] - n
-                ended |= was > targets.get(lab, 0) >= counts[lab]
+                target = targets.get(lab, 0)
+                ended |= _surplus_weight(was, target) != _surplus_weight(counts[lab], target)
         bucket = None if card["is_land"] else _curve_key(card.get("cost", card.get("cmc")))
         if bucket in curve:
             was = curve[bucket] > 0
@@ -309,6 +323,8 @@ def suggest_cuts(
     trigger: CardTest | None = None,
     land_target: int | None = None,
     lifts: Mapping[str, tuple[float, str]] | None = None,
+    game_changers: Collection[str] = (),
+    past_bracket: int = 0,
 ) -> dict[str, Any]:
     """Free cuts, every role slot, and cards ranked most-cuttable first.
 
@@ -319,7 +335,8 @@ def suggest_cuts(
     by a sorted pair of lowered names, giving (embedding distance, same text);
     ``theme_dist`` by lowered name, giving distance to the nearest commander;
     ``trigger`` tests (type_line, mana value) against the commanders' cast triggers;
-    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger.
+    ``lifts`` by lowered name, giving (synergy boost, reason) for feeding a trigger;
+    ``past_bracket`` of the ``game_changers`` have to go, the weakest ones first.
 
     The ranking plays the cuts out: a role or mana value stops counting as surplus
     once enough of it is cut, so "cut the top N" never digs into a role it filled.
@@ -345,10 +362,12 @@ def suggest_cuts(
 
     played = {c["name"]: c["edhrec_rank"] for c in cards if c.get("edhrec_rank") is not None}
 
+    too_strong: set[str] = set()
+
     def rank(
         pool: list[dict[str, Any]], counts: dict[str, int], curve: dict[str, int]
     ) -> list[dict[str, Any]]:
-        surplus = {s for s, t in targets.items() if counts.get(s, 0) > t}
+        surplus = {s: w for s, t in targets.items() if (w := _surplus_weight(counts.get(s, 0), t))}
         needed = {s for s, t in targets.items() if counts.get(s, 0) <= t}
         rows = [
             {"name": c["name"], "score": sum(r["weight"] for r in reasons), "reasons": reasons}
@@ -356,7 +375,7 @@ def suggest_cuts(
             for reasons in [
                 _reasons(
                     c, surplus, needed, curve, combo_names, missing,
-                    commander_tags, focus_tags, near, far, trigger, lifts or {},
+                    commander_tags, focus_tags, near, far, trigger, lifts or {}, too_strong,
                 )
             ]
         ]
@@ -369,6 +388,10 @@ def suggest_cuts(
     ) -> list[dict[str, Any]]:
         return rank([c for c in pool if lands_over or not c["is_land"]], counts, curve)
 
+    if past_bracket:
+        changers = [c for c in cards if c["name"] in game_changers]
+        weakest = rank(changers, counts, curve_deltas)[:past_bracket]
+        too_strong |= {r["name"] for r in weakest}
     ranked = _play_cuts(cards, flags, over, counts, curve_deltas, targets, rows)
     if land_target is not None and not lands_over:
         ranked += rank([c for c in cards if c["is_land"]], counts, curve_deltas)

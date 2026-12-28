@@ -32,7 +32,7 @@ class _FakeResult:
 def _slim(n: int, name: str, rank: int | None = None, favorite: bool = False) -> Any:
     return SimpleNamespace(id=UUID(int=n), oracle_id=UUID(int=1000 + n), name=name,
                            type_line="Artifact", mana_cost="{3}", predicted_labels=[], cmc=3.0, edhrec_rank=rank, staple=rank is not None,
-                           favorite=favorite, theme_0=name == "Sol Ring", oracle_search="",
+                           favorite=favorite, game_changer=False, theme_0=name == "Sol Ring", oracle_search="",
                            produced_mana=None)
 
 
@@ -53,6 +53,7 @@ class _FakeConn:
         self._finish = [SimpleNamespace(oracle_id=UUID(int=1051), n=2)]
         self.sql: dict[str, str] = {}
         self.carriers = 5  # of a 100-card pool, per theme
+        self.changers = 3  # game changers already in the deck
 
     async def execute(self, stmt: Any, params: Any = None) -> _FakeResult:
         sql = str(stmt)
@@ -62,7 +63,10 @@ class _FakeConn:
             return _FakeResult([SimpleNamespace(oracle_id=UUID(int=1001), color_identity=["R"])])
         if "theme_pool" in sql:
             return _FakeResult([(100, *[self.carriers] * sql.count("FILTER"))])
+        if "cards.raw ->>" in sql and "predicted_labels" not in sql:
+            return _FakeResult([(f"Changer {i}",) for i in range(self.changers)])
         routes = (
+            ("slim", "cards.cmc", SLIM),
             ("synergy", "AS oids", SYNERGY),
             ("finish", "FROM combos", self._finish),
             ("like", "<=>", LIKE),
@@ -70,7 +74,6 @@ class _FakeConn:
             ("raw", "cards.raw", [
                 SimpleNamespace(id=r.id, raw={"id": str(r.id), "name": r.name},
                                 predicted_labels=[], label_scores={}) for r in SLIM]),
-            ("slim", "cards.cmc", SLIM),
         )
         for key, marker, rows in routes:
             if marker in sql:
@@ -232,6 +235,22 @@ async def test_combo_finishers_need_a_combo_bracket(
     r = await _post(app, conn, {"decklist": DECK, "bracket": bracket})
     assert r.status_code == 200
     assert ("finish" in conn.sql) is asked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bracket", "held", "offered"),
+    [(3, 3, False), (3, 2, True), (2, 0, False), (4, 3, True), (None, 9, True)],
+)
+async def test_game_changers_stop_at_the_bracket(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, bracket: int | None, held: int, offered: bool
+) -> None:
+    monkeypatch.setattr(SLIM[0], "game_changer", True)
+    conn = _FakeConn(DECK_ROWS)
+    conn.changers = held
+    r = await _post(app, conn, {"decklist": DECK, "bracket": bracket})
+    names = {c["name"] for s in r.json()["sections"] for c in s["cards"]}
+    assert ("Skirk Prospector" in names) is offered and "Sol Ring" in names
 
 
 def test_recommendations_is_a_readonly_mcp_tool() -> None:

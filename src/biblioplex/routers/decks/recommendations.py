@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from biblioplex.decklist.bracket import game_changer_limit
 from biblioplex.decklist.cast_trigger import cast_trigger
 from biblioplex.decklist.dead_cards import DEAD_TEXT
 from biblioplex.decklist.land_fit import land_synergy
@@ -42,6 +43,7 @@ from ._common import (
     _tally,
     _telling_themes,
     _union_ci,
+    game_changers,
 )
 
 # ponytail: unfiltered HNSW top-40 per deck spell; ~0.5s for 60 seeds. Filtering
@@ -80,6 +82,7 @@ _IN_GOALS = text("cards.oracle_id = ANY(CAST(:goal_oids AS uuid[]))")
 _IN_LIKE = text("cards.id = ANY(CAST(:like_ids AS uuid[]))")
 _IN_IDS = text("cards.id = ANY(CAST(:ids AS uuid[]))")
 _IS_FAVORITE = compile_ast(parse("is:favorite"), CARDS)
+_IS_GAME_CHANGER = compile_ast(parse("is:gamechanger"), CARDS)
 
 RECOMMENDATIONS_LIMIT_MAX = 50
 RECOMMENDATIONS_LIMIT_DEFAULT = 12
@@ -112,7 +115,10 @@ class RecommendationsRequest(BaseModel):
         default=None,
         ge=1,
         le=5,
-        description="Target bracket. Below 4, cards that complete a combo get no lift.",
+        description=(
+            "Target bracket. Below 4, cards that complete a combo get no lift, and a game changer "
+            "past the bracket's limit shows only when nothing else matches."
+        ),
     )
 
 
@@ -219,6 +225,7 @@ async def decklist_recommendations(
             CARDS.c.oracle_search, CARDS.c.produced_mana, CARDS.c.land_profile,
             sa.or_(CARDS.c.id.in_(staples), _BASIC).label("staple"),
             _IS_FAVORITE.label("favorite"),
+            _IS_GAME_CHANGER.label("game_changer"),
             *(clause.label(f"theme_{i}") for i, clause in enumerate(focus)),
             *(clause.label(f"lift_{i}") for i, (_, _, clause) in enumerate(lifts)),
         ).where(
@@ -230,6 +237,12 @@ async def decklist_recommendations(
             "deck_oids": deck_oids, "syn_oids": list(tags.of), "like_ids": list(like),
             "goal_oids": list(finish),
         })).all()
+
+        limit_gc = game_changer_limit(body.bracket)
+        no_more_gc = False
+        if limit_gc is not None:
+            held = await game_changers(conn, deck_oids)
+            no_more_gc = len(held) >= limit_gc
 
         # At target a land is surplus: a spell in its place still fills something.
         deltas = {**t.deltas, "land": 1 if t.counts["land"] >= t.land_target else -1}
@@ -267,7 +280,9 @@ async def decklist_recommendations(
                 combos=finish.get(oid, 0),
                 triggers=trigger(r.type_line or "", r.cmc) if trigger and not is_land else None,
                 lift=lift, lift_reason=lift_reason,
-                dead=DEAD_TEXT.get(_dead_code(r, ci, has_wastes), ""),
+                dead=DEAD_TEXT.get(_dead_code(r, ci, has_wastes), "") or (
+                    f"past bracket {body.bracket}" if no_more_gc and r.game_changer else ""
+                ),
             ))
         ranked = rank_sections(
             candidates, deltas, _curve_deltas(t.curve), max_rank=max_rank, limit=limit

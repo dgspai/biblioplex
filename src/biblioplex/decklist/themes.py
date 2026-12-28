@@ -26,6 +26,13 @@ COMMANDER_TAGS_SQL = (
     "GROUP BY tag HAVING count(*) BETWEEN 10 AND 2000"
 )
 
+# What a "whenever you proliferate" commander wants is proliferate, however rare its own tag.
+REWARDED_KEYWORDS_SQL = (
+    "SELECT DISTINCT lower(kw) AS keyword FROM cards, unnest(keywords) kw WHERE lower(kw) IN "
+    "  (SELECT replace(substr(tag, 9), '-', ' ') FROM oracle_tags "
+    "   WHERE tag LIKE 'synergy-%' AND oracle_id = ANY(CAST(:cmds AS uuid[]))) ORDER BY 1"
+)
+
 _TRIVIA_RE = re.compile(
     r"(intervening-if-clause|group-slug|multiplayer|modal|cda.*|per-(player|opponent)|delayed.*|"
     r"draft-signpost|named-choice|namesake-spell|multi-character-card|meme|say hello.*|"
@@ -33,7 +40,8 @@ _TRIVIA_RE = re.compile(
     r"dnd.*|.*-commander|cycle(-.*)?|alliteration|card-names|naming scheme|(punny|rhyming)-name|"
     r"unique-(?!mechanic).*|same ability, variable effect|variable effect, same ability|"
     r"times-resolved-matters|references[ -](mechanic|keyword)|un-design|commander-tax-evasion|"
-    r"tutor(s|ed)-by-name)"
+    r"tutor(s|ed)-by-name|(double|repeated)[ -](keyword|effect)|mix[ -]and[ -]match|"
+    r"repeatable[ -]dilemma|enters[ -]in[ -]company)"
 )
 
 
@@ -93,18 +101,21 @@ _ABILITIES_RE = re.compile(
 )
 
 
-def theme_ideas(texts: Iterable[str | None], tags: CommanderTags, limit: int = 12) -> list[str]:
-    """Themes to offer: what the commander's text names, then creature types, then its tags."""
+def theme_ideas(
+    texts: Iterable[str | None], tags: CommanderTags, limit: int = 12, keywords: Iterable[str] = ()
+) -> list[str]:
+    """Themes to offer: what the commander's text names or rewards, creature types, its tags."""
     text = "\n".join(t for t in texts if t).lower()
     ideas = [t for t, named in _TYPE_IDEAS.items() if named.search(text)]
     if _ABILITIES_RE.search(text):
         ideas.append(THEME_ABILITIES)
     if _DRAW_COUNT_RE.search(text):
         ideas.append(THEME_DRAW)
+    ideas += keywords
     types = [t for t in tags.head if theme_subtype(t)]
     named = {tags.head[t] for t in types}
     heads = dict.fromkeys(h for h in tags.head.values() if h not in named)
-    return [*ideas, *types, *heads][:limit]
+    return list(dict.fromkeys([*ideas, *types, *heads]))[:limit]
 
 
 def telling(carriers: Mapping[str, int], pool: int) -> list[str]:

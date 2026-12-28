@@ -47,9 +47,11 @@ class _Conn:
             return _Result([AMINATOU] if params["name"] == AMINATOU.name else [])
         if "AS oids" in str(stmt):
             return _Result(TAGS)
+        if "synergy-%" in str(stmt):
+            return _Result([SimpleNamespace(keyword="miracle")])
         if "theme_pool" in str(stmt):
-            return _Result([(100, 20, 1, 9)])
-        return _Result([(2, 1, 9), (0, 5, 20), (1, 0, 0)])  # (idea, owned, total), any order
+            return _Result([(100, 20, 1, 9, 3)])
+        return _Result([(3, 1, 9), (0, 5, 20), (1, 0, 0), (2, 2, 17)])  # (idea, owned, total), any order
 
 
 @pytest.fixture
@@ -68,6 +70,7 @@ async def test_themes_keep_their_order_and_drop_the_empty_ones(ac: AsyncClient) 
     assert r.status_code == 200
     assert r.json()["data"] == [
         {"theme": "enchantment", "owned": 5, "total": 20},
+        {"theme": "miracle", "owned": 2, "total": 17},
         {"theme": "surveil", "owned": 1, "total": 9},
     ]
 

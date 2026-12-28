@@ -85,14 +85,14 @@ Errors: unknown `name` → `404 not_found`.
 
 ### `GET /commanders/themes?name=<card>`
 
-Deck themes a commander suggests: the card types it names, `creature abilities` (creatures with an activated ability) when it gains or discounts them, `draw on any turn` when it counts draws, then its oracle tags, rarest first, with near-identical tags (surveil, mill, peek) folded into one. A theme more than 75% of the spells in its colours carry (artifacts for a colourless commander) is left out: it tells no cards apart. `owned` and `total` count the Commander-legal cards in its colours. Join two partners with ` // `.
+Deck themes a commander suggests: the card types it names, `creature abilities` (creatures with an activated ability) when it gains or discounts them, `draw on any turn` when it counts draws, keywords it rewards (`proliferate`), then its oracle tags, rarest first, with near-identical tags (surveil, mill, peek) folded into one. A theme more than 75% of the spells in its colours carry (artifacts for a colourless commander) is left out: it tells no cards apart. `owned` and `total` count the Commander-legal cards in its colours. Join two partners with ` // `.
 
 ```bash
 curl -fsS 'http://localhost:8000/commanders/themes?name=Aminatou,%20Veil%20Piercer'
 # {"object":"list","data":[{"theme":"enchantment","owned":228,"total":2227}, ...],"has_more":false}
 ```
 
-Pass a theme to `focus` on `/decks/recommendations` or `/decks/cuts`, or search it with `theme:"..."`. Errors: unknown `name` → `422 commander_not_found`.
+A theme named like a keyword also takes the cards that have it. Pass a theme to `focus` on `/decks/recommendations` or `/decks/cuts`, or search it with `theme:"..."`. Errors: unknown `name` → `422 commander_not_found`.
 
 ### `GET /cards/random?q=<optional dsl>`
 
@@ -484,12 +484,14 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
 | `DELETE /hub/draft` | Discard it. |
 | `PATCH /hub/draft/ticks` | `{"ticks":{key:true}}`. |
-| `POST /hub/draft/done` | `{"base_version":n}`; 409 when the pool moved on. |
-| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. |
+| `POST /hub/draft/done` | `{"base_version":n}` saves the ticked cards; the rest stay as the draft. 422 with nothing ticked, 409 when the pool moved on. |
+| `POST /hub/undo` | `{"base_version":n}` takes back the last Done: its draft returns with its ticks. 409 while other changes are planned. |
+| `GET /hub/candidates` | Decks that could be added, with `cards` and how many of them are `in_pool`. |
+| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. `to` a deck that is already ready adds what it still lacks. |
 
 In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position) and `copies`, one entry per real card: `copy` (its number), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of` and `ready_decks`. A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; an action's `result` is the marks it ends with.
 
-A deck's `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it.
+A deck's `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it. A deck's `update` is `{"version","cards"}` when its newer version changes cards: put the deck in the draft's `added` to take it. Each `ready` deck says how many of its cards it holds (`cards`, `of`) and `can_add` now.
 
 ### `GET /decks/completion-plan`
 
@@ -951,7 +953,7 @@ Cards that fit the deck, each with a deterministic **score** (0–100):
 | fit | 30 | +1 per short slot or mana value the card fills, −1 per surplus, clamped to ±2 |
 | popularity | 15 | EDHREC rank, log scale |
 
-`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes: oracle tags (`GET /tags?q=`), card types (`enchantment`), `creature abilities` or `draw on any turn`; one that more than 75% of the playable spells carry lifts nothing. Fit uses what a spell costs with this commander's own discount. A `bracket` below 4 turns off the combo lift. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. A card that does nothing in this deck shows only when nothing else matches, at 0 with the `reason`: `makes no mana here` (Command Tower or Mox Amber with a colourless commander), `finds no land here` (a fetchland for colours the commander lacks) or `discounts nothing here` (Jet Medallion without black). `limit` is per section, `[1, 50]`.
+`score_parts` returns each part on 0–1. Body `{"decklist": "...", "q": "...", "focus": ["synergy-treasure"], "bracket": 4}`; only `decklist` is required. `focus` lists the deck's themes: oracle tags (`GET /tags?q=`), card types (`enchantment`), `creature abilities` or `draw on any turn`; one that more than 75% of the playable spells carry lifts nothing. Fit uses what a spell costs with this commander's own discount. A `bracket` below 4 turns off the combo lift, and game changers past its limit (3 at bracket 3, none below) show only when nothing else matches. `q` is the [search syntax](search-syntax.md) over the candidates (`is:owned pred:ramp`, `t:land`); it defaults to `f:commander id<=<commander colours> -t:land`. Cards already in the deck never come back. Each card lands in one section. Your favorites that match `q` come first in `favorites`, whatever their signals. A card that completes a combo goes to `commander`. Every other card goes by its stronger signal: `commander` (synergy), `similar` (likeness), else `staples` (only the best EDHREC ranks matching `q`). The score itself ignores favorites. Sections are sorted by score, ties by EDHREC rank, then name, and every card carries a short `reason`. A card that does nothing in this deck shows only when nothing else matches, at 0 with the `reason`: `makes no mana here` (Command Tower or Mox Amber with a colourless commander), `finds no land here` (a fetchland for colours the commander lacks) or `discounts nothing here` (Jet Medallion without black). `limit` is per section, `[1, 50]`.
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' \

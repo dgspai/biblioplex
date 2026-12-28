@@ -80,5 +80,7 @@ def test_both_scoreboards_use_it_and_drop_the_hover_title() -> None:
     assert "_SLOT_HELP" not in CHARTS
 
 
-def test_crossing_the_target_is_announced_once() -> None:
-    assert "over(b) && _buildBracket && !over(_buildBracket)" in BUILD
+def test_passing_the_target_shows_in_the_totals_and_moves_nothing() -> None:
+    score = BUILD[BUILD.index("function _renderBuildScoreboard(") :].split("\n}\n")[0]
+    assert "_buildBracket.bracket > _build.bracket" in score
+    assert "Now bracket" not in BUILD

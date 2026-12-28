@@ -148,5 +148,6 @@ def test_the_first_tap_on_a_pick_of_ours_clears_it() -> None:
 
 
 def test_one_colour_lands_read_the_same_in_the_goal_and_the_chip() -> None:
-    assert "_LAND_LABEL[facet] || facet" in _fn(BUILD, "_buildLandGoalsHtml")
+    assert "_landKind(k)" in _fn(BUILD, "_buildLandGoalsHtml")
+    assert "_landKind(k)" in _fn(DECKS, "_renderLandSummary")
     assert 'utility: ["mono"]' in BUILD

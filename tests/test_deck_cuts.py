@@ -320,7 +320,7 @@ def test_vs_never_names_the_cuts_own_surplus_as_the_keeps_edge() -> None:
     # Narset (extra ramp, needed plan, 2 roles) ties Strionic (needed plan); the
     # only difference is Narset's surplus, which says nothing about Strionic.
     cards = [_card("Narset", ["ramp", "plan"]), _card("Strionic", ["plan"])]
-    counts = {"ramp": 20, "plan": 10}
+    counts = {"ramp": 14, "plan": 10}
     out = _run(cards, counts=counts, similar={_pair("Narset", "Strionic"): (0.2, False)})
     narset, strionic = out["ranked"]
     assert narset["name"] == "Narset" and narset["score"] == strionic["score"]
@@ -438,3 +438,24 @@ def test_lands_at_target_are_offered_last_and_never_picked() -> None:
     lands = [_card(f"Land {i}", is_land=True) for i in range(2)]
     out = _run([*lands, _card("Rock", ["ramp"])], land_target=2)
     assert [r["name"] for r in out["ranked"]] == ["Rock", "Land 0", "Land 1"]
+
+
+def test_a_role_far_past_its_target_is_cut_before_a_small_surplus() -> None:
+    draws = [_card(f"Draw {i}", ["card_advantage"]) for i in range(25)]
+    ramps = [_card(f"Ramp {i}", ["ramp"]) for i in range(13)]
+    out = _run(
+        [*draws, *ramps], total=108, counts={"card_advantage": 25, "ramp": 13},
+        focus_tags={c["name"].lower() for c in draws},
+    )
+    assert [r["name"][:4] for r in out["ranked"][:8]].count("Draw") >= 4
+
+
+def test_game_changers_past_the_bracket_lead_the_cuts() -> None:
+    cards = [
+        _card("Strong", ["ramp"], edhrec_rank=5), _card("Weak", ["ramp"]), _card("Filler"),
+    ]
+    out = _run(cards, game_changers=["Strong", "Weak"], past_bracket=1, focus_tags={"strong"})
+    assert out["ranked"][0]["name"] == "Weak"
+    assert "past bracket" in [r["text"] for r in out["ranked"][0]["reasons"]]
+    strong = next(r for r in out["ranked"] if r["name"] == "Strong")
+    assert "bracket" not in {r["code"] for r in strong["reasons"]}
