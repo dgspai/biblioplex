@@ -132,6 +132,10 @@ class FakeStore:
             })
         return decklist, rows
 
+    async def owned(self, conn: Any, oracle_ids: list[str]) -> Any:
+        have = {v[0]: v[3] for v in CATALOGUE.values()}
+        return {o: have[o] for o in oracle_ids}
+
     async def card_facts(self, conn: Any, oracle_ids: list[str]) -> Any:
         return {
             v[0]: {"type_line": v[1], "cmc": 2.0, "colour": len(v[2])}
@@ -382,6 +386,8 @@ async def test_switch_builds_takes_apart_and_refuses_bad_requests(
         ({}, 422), ({"from": B, "to": B}, 422), ({"from": A}, 409), ({"to": C}, 404),
     ):
         assert (await call(app, "POST", "/hub/switch", bad)).status_code == status, bad
+    idle = await call(app, "POST", "/hub/switch", {"from": A})
+    assert idle.json()["details"] == "Tivit is not ready"
 
 
 @pytest.mark.asyncio
@@ -399,25 +405,45 @@ async def test_a_ready_deck_is_taken_apart_before_it_is_retired(
     assert (await call(app, "POST", "/hub/switch", {"to": A})).status_code == 409
 
 
+async def delete_deck(app: FastAPI, fake: FakeStore, deck_id: str) -> Any:
+    with patch.object(deck_service, "delete_deck", new=AsyncMock(return_value=True)) as delete:
+        resp = await call(app, "DELETE", f"/decks/{deck_id}")
+    if resp.status_code == 200:
+        del fake.decks[deck_id]
+    else:
+        delete.assert_not_called()
+    return resp
+
+
 @pytest.mark.asyncio
 async def test_deleting_a_pool_deck_retires_it_in_the_same_transaction(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
     await put_draft(app, C, retired=(B,))
     app.state.read_engine.begin.reset_mock()
-    with patch.object(deck_service, "delete_deck", new=AsyncMock(return_value=True)):
-        assert (await call(app, "DELETE", f"/decks/{A}")).status_code == 200
+    assert (await delete_deck(app, fake, A)).status_code == 200
     app.state.read_engine.begin.assert_called_once()
     state = fake.versions[2]
     assert [(d["deck_id"], d["retired"]) for d in state["decks"]] == [(A, True), (B, False)]
     assert state["copies"] == fake.versions[1]["copies"]  # still in the box until ticked
-    assert fake.ready == {} and fake.draft
+    assert fake.draft
     assert fake.draft["base_version"] == 2 and fake.draft["retired"] == [B]
-    del fake.decks[A]
-    hub = (await call(app, "GET", "/hub")).json()
-    assert hub["decks"][0]["name"] == "Tivit" and hub["decks"][0]["state"] == "retired"
+    first = (await hub(app))["decks"][0]
+    assert first["name"] == "Tivit" and first["state"] == "retired"
+
+
+@pytest.mark.asyncio
+async def test_a_ready_deck_is_taken_apart_before_it_is_deleted(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    refused = await delete_deck(app, fake, A)
+    assert refused.status_code == 409 and "Take Tivit apart" in refused.json()["details"]
+    assert list(fake.versions) == [1] and A in fake.ready
+    await call(app, "POST", "/hub/switch", {"from": A})
+    assert (await delete_deck(app, fake, A)).status_code == 200
 
 
 def test_hub_routes_are_mcp_tools(app: FastAPI) -> None:
@@ -667,17 +693,129 @@ async def test_a_ready_deck_says_what_it_holds_and_is_completed(
     assert (await hub(app))["ready"][0]["cards"] == 2
 
 
+def update_tivit(fake: FakeStore) -> None:
+    fake.decks[A]["lists"][2] = "Commander\n1 Tivit\n\nDeck\n1 Rift\n3 Snow-Covered Island\n"
+    fake.decks[A]["version"] = 2
+
+
 @pytest.mark.asyncio
-async def test_updating_a_ready_deck_leaves_the_new_card_to_add(
+async def test_a_ready_decks_new_cards_go_straight_into_it(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
     await call(app, "POST", "/hub/switch", {"to": A})
-    fake.decks[A]["lists"][2] = "Commander\n1 Tivit\n\nDeck\n1 Rift\n3 Snow-Covered Island\n"
-    fake.decks[A]["version"] = 2
-    [ready] = (await done(app, A))["ready"]
-    assert (ready["cards"], ready["of"], ready["can_add"]) == (4, 5, 1)
+    held = dict(fake.ready[A]["cards"])
+    update_tivit(fake)
+    draft = await put_draft(app, A)
+    assert {a["name"]: (a["ready_decks"], a["to_ready"]) for a in draft["actions"]} == {
+        "Rift": ([], A), "Sol Ring": ([A], None),
+    }
+    [rift] = (await hub(app))["cards"][CATALOGUE["Rift"][0]]["copies"]
+    assert rift["to_ready"] == A
+    body = await done(app, A)
+    [ready] = body["ready"]
+    assert (ready["cards"], ready["of"], ready["can_add"]) == (5, 5, 0)
     assert SOL not in fake.ready[A]["cards"]
+
+    # Undo puts the ready deck back as it was too.
+    await call(app, "POST", "/hub/undo", {"base_version": body["pool"]["version"]})
+    assert fake.ready[A]["cards"] == held
+
+
+@pytest.mark.asyncio
+async def test_undo_leaves_a_deck_apart_that_was_taken_apart_since(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    update_tivit(fake)
+    version = (await done(app, A))["pool"]["version"]
+    await call(app, "POST", "/hub/switch", {"from": A})
+    assert (await call(app, "POST", "/hub/undo", {"base_version": version})).status_code == 200
+    assert fake.ready == {}
+
+
+@pytest.mark.asyncio
+async def test_only_the_ticked_new_cards_are_in_the_ready_deck(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    update_tivit(fake)
+    draft = await put_draft(app, A)
+    await tick(app, *(a for a in draft["actions"] if a["name"] == "Sol Ring"))
+    [ready] = (await finish(app, 1)).json()["ready"]
+    assert (ready["cards"], ready["of"], ready["can_add"]) == (4, 5, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_sold_card_is_missing_everywhere(
+    app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    monkeypatch.setitem(CATALOGUE, "Sol Ring", (SOL, "Artifact", [], 0))
+    body = await hub(app)
+    assert [m["name"] for m in body["missing"]] == ["Sol Ring"] and body["pending"] == 0
+    assert [c["place"] for c in body["cards"][SOL]["copies"]] == ["missing"]
+    assert body["counts"]["shared"] == 0 and body["ready"][0]["cards"] == 4
+    switched = (await call(app, "GET", f"/hub/switch?to={B}")).json()
+    assert [m["name"] for m in switched["missing"]] == ["Sol Ring"]
+    # Found again before the next Done: its ink was never forgotten.
+    monkeypatch.setitem(CATALOGUE, "Sol Ring", (SOL, "Artifact", [], 1))
+    body = await hub(app)
+    assert body["missing"] == [] and body["pending"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_sold_card_no_deck_uses_is_forgotten(
+    app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await done(app, A, B)
+    assert [u["name"] for u in (await done(app, retired=(A, B)))["unused"]] == [
+        "Aminatou", "Sol Ring", "Tivit",
+    ]
+    monkeypatch.setitem(CATALOGUE, "Sol Ring", (SOL, "Artifact", [], 0))
+    assert [u["name"] for u in (await hub(app))["unused"]] == ["Aminatou", "Tivit"]
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_deck_has_its_new_name_everywhere(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    fake.decks[A]["name"] = "Sphinx"
+    assert [d["name"] for d in (await hub(app))["decks"]] == ["Sphinx", "Aminatou"]
+    await call(app, "POST", "/hub/switch", {"to": A})
+    refused = await call(app, "PUT", "/hub/draft", {"retired": [A]})
+    assert refused.json()["details"] == "Take Sphinx apart first"
+    await call(app, "POST", "/hub/undo", {"base_version": 1})
+    assert fake.versions == {1: fake.versions[1]}  # refused: it is ready
+    await call(app, "POST", "/hub/switch", {"from": A})
+    await done(app, retired=(B,))
+    await call(app, "POST", "/hub/undo", {"base_version": 2})
+    assert fake.draft and fake.draft["added"] == []  # a new name is not a new version
+
+
+@pytest.mark.asyncio
+async def test_each_deck_says_how_many_cards_it_has_to_do(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    draft = await put_draft(app, A, B)
+    assert [d["to_do"] for d in (await hub(app))["decks"]] == [5, 2]
+    await tick(app, *(a for a in draft["actions"] if a["oracle_id"] in (SOL, ISLAND)))
+    body = (await finish(app, 0)).json()
+    assert [(d["state"], d["to_do"]) for d in body["decks"]] == [("marked", 1), ("marked", 1)]
+
+
+@pytest.mark.asyncio
+async def test_a_mistyped_search_is_an_error_but_a_name_never_is(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    assert (await call(app, "GET", "/hub?q=t:((")).status_code == 422
+    for name in ("Protection: Red", "rin", "zzz"):
+        assert (await call(app, "GET", f"/hub?q={name}")).status_code == 200, name
 
 
 @pytest.mark.asyncio
@@ -693,15 +831,14 @@ async def test_a_switch_tells_cards_to_mark_from_missing_ones(
 
 @pytest.mark.asyncio
 async def test_deleting_a_pool_deck_lists_its_solo_cards(app: FastAPI, fake: FakeStore) -> None:
-    await done(app, A, B)
-    with patch.object(deck_service, "delete_deck", new=AsyncMock(return_value=True)):
-        assert (await call(app, "DELETE", f"/decks/{A}")).status_code == 200
-    del fake.decks[A]
+    assert (await done(app, A, B))["can_undo"] is True
+    assert (await delete_deck(app, fake, A)).status_code == 200
     draft = (await call(app, "GET", "/hub/draft")).json()
     assert [(a["name"], a["to"]["place"]) for a in draft["actions"]] == [
         ("Snow-Covered Island", "collection")
     ] * 3
     # The deck is gone, so there is nothing to go back to.
+    assert (await hub(app))["can_undo"] is False
     assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 409
 
 
@@ -713,4 +850,15 @@ async def test_candidates_say_how_much_of_each_deck_the_pool_has(
     found = (await call(app, "GET", "/hub/candidates")).json()["data"]
     assert [(d["name"], d["commander"], d["cards"], d["in_pool"]) for d in found] == [
         ("Aminatou", "Aminatou", 3, 1), ("Spare", None, 2, 0),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_finished_decks_are_offered_before_scraps(app: FastAPI, fake: FakeStore) -> None:
+    fake.add_deck(str(uuid.uuid4()), "Shopping", "458 Snow-Covered Island\n")
+    fake.add_deck(str(uuid.uuid4()), "Whole", "1 Tivit\n99 Snow-Covered Island\n")
+    fake.add_deck(str(uuid.uuid4()), "Sixty", "60 Snow-Covered Island\n", format="pauper")
+    found = (await call(app, "GET", "/hub/candidates")).json()["data"]
+    assert [d["name"] for d in found] == [
+        "Whole", "Sixty", "Tivit", "Aminatou", "Spare", "Shopping",
     ]

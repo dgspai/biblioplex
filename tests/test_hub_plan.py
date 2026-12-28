@@ -389,6 +389,22 @@ def test_remembered_ink_goes_when_the_card_is_sold() -> None:
     assert out.actions == [] and [m["oracle_id"] for m in out.missing] == ["rift"]
 
 
+def test_a_sold_card_is_missing_and_nothing_else_moves() -> None:
+    a, b = deck("A", {"sol": 1, "island": 3}), deck("B", {"sol": 1, "island": 2})
+    state = run(EMPTY_STATE, a, b).state
+    out = run(state, a, b, owned={"sol": 0, "island": 2})
+    assert out.actions == [] and copies(out.state, "sol") == []
+    assert [(m["oracle_id"], m["copy"], m["deck_ids"]) for m in out.missing] == [
+        ("island", 3, ["A"]), ("sol", 1, ["A", "B"]),  # the copy fewest decks need goes first
+    ]
+
+
+def test_an_action_names_the_marks_a_new_sleeve_drops() -> None:
+    a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
+    [action] = run(run(EMPTY_STATE, a, b).state, deck("A", {}), b).actions
+    assert action["new_sleeve"] and action["dropped"] == ["A"]
+
+
 def test_cards_in_the_collection_cannot_be_built_with() -> None:
     a = deck("A", {"rift": 1})
     gone = run(run(EMPTY_STATE, a).state).state

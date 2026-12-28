@@ -98,21 +98,22 @@ def _assign(
 
 def _transition(
     record: dict[str, Any] | None, ids: list[str], commander: bool, current: set[str]
-) -> tuple[str, str | None, list[str], list[str], bool]:
-    """One copy: (place, solo deck, marks it ends with, marks to draw, new sleeve).
+) -> tuple[str, str | None, list[str], list[str], list[str]]:
+    """One copy: (place, solo deck, marks it ends with, marks to draw, marks to drop).
 
-    A card back in the collection keeps its ink, so its record stays as long as it has any.
+    Dropping one takes a new sleeve. A card back in the collection keeps its ink, so its record
+    stays as long as it has any.
     """
     old = record["marks"] if record else []
-    sleeve = any(m in current and m not in ids for m in old)
-    ink = [] if sleeve else old
+    dropped = [m for m in old if m in current and m not in ids]
+    ink = [] if dropped else old
     draw = [i for i in ids if i not in ink]
     ends_with = ink + draw
     if len(ids) == 1 and ends_with == ids and not commander:
-        return "solo", ids[0], ends_with, draw, sleeve
+        return "solo", ids[0], ends_with, draw, dropped
     if ids or (ink and record and record["place"] == "shared"):
-        return "shared", None, ends_with, draw, sleeve
-    return "collection", None, ends_with, [], sleeve
+        return "shared", None, ends_with, draw, dropped
+    return "collection", None, ends_with, [], dropped
 
 
 def plan(
@@ -151,9 +152,10 @@ def plan(
         name = name_of(oracle_id)
         need = max((d.cards.get(oracle_id, 0) for d in wanted), default=0)
         have = records.get(oracle_id, [])
-        sold = len(have) - owned.get(oracle_id, len(have))
-        for gone_copy in [r for r in have if r["place"] == "collection"][:max(0, sold)]:
-            have.remove(gone_copy)
+        sold = max(0, len(have) - owned.get(oracle_id, len(have)))
+        have = sorted(have, key=lambda r: (
+            r["place"] != "collection", len(current & set(r["marks"])), -r["copy"]
+        ))[sold:]
 
         users = [
             [d.deck_id for d in wanted if d.cards.get(oracle_id, 0) >= n]
@@ -176,15 +178,15 @@ def plan(
 
         for number, (record, ids) in enumerate(todo, 1):
             commander = any(oracle_id in d.commanders for d in wanted if d.deck_id in ids)
-            place, solo, ends_with, draw, sleeve = _transition(record, ids, commander, current)
+            place, solo, ends_with, draw, dropped = _transition(record, ids, commander, current)
             after = {
                 "oracle_id": oracle_id, "name": name, "copy": number,
                 "place": place, "deck_id": solo, "marks": ends_with,
             } if place != "collection" or ends_with else None
             source = (record["place"], record["deck_id"]) if record else ("collection", None)
-            if source != (place, solo) or draw or sleeve:
+            if source != (place, solo) or draw or dropped:
                 parts = [oracle_id, source[0], source[1] or "", place, solo or ""]
-                parts += [",".join(sorted(draw)), "sleeve" if sleeve else "", str(number)]
+                parts += [",".join(sorted(draw)), "sleeve" if dropped else "", str(number)]
                 if finished is not None and ":".join(parts) not in finished:
                     after = {**record, "copy": number} if record else None
                 actions.append({
@@ -196,7 +198,8 @@ def plan(
                     "from": _where(*source),
                     "to": _where(place, solo),
                     "marks": [marks[m] for m in draw],
-                    "new_sleeve": sleeve,
+                    "new_sleeve": bool(dropped),
+                    "dropped": dropped,
                     "result": ends_with,
                 })
             if after:

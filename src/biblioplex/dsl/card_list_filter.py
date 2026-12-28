@@ -53,6 +53,15 @@ def dsl_where(q: str) -> Any | None:
         return None
 
 
+def dsl_error(q: str) -> str | None:
+    """Why `q` is not valid search syntax, if it looks like some."""
+    try:
+        parse(q)
+    except ParseError as exc:
+        return str(exc)
+    return None
+
+
 def dsl_select(q: str, table: str) -> sa.Select[Any] | None:
     """Oracle ids in `table` matching `q`, or None when `q` is name text."""
     where = dsl_where(q)

@@ -872,10 +872,11 @@ async def update_deck(
         "Removes the deck and every version it has ever had, via "
         "`ON DELETE CASCADE`. This is not recoverable — download any version "
         "worth keeping first. A deck in the Hub is retired there, so its mark "
-        "is not reused. Errors: 404 `not_found`. "
+        "is not reused. Errors: 404 `not_found`; 409 `conflict` while the deck is ready in the "
+        "Hub: take it apart first with `POST /hub/switch`. "
         "Auto-registered as MCP tool `delete_deck`."
     ),
-    responses={404: _ERROR_RESPONSE},
+    responses={404: _ERROR_RESPONSE, 409: _ERROR_RESPONSE},
 )
 async def delete_deck(
     deck_id: str = _FastPath(
@@ -886,9 +887,12 @@ async def delete_deck(
     """Delete a stored deck and every version of it."""
     if not _is_uuid(deck_id):
         return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
-    async with engine.begin() as conn:
-        await hub_service.retire_deleted_deck(conn, deck_id)
-        deleted = await deck_service.delete_deck(conn, deck_id)
+    try:
+        async with engine.begin() as conn:
+            await hub_service.retire_deleted_deck(conn, deck_id)
+            deleted = await deck_service.delete_deck(conn, deck_id)
+    except hub_service.HubError as exc:
+        return _scryfall_error(exc.status, exc.code, exc.details)
     if not deleted:
         return _scryfall_error(404, "not_found", f"No deck with id {deck_id}")
     return {"object": "deck_deleted", "id": deck_id}

@@ -74,7 +74,13 @@ def _str(value: UUID | None) -> str | None:
 @router.get(
     "",
     summary="The pool, its decks, marks and cards",
-    description="Read only. `pool` is null before the first draft. MCP tool `get_hub`.",
+    description=(
+        "Read only. `pool` is null before the first draft. A deck's `to_do` counts the cards it "
+        "still needs work on. A copy is in the first of `ready_decks`, else at `place`; "
+        "`to_ready` is the ready deck the draft puts it in. Cards that are no longer owned are "
+        "`missing`. 422 for a mistyped `q`. MCP tool `get_hub`."
+    ),
+    responses={422: _ERRORS[422]},
 )
 async def get_hub(
     q: str | None = Query(
@@ -88,16 +94,20 @@ async def get_hub(
     engine: _Engine = Depends(get_read_engine),
 ) -> Any:
     """Show the Hub."""
-    async with engine.connect() as conn:
-        return await service.overview(conn, q)
+    try:
+        async with engine.connect() as conn:
+            return await service.overview(conn, q)
+    except service.HubError as exc:
+        return _error(exc)
 
 
 @router.get(
     "/candidates",
     summary="Decks that could join the pool",
     description=(
-        "Every saved deck that is not in the pool, with its commander, its number of `cards` "
-        "and how many of them are already `in_pool`. MCP tool `list_hub_candidates`."
+        "Every saved deck that is not in the pool, finished decks first, with its commander, its "
+        "number of `cards` and how many of them are already `in_pool`. MCP tool "
+        "`list_hub_candidates`."
     ),
 )
 async def list_hub_candidates(engine: _Engine = Depends(get_read_engine)) -> Any:
@@ -131,7 +141,10 @@ async def set_hub_colours(
 @router.get(
     "/draft",
     summary="The draft and its to-do list",
-    description="404 when there is no draft. MCP tool `get_hub_draft`.",
+    description=(
+        "404 when there is no draft. An action's card is in the first of `ready_decks`, else at "
+        "`from`; it goes to the ready deck `to_ready`, else to `to`. MCP tool `get_hub_draft`."
+    ),
     responses=_ERRORS,
 )
 async def get_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
@@ -196,7 +209,8 @@ async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_eng
     "/draft/done",
     summary="Save the ticked cards as the pool's new version",
     description=(
-        "Cards without a tick stay in the draft; 422 when none is ticked. 409 when "
+        "Cards without a tick stay in the draft; 422 when none is ticked. A ticked card with a "
+        "`to_ready` is then in that ready deck. 409 when "
         "`base_version` is no longer current. Returns the Hub. "
         "MCP tool `complete_hub_draft`."
     ),
@@ -215,7 +229,8 @@ async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_
     "/undo",
     summary="Take back the last Done",
     description=(
-        "Removes the pool's last version and restores its draft with the ticks. `base_version` "
+        "Removes the pool's last version and restores its draft with the ticks, and what the "
+        "ready decks held. `base_version` "
         "is that version. 409 while another change is planned, or when a deck in it was "
         "deleted. Returns the Hub. MCP tool `undo_hub_done`."
     ),

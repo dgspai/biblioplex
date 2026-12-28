@@ -231,6 +231,19 @@ async def colour_identities(conn: _Connection, oracle_ids: list[str]) -> dict[st
     return {str(r["oracle_id"]): list(r["color_identity"] or []) for r in rows}
 
 
+async def owned(conn: _Connection, oracle_ids: list[str]) -> dict[str, int]:
+    rows = (
+        await conn.execute(
+            text(
+                "SELECT oracle_id, SUM(quantity) AS n FROM inventory "
+                "WHERE oracle_id = ANY(CAST(:oids AS uuid[])) GROUP BY oracle_id"
+            ),
+            {"oids": oracle_ids},
+        )
+    ).mappings().all()
+    return {**dict.fromkeys(oracle_ids, 0), **{str(r["oracle_id"]): int(r["n"]) for r in rows}}
+
+
 async def card_facts(conn: _Connection, oracle_ids: list[str]) -> dict[str, dict[str, Any]]:
     """What the Hub's card lists sort by."""
     rows = (
