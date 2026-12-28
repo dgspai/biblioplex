@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.57.0 (2026-12-28)
+
+### Features
+
+- **hub**: One clear place, name and next step for every deck and card
+  ([#93](https://github.com/dgspai/biblioplex/pull/93),
+  [`b6a96ab`](https://github.com/dgspai/biblioplex/commit/b6a96ab14d7cce190d19c9b1eb3f5c8bc89dbce6))
+
+
 ## v0.56.0 (2026-12-28)
 
 ### Features
