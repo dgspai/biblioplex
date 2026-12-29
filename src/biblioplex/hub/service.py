@@ -109,7 +109,7 @@ async def _gather(
         loaded = await _load(conn, e["deck_id"], e["deck_version"], meta)
         out.wanted.append(Deck(
             e["deck_id"], e["name"], e["deck_version"], e["spot"], e["stroke"], e["colour"],
-            loaded.cards, tuple(e["commanders"]),
+            loaded.cards, tuple(e["commanders"]), e.get("new_sleeves", False),
         ))
         out.info.update(loaded.info)
         out.owned.update(loaded.owned)
@@ -130,7 +130,7 @@ async def _renamed(conn: _Connection, entries: list[dict[str, Any]]) -> list[dic
     """The entries with the names their decks have today; a deleted deck keeps its last one."""
     out = []
     for e in entries:
-        meta = await store.get_deck(conn, e["deck_id"])
+        meta = await store.get_deck(conn, e.get("mark_of") or e["deck_id"])
         out.append({**e, "name": meta["name"]} if meta else e)
     return out
 
@@ -151,6 +151,18 @@ async def _load_draft(conn: _Connection, pool: dict[str, Any]) -> dict[str, Any]
 def _boxed(state: State) -> list[dict[str, Any]]:
     """The copies in the pool's box: inked ones back in the collection are only remembered."""
     return [c for c in state["copies"] if c["place"] != "collection"]
+
+
+def _inked(state: State, deck_id: str, cards: dict[str, int]) -> int:
+    """The cards of a deck that have its saved mark."""
+    return sum(
+        deck_id in c["marks"] and c["copy"] <= cards.get(c["oracle_id"], 0)
+        for c in _boxed(state)
+    )
+
+
+def _saved_mark(entry: dict[str, Any]) -> dict[str, Any]:
+    return {k: entry[k] for k in ("spot", "stroke", "colour")}
 
 
 def _names(state: State) -> dict[str, str]:
@@ -209,7 +221,6 @@ def _draft_payload(
     ready: dict[str, dict[str, Any]],
     state: State,
 ) -> dict[str, Any]:
-    saved = {d["deck_id"] for d in state["decks"]}
     ticks = draft["ticks"]
     held = _held(state, ready)
     into = _into_ready(result.actions, held, ready, pool.wanted)
@@ -224,7 +235,7 @@ def _draft_payload(
         "base_version": draft["base_version"],
         "stale": draft["base_version"] != version,
         "added": [
-            {**d, "fixed": d["deck_id"] in saved, "commanders": [
+            {**d, "commanders": [
                 {"oracle_id": o, "name": names.get(o, "")} for o in d["commanders"]
             ]}
             for d in draft["added"]
@@ -427,6 +438,11 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
         ] + [(d, "updating" if i in in_pool else "not_marked") for i, d in adding.items()]
         planned = _compare(state, after)
         missing = planned.missing
+        there = {e["deck_id"] for e, _ in entries}
+        entries += [
+            (e, "retired") for e in planned.state["decks"]
+            if e.get("mark_of") and e["deck_id"] not in there
+        ]
         full = _draft_payload(version, draft, after, planned, ready, state)
         summary = {
             "base_version": draft["base_version"],
@@ -443,6 +459,8 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
     )
     held = {d.deck_id: d for d in now.wanted}
     readiness = _readiness(state, now, ready)
+    saved_marks = {e["deck_id"]: _saved_mark(e) for e in state["decks"]}
+    inked = {d.deck_id: _inked(state, d.deck_id, d.cards) for d in (after if draft else now).wanted}
     decks = []
     for e, deck_state in entries:
         deck_id = e["deck_id"]
@@ -458,6 +476,10 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             "spot": e["spot"],
             "stroke": e["stroke"],
             "colour": e["colour"],
+            "saved_mark": saved_marks.get(deck_id),
+            "inked": inked.get(deck_id, 0),
+            "mark_of": e.get("mark_of"),
+            "new_sleeves": e.get("new_sleeves", False),
             "identity": marks.RING[e["spot"] - 1],
             "state": deck_state,
             "ready": deck_id in ready,
@@ -586,23 +608,23 @@ async def save_draft(
             if deck_id in ready:
                 raise HubError(409, f"Take {known[deck_id]['name']} apart first")
 
-    old_marks = {
-        (e["spot"], e["stroke"]): e
-        for e in state["decks"] if e["retired"] and e["deck_id"] not in ids
+    taken = {
+        (e["spot"], e["stroke"]) for e in state["decks"]
+        if not e["retired"] or e["deck_id"] in ids
     }
-    taken = {(e["spot"], e["stroke"]) for e in state["decks"]} - old_marks.keys()
+    old_marks = {
+        at: e for e in state["decks"] if (at := (e["spot"], e["stroke"])) not in taken
+    }
     chosen: dict[str, tuple[int, str]] = {}
     for a in added:
         deck_id, spot, stroke = a["deck_id"], a.get("spot"), a.get("stroke")
         saved = known.get(deck_id)
-        if saved:
-            fixed = (saved["spot"], saved["stroke"], saved["colour"])
-            asked = (spot or fixed[0], stroke or fixed[1], a.get("colour") or fixed[2])
-            if asked != fixed:
-                raise HubError(422, "A saved deck's mark and colour are fixed")
-        elif spot is not None or stroke is not None:
+        if spot is not None or stroke is not None:
             if spot is None or stroke is None:
                 raise HubError(422, "Give both spot and stroke, or neither")
+            if saved and (spot, stroke) == (saved["spot"], saved["stroke"]):
+                chosen[deck_id] = (spot, stroke)
+                continue
             if (spot, stroke) in taken:
                 raise HubError(422, f"Spot {spot} {stroke} is already taken")
             old_deck = old_marks.get((spot, stroke))
@@ -614,6 +636,7 @@ async def save_draft(
             taken.add((spot, stroke))
 
     entries: list[dict[str, Any]] = []
+    asked: list[dict[str, Any]] = []
     used = [e["colour"] for e in state["decks"] if not e["retired"]]
     for a in added:
         deck_id = a["deck_id"]
@@ -621,18 +644,27 @@ async def save_draft(
         if meta is None:
             raise HubError(404, f"No deck with id {deck_id}")
         saved, prior = known.get(deck_id), before.get(deck_id)
-        deck_version = prior["deck_version"] if prior else meta["version"]
-        if saved and not saved["retired"] and deck_version == saved["deck_version"]:
+        in_pool = saved if saved and not saved["retired"] else None
+        last = prior or saved
+        mark = chosen.get(deck_id)
+        colour = a.get("colour") or (last["colour"] if last else None)
+        remarked = in_pool and last and (
+            (mark or (last["spot"], last["stroke"]), colour)
+            != ((in_pool["spot"], in_pool["stroke"]), in_pool["colour"])
+        )
+        deck_version = (
+            prior["deck_version"] if prior
+            else in_pool["deck_version"] if in_pool and remarked else meta["version"]
+        )
+        if in_pool and not remarked and deck_version == in_pool["deck_version"]:
+            if prior:
+                continue  # its mark is back to the saved one
             raise HubError(422, f"{meta['name']} is already up to date in the pool")
         loaded = await _load(conn, deck_id, deck_version, meta)
-        if saved:
-            mark = (saved["spot"], saved["stroke"])
-            colour = saved["colour"]
-        else:
-            if deck_id in chosen:
-                mark = chosen[deck_id]
-            elif prior and (prior["spot"], prior["stroke"]) not in taken:
-                mark = (prior["spot"], prior["stroke"])
+        if mark is None:
+            own = (last["spot"], last["stroke"]) if last else None
+            if own and (own not in taken or (saved and own == (saved["spot"], saved["stroke"]))):
+                mark = own
             else:
                 source = loaded.commanders or tuple(loaded.cards)
                 found = await store.colour_identities(conn, list(source))
@@ -641,15 +673,27 @@ async def save_draft(
                 if suggestion is None:
                     raise HubError(422, "Every mark in the pool has been used. Pick a retired one.")
                 mark = suggestion
-            taken.add(mark)
-            colour = a.get("colour") or (prior["colour"] if prior else None)
-            if mark in old_marks:
-                colour = old_marks[mark]["colour"]
-            elif colour is None:
-                colour = min(colours, key=used.count)
-            elif colour not in colours and not (prior and colour == prior["colour"]):
-                raise HubError(422, "Pick one of the pool's pen colours")
+        taken.add(mark)
+        if mark in old_marks:
+            colour = old_marks[mark]["colour"]
+        elif colour is None:
+            colour = min(colours, key=used.count)
+        elif colour not in colours and colour not in [e["colour"] for e in (prior, saved) if e]:
+            raise HubError(422, "Pick one of the pool's pen colours")
         used.append(colour)
+        asked.append(a)
+        same = prior and mark == (prior["spot"], prior["stroke"]) and colour == prior["colour"]
+        new_sleeves = a["old_ink"] == "sleeve" if a.get("old_ink") else bool(
+            same and prior and prior.get("new_sleeves")
+        )
+        if saved and not a.get("old_ink") and not same and (
+            {"spot": mark[0], "stroke": mark[1], "colour": colour} != _saved_mark(saved)
+        ) and (inked := _inked(state, deck_id, loaded.cards)):
+            cards = "1 card has" if inked == 1 else f"{inked} cards have"
+            raise HubError(409, (
+                f"{cards} the old mark of {meta['name']}. Send `old_ink`: `sleeve` for new "
+                "sleeves, or `keep` to draw the new mark beside it."
+            ))
         entries.append({
             "deck_id": deck_id,
             "name": meta["name"],
@@ -658,15 +702,16 @@ async def save_draft(
             "stroke": mark[1],
             "colour": colour,
             "commanders": prior["commanders"] if prior else sorted(loaded.commanders),
+            **({"new_sleeves": True} if new_sleeves else {}),
         })
 
-    ticks = _still_drawn(ticks, before, entries)
+    ticks = _still_drawn(ticks, {**known, **before}, entries)
     if pool is None:
         pool = await store.create_pool(conn, POOL_NAME, colours)
     draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks}
     await store.save_draft(conn, pool["id"], draft)
     result = await read_draft(conn)
-    for a, e in zip(added, entries, strict=True):
+    for a, e in zip(asked, entries, strict=True):
         deck_id, mark = e["deck_id"], (e["spot"], e["stroke"])
         prior = before.get(deck_id)
         if a.get("reuse") or mark not in old_marks or (

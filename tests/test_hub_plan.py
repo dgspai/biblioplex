@@ -477,6 +477,10 @@ def test_any_order_of_partial_saves_ends_in_the_same_pool() -> None:
             wanted = [random_deck(i) for i in "ABCD" if rng.random() < 0.7]
             if any(d["deck_id"] == "E" for d in state["decks"]):
                 break
+            if wanted and rng.random() < 0.4:  # another mark, with or without new sleeves
+                in_use = {d["spot"] for d in state["decks"] if not d["retired"]}
+                spot = rng.choice(sorted({20, 21, 22, 23, 24} - in_use))
+                wanted[0] = replace(wanted[0], spot=spot, new_sleeves=rng.random() < 0.5)
             used = {d.spot for d in wanted}
             old = [d["spot"] for d in state["decks"] if d["retired"] and d["spot"] not in used]
             if old:  # a new deck with a retired mark
@@ -502,3 +506,60 @@ def test_a_ready_deck_is_completed_with_what_is_free_now() -> None:
     assert [i["oracle_id"] for i in out.items if i["action"] == "add"] == ["sol"]
     assert not [i for i in out.items if i["action"] == "take_out"]
     assert out.held == everything
+
+
+def test_a_changed_mark_is_drawn_beside_the_old_one() -> None:
+    a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
+    state = run(EMPTY_STATE, a, b).state
+    out = run(state, replace(a, spot=9), b)
+    assert moves(out) == [
+        ("sol", 1, "shared", "shared", "A", False), ("rift", 1, "solo:A", "shared", "A", False),
+    ]
+    old = next(d for d in out.state["decks"] if d.get("mark_of"))
+    assert (old["mark_of"], old["spot"], old["retired"]) == ("A", 1, True)
+    assert run(out.state, replace(a, spot=9), b).actions == []
+    # Changing back finds the old ink again: nothing to draw.
+    back = run(out.state, a, b)
+    assert not any(x["marks"] for x in back.actions)
+
+
+def test_a_changed_mark_with_new_sleeves_leaves_no_old_ink() -> None:
+    a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
+    state = run(EMPTY_STATE, a, b).state
+    new = replace(a, spot=9, new_sleeves=True)
+    out = run(state, new, b)
+    assert moves(out) == [
+        ("sol", 1, "shared", "shared", "AB", True), ("rift", 1, "solo:A", "solo:A", "A", True),
+    ]
+    assert not any(d.get("mark_of") for d in out.state["decks"])
+    # The choice holds for the cards left after a partial Done.
+    first = {out.actions[0]["key"]}
+    part = run(state, new, b, finished=first).state
+    assert [(x["oracle_id"], x["new_sleeve"]) for x in run(part, new, b).actions] == [
+        (out.actions[1]["oracle_id"], True)
+    ]
+
+
+def test_another_colour_of_the_same_stroke_needs_new_sleeves() -> None:
+    a = deck("A", {"rift": 1})
+    blue = replace(a, colour={"name": "blue", "hex": "#0000ff"})
+    assert moves(run(run(EMPTY_STATE, a).state, blue)) == [
+        ("rift", 1, "solo:A", "solo:A", "A", True)
+    ]
+
+
+def test_a_changed_mark_without_ink_costs_nothing() -> None:
+    a = deck("A", {"rift": 1})
+    state = run(EMPTY_STATE, a, finished=set()).state
+    out = run(state, replace(a, spot=9))
+    assert moves(out) == [("rift", 1, "collection", "solo:A", "A", False)]
+    assert len(out.state["decks"]) == 1
+
+
+def test_a_ready_deck_keeps_its_cards_while_its_mark_changes() -> None:
+    a, b = deck("A", {"sol": 1, "rift": 1}), deck("B", {"sol": 1})
+    state = run(EMPTY_STATE, a, b).state
+    new = replace(a, spot=9)
+    part = run(state, new, b, finished=set()).state
+    assert placed(part, {"A": {"sol": 1, "rift": 1}}) == {("sol", 1): "A", ("rift", 1): "A"}
+    assert switch(part, None, new, CARDS, {}).held == {"sol": 1, "rift": 1}

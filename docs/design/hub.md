@@ -89,6 +89,20 @@ A draft can hold several added decks. Each card is then handled once, with all i
 A swapped card needs a new sleeve because the deck is still in use, and its mark would bring the wrong card.
 A single other deck keeps its mark, and the card stays in Shared, if the card is that deck's commander.
 
+**Change a mark**
+
+1. **Change mark** on the deck's page opens the same picker. The deck keeps the version it has in the pool.
+2. Cards without the old mark just get the new one. For cards that have it, the user picks:
+
+| Choice | To do |
+|---|---|
+| New sleeve | New inner sleeve with all its current marks. No old ink is left |
+| Draw beside | Add the new mark. The old one stays, so a Solo card now has two marks and moves to Shared |
+
+3. The button shows the cost. The same stroke in another colour always takes new sleeves, because it would be drawn over
+   the old one.
+4. An old mark that stays on cards is treated like a retired one: another deck can take it, and changing back finds it.
+
 **Retire a deck**
 
 1. The cards no other deck uses go back to the collection as they are, from Solo and from Shared, and the Hub remembers
@@ -171,8 +185,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
   They start as red, orange, yellow and violet. Changing the list does not change decks that are already marked.
 - Later, the suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
   It is only a suggestion.
-- Once **Done** is used, a deck's mark and colour are fixed in that pool. Moving to another pool retires the mark in
-  the old one, and keeps the same mark in the new one if it is free there.
+- Moving a deck to another pool retires the mark in the old one, and keeps the same mark in the new one if it is free there.
 
 **Versions**
 
@@ -215,7 +228,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 The Hub has two menus, with the layout of Collection: a list, and the detail of what is selected. There is one pool for
 now, so there is no pool picker.
 
-- **Pools**: the pool and its decks with mark and state. A deck's detail has its mark, its actions and how many cards it
+- **Pools**: the pool and its decks with mark and state. A deck's detail has its mark among the faded ones of the others, its actions and how many cards it
   has in **Shared** and **Solo**. A count opens **Cards** filtered to it. Below is the
   deck's card list by type, one row per real card, and a card opens in **Cards**.
 - **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with

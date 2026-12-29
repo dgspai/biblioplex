@@ -46,6 +46,13 @@ class AddedDeck(BaseModel):
     reuse: bool = Field(
         default=False, description="Take a retired deck's mark although cards need a new sleeve."
     )
+    old_ink: Literal["sleeve", "keep"] | None = Field(
+        default=None,
+        description=(
+            "When a saved deck's mark changes: put cards that have the old one in new sleeves, "
+            "or keep it and draw the new one beside it."
+        ),
+    )
 
 
 class DraftBody(BaseModel):
@@ -166,7 +173,9 @@ async def get_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
         "Takes the whole wanted draft: decks to add and deck ids to retire. Adding a deck that "
         "is already in the pool updates it to its latest version. Omitted spot, stroke and "
         "colour are suggested. A retired deck's mark keeps its colour; 409 when cards would need "
-        "a new sleeve for it, unless `reuse` is true. Deck versions are pinned. Creates the pool "
+        "a new sleeve for it, unless `reuse` is true. A mark sent for a deck in the pool changes "
+        "it and keeps its version; 409 when cards have the old one, unless `old_ink` says what "
+        "to do with them. Deck versions are pinned. Creates the pool "
         "on first use. MCP tool `set_hub_draft`."
     ),
     responses=_ERRORS,

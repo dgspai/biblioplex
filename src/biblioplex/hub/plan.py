@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import NAMESPACE_OID, uuid5
 
 State = dict[str, Any]
 EMPTY_STATE: State = {"decks": [], "copies": []}
@@ -26,6 +27,7 @@ class Deck:
     colour: dict[str, str]
     cards: dict[str, int]
     commanders: tuple[str, ...] = ()
+    new_sleeves: bool = False  # when its mark changed: replace the old ink, or draw beside it
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,35 @@ def _entry(deck: Deck) -> dict[str, Any]:
         "colour": deck.colour,
         "commanders": sorted(deck.commanders),
         "retired": False,
+        **({"new_sleeves": True} if deck.new_sleeves else {}),
+    }
+
+
+def _mark(entry: State) -> tuple[Any, ...]:
+    return entry["spot"], entry["stroke"], entry["colour"]["name"], entry["colour"]["hex"]
+
+
+def _remark(state: State, wanted: list[Deck]) -> State:
+    """A changed mark: the old one stays behind as a retired deck of its own, with its ink."""
+    new = {d.deck_id: d for d in wanted}
+    old: dict[str, dict[str, Any]] = {}
+    for e in state["decks"]:
+        d = new.get(e["deck_id"])
+        if d and _mark(e) != _mark(_entry(d)):
+            old[d.deck_id] = {
+                **e, "deck_id": str(uuid5(NAMESPACE_OID, f"{d.deck_id}:{_mark(e)}")),
+                "mark_of": d.deck_id, "commanders": [], "retired": True,
+                "new_sleeves": d.new_sleeves,
+            }
+    if not old:
+        return state
+    ids = {e["deck_id"] for e in old.values()}
+    return {
+        "decks": [e for e in state["decks"] if e["deck_id"] not in ids] + list(old.values()),
+        "copies": [
+            {**c, "marks": [old[m]["deck_id"] if m in old else m for m in c["marks"]]}
+            for c in state["copies"]
+        ],
     }
 
 
@@ -76,7 +107,7 @@ def _missing(oracle_id: str, name: str, copy: int, deck_ids: list[str]) -> dict[
 
 
 def _assign(
-    records: list[dict[str, Any]], users: list[list[str]], current: set[str]
+    records: list[dict[str, Any]], users: list[list[str]], live: set[str]
 ) -> tuple[list[dict[str, Any] | None], list[dict[str, Any]]]:
     """Give each needed copy an existing physical one: same number first, then best fit."""
     by_number = {r["copy"]: r for r in records}
@@ -86,7 +117,7 @@ def _assign(
         if slots[i] is None and spare:
 
             def fit(r: dict[str, Any], ids: list[str] = ids) -> tuple[int, int, bool]:
-                stale = sum(m in current and m not in ids for m in r["marks"])
+                stale = sum(m in live and m not in ids for m in r["marks"])
                 overlap = len(set(r["marks"]) & set(ids))
                 return stale, -overlap, r["deck_id"] not in ids
 
@@ -98,11 +129,11 @@ def _assign(
 
 def _inherit(state: State, wanted: list[Deck]) -> State:
     """A retired mark given to another deck: its ink is that deck's from now on."""
-    owner = {(d.spot, d.stroke): d.deck_id for d in wanted}
+    owner = {_mark(_entry(d)): d.deck_id for d in wanted}
     heirs = {
         e["deck_id"]: heir for e in state["decks"]
         if e["retired"]
-        and (heir := owner.get((e["spot"], e["stroke"]), e["deck_id"])) != e["deck_id"]
+        and (heir := owner.get(_mark(e), e["deck_id"])) != e["deck_id"]
     }
     if not heirs:
         return state
@@ -125,17 +156,18 @@ def leaving(state: State) -> set[str]:
 
 
 def _transition(
-    record: dict[str, Any] | None, ids: list[str], commander: bool, current: set[str]
+    record: dict[str, Any] | None, ids: list[str], commander: bool, live: set[str]
 ) -> tuple[str, str | None, list[str], list[str], list[str]]:
     """One copy: (place, solo deck, marks it ends with, marks to draw, marks to drop).
 
-    Dropping one takes a new sleeve. A card in the collection keeps its ink, wrong or not, until
+    `live` marks bring the card to a deck, so one that does not use it has to be dropped, and
+    that takes a new sleeve. A card in the collection keeps its ink, wrong or not, until
     a deck needs it again.
     """
     old = record["marks"] if record else []
     if not ids:
         return "collection", None, old, [], []
-    dropped = [m for m in old if m in current and m not in ids]
+    dropped = [m for m in old if m in live and m not in ids]
     ink = [] if dropped else old
     draw = [i for i in ids if i not in ink]
     ends_with = ink + draw
@@ -153,11 +185,17 @@ def plan(
     `finished` holds the keys of the actions already done: the others leave their card as it is.
     """
     current = {d.deck_id for d in wanted}
-    state = _inherit(state, wanted)
+    state = _inherit(_remark(state, wanted), wanted)
     entries = {e["deck_id"]: e for e in state["decks"]}
     for gone in set(entries) - current:
         entries[gone] = {**entries[gone], "retired": True}
     entries.update({d.deck_id: _entry(d) for d in wanted})
+    strokes = {(d.spot, d.stroke) for d in wanted}
+    live = current | {
+        i for i, e in entries.items()
+        if e["retired"] and (e.get("new_sleeves") and e.get("mark_of")
+                             or (e["spot"], e["stroke"]) in strokes)
+    }
     marks = {
         i: {"deck_id": i, "spot": e["spot"], "stroke": e["stroke"], "colour": e["colour"]}
         for i, e in entries.items()
@@ -190,7 +228,7 @@ def plan(
             [d.deck_id for d in wanted if d.cards.get(oracle_id, 0) >= n]
             for n in range(1, need + 1)
         ]
-        slots, spare = _assign(have, users, current)
+        slots, spare = _assign(have, users, live)
         free = max(0, owned.get(oracle_id, 0) - len(have))
         short: list[list[str]] = []
         todo: list[tuple[dict[str, Any] | None, list[str]]] = []
@@ -207,7 +245,7 @@ def plan(
 
         for number, (record, ids) in enumerate(todo, 1):
             commander = any(oracle_id in d.commanders for d in wanted if d.deck_id in ids)
-            place, solo, ends_with, draw, dropped = _transition(record, ids, commander, current)
+            place, solo, ends_with, draw, dropped = _transition(record, ids, commander, live)
             after = {
                 "oracle_id": oracle_id, "name": name, "copy": number,
                 "place": place, "deck_id": solo, "marks": ends_with,
@@ -244,17 +282,23 @@ def plan(
         return (*ends, action["name"].lower(), action["copy"])
 
     actions.sort(key=order)
-    new_state = {"decks": list(entries.values()), "copies": new_copies}
+    inked = {m for c in new_copies for m in c["marks"]}
+    decks = [e for i, e in entries.items() if i in inked or not e.get("mark_of")]
+    new_state = {"decks": decks, "copies": new_copies}
     return Plan(new_state, actions, missing)
 
 
-def _can_use(copy: dict[str, Any], deck_id: str) -> bool:
+def _old_marks(state: State) -> dict[str, str]:
+    return {e["deck_id"]: e["mark_of"] for e in state["decks"] if e.get("mark_of")}
+
+
+def _can_use(copy: dict[str, Any], deck_id: str, old_marks: dict[str, str]) -> bool:
     if copy["place"] == "collection":
         return False
     if copy["place"] == "solo":
         return bool(copy["deck_id"] == deck_id)
     # A Shared copy without marks is a basic land from before they were marked: anyone's.
-    return deck_id in copy["marks"] or not copy["marks"]
+    return not copy["marks"] or deck_id in (old_marks.get(m, m) for m in copy["marks"])
 
 
 def _by_card(state: State) -> dict[str, list[dict[str, Any]]]:
@@ -267,9 +311,10 @@ def _by_card(state: State) -> dict[str, list[dict[str, Any]]]:
 def placed(state: State, ready: dict[str, dict[str, int]]) -> dict[tuple[str, int], str]:
     """Which ready deck holds each copy: (card, copy) -> deck."""
     out: dict[tuple[str, int], str] = {}
+    old_marks = _old_marks(state)
     for oracle_id, copies in _by_card(state).items():
         holders = [(d, held[oracle_id]) for d, held in ready.items() if held.get(oracle_id)]
-        usable = {d: [c["copy"] for c in copies if _can_use(c, d)] for d, _ in holders}
+        usable = {d: [c["copy"] for c in copies if _can_use(c, d, old_marks)] for d, _ in holders}
         # The deck with the fewest copies to choose from goes first.
         for deck_id, n in sorted(holders, key=lambda h: len(usable[h[0]])):
             free = [i for i in usable[deck_id] if (oracle_id, i) not in out]
@@ -290,6 +335,7 @@ def switch(
     """
     where = placed(state, ready)
     pool = _by_card(state)
+    old_marks = _old_marks(state)
     items: list[dict[str, Any]] = []
     held: dict[str, int] = {}
     missing: list[dict[str, Any]] = []
@@ -302,7 +348,7 @@ def switch(
             holder = where.get((c["oracle_id"], c["copy"]))
             return (0 if holder and holder == old else 1 if holder is None else 2), c["copy"]
 
-        usable = [c for c in copies if new and _can_use(c, new.deck_id)]
+        usable = [c for c in copies if new and _can_use(c, new.deck_id, old_marks)]
         chosen = {c["copy"] for c in sorted(usable, key=nearest)[:need]}
         if new:
             missing += [
