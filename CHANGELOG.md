@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.57.1 (2026-12-29)
+
+### Bug Fixes
+
+- **api**: Send only error text we wrote ([#94](https://github.com/dgspai/biblioplex/pull/94),
+  [`f2ba5fd`](https://github.com/dgspai/biblioplex/commit/f2ba5fd7de9de0402ee623b11f81e7d14b30c995))
+
+
 ## v0.57.0 (2026-12-28)
 
 ### Features
