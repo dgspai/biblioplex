@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.58.0 (2026-12-29)
+
+### Features
+
+- **hub**: Choose the mark on add, put retired cards away, reuse retired marks
+  ([#95](https://github.com/dgspai/biblioplex/pull/95),
+  [`93be01f`](https://github.com/dgspai/biblioplex/commit/93be01f8cba89eddb62c7255b66510c98253197d))
+
+
 ## v0.57.1 (2026-12-29)
 
 ### Bug Fixes
