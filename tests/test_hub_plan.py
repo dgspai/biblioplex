@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from dataclasses import replace
 from typing import Any
 
 from biblioplex.hub import marks
@@ -97,10 +98,10 @@ def test_solo_cards_saved_without_ink_are_to_do_once() -> None:
     assert run(out.state, a).actions == []
 
 
-def test_solo_card_its_deck_drops_needs_a_new_sleeve() -> None:
+def test_solo_card_its_deck_drops_goes_back_as_it_is() -> None:
     state = run(EMPTY_STATE, deck("A", {"sol": 1})).state
     gone = run(state, deck("A", {}))
-    assert moves(gone) == [("sol", 1, "solo:A", "collection", "", True)]
+    assert moves(gone) == [("sol", 1, "solo:A", "collection", "", False)]
     moved = run(state, deck("A", {}), deck("B", {"sol": 1}))
     assert moves(moved) == [("sol", 1, "solo:A", "solo:B", "B", True)]
 
@@ -123,12 +124,12 @@ def test_unchanged_decks_give_an_empty_list() -> None:
     assert again.actions == [] and again.state == state
 
 
-def test_card_with_old_ink_stays_shared_and_gets_the_new_mark() -> None:
+def test_card_with_old_ink_goes_to_shared_and_gets_the_new_mark() -> None:
     a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
     retired = run(run(EMPTY_STATE, a, b).state)
-    assert retired.actions == []  # retiring draws nothing
+    assert not any(a["marks"] for a in retired.actions)  # retiring draws nothing
     out = run(retired.state, deck("C", {"sol": 1}))
-    assert moves(out) == [("sol", 1, "shared", "shared", "C", False)]
+    assert moves(out) == [("sol", 1, "collection", "shared", "C", False)]
     assert copies(out.state, "sol") == [(1, "shared", None, "ABC")]
 
 
@@ -170,8 +171,7 @@ def test_two_to_four_to_two_copies_across_retire_and_readd() -> None:
     gone = run(four.state, other)
     assert moves(gone) == [("bolt", 2, "solo:A", "collection", "", False)]
     back = run(gone.state, deck("A", {"bolt": 2}), other)
-    # Two inked copies are no longer used, and their live mark would bring them in.
-    assert moves(back) == [("bolt", 2, "collection", "collection", "", True)]
+    assert moves(back) == []  # the two others wait in the collection with their ink
 
 
 def test_retire_keeps_ink_and_readding_draws_nothing() -> None:
@@ -196,13 +196,13 @@ def test_readd_with_changed_list_needs_a_new_sleeve_without_retired_marks() -> N
     assert copies(out.state, "sol") == [(1, "shared", None, "BC")]
 
 
-def test_new_sleeve_to_the_one_other_deck_or_to_the_collection() -> None:
+def test_new_sleeve_for_the_one_other_deck_but_not_for_the_collection() -> None:
     a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
     both = run(EMPTY_STATE, a, b).state
     one_left = run(run(both, b).state, deck("A", {}), b)
     assert moves(one_left) == [("sol", 1, "shared", "solo:B", "B", True)]
-    none_left = run(run(both).state, deck("A", {}))
-    assert moves(none_left) == [("sol", 1, "shared", "collection", "", True)]
+    none_left = run(run(both, a).state, deck("A", {}))
+    assert moves(none_left) == [("sol", 1, "shared", "collection", "", False)]
 
 
 def test_new_sleeve_keeps_the_mark_of_a_commander() -> None:
@@ -213,11 +213,46 @@ def test_new_sleeve_keeps_the_mark_of_a_commander() -> None:
     assert moves(out) == [("tivit", 1, "shared", "shared", "B", True)]
 
 
-def test_unused_inked_cards_stay_in_shared() -> None:
+def test_cards_no_deck_uses_leave_shared_with_their_ink() -> None:
+    a, b = deck("A", {"sol": 1, "tivit": 1}, ("tivit",)), deck("B", {"sol": 1})
+    both = run(EMPTY_STATE, a, b).state
+    assert moves(run(both, b)) == [("tivit", 1, "shared", "collection", "", False)]
+    out = run(both)
+    assert moves(out) == [
+        ("sol", 1, "shared", "collection", "", False),
+        ("tivit", 1, "shared", "collection", "", False),
+    ]
+    assert copies(out.state, "sol") == [(1, "collection", None, "AB")]
+    assert run(out.state).actions == []
+
+
+def heir(cards: dict[str, int]) -> Deck:
+    """Deck C with the mark of deck A."""
+    return replace(deck("C", cards), spot=1)
+
+
+def test_a_reused_mark_needs_a_sleeve_only_where_it_would_be_wrong() -> None:
+    a, b = deck("A", {"sol": 1, "bolt": 1, "rift": 1, "island": 1}), deck("B", {"sol": 1, "bolt": 1})
+    state = run(run(EMPTY_STATE, a, b).state, b).state
+    out = run(state, b, heir({"bolt": 1, "rift": 1}))
+    assert moves(out) == [
+        ("rift", 1, "collection", "solo:C", "", False),
+        ("sol", 1, "shared", "solo:B", "B", True),
+    ]
+    assert [(d["deck_id"], d["retired"]) for d in out.state["decks"]] == [("B", False), ("C", False)]
+    assert copies(out.state, "bolt") == [(1, "shared", None, "CB")]
+    assert run(out.state, b, heir({"bolt": 1, "rift": 1})).actions == []
+    # Island waits in the collection, and gets its sleeve when a deck brings it back.
+    back = run(out.state, replace(b, cards={"sol": 1, "bolt": 1, "island": 1}),
+               heir({"bolt": 1, "rift": 1}))
+    assert moves(back) == [("island", 1, "collection", "solo:B", "B", True)]
+
+
+def test_a_reused_mark_leaves_cards_that_go_back_to_the_collection() -> None:
     a, b = deck("A", {"sol": 1}), deck("B", {"sol": 1})
-    out = run(run(EMPTY_STATE, a, b).state)
-    assert copies(out.state, "sol") == [(1, "shared", None, "AB")]
-    assert out.actions == []
+    state = run(run(EMPTY_STATE, a, b).state, b).state
+    out = run(state, heir({"rift": 1}))
+    assert ("sol", 1, "shared", "collection", "", False) in moves(out)
 
 
 def test_missing_is_not_saved_and_becomes_work_once_owned() -> None:
@@ -373,13 +408,12 @@ def test_retired_ink_is_remembered_in_the_collection() -> None:
     assert run(gone).actions == []
     # Another deck takes the inked card: both marks, so Shared.
     assert moves(run(gone, b)) == [("rift", 1, "collection", "shared", "B", False)]
-    # A comes back without it: its live mark would bring the wrong card.
+    # A comes back without it: the card needs a new sleeve only once a deck uses it.
     back = run(gone, deck("A", {"bolt": 1}))
-    assert moves(back) == [
-        ("rift", 1, "collection", "collection", "", True),
-        ("bolt", 1, "collection", "solo:A", "", False),
+    assert moves(back) == [("bolt", 1, "collection", "solo:A", "", False)]
+    assert moves(run(back.state, deck("A", {"bolt": 1}), b)) == [
+        ("rift", 1, "collection", "solo:B", "B", True),
     ]
-    assert copies(back.state, "rift") == []
 
 
 def test_remembered_ink_goes_when_the_card_is_sold() -> None:
@@ -439,8 +473,14 @@ def test_any_order_of_partial_saves_ends_in_the_same_pool() -> None:
 
     for _ in range(300):
         state = EMPTY_STATE
-        for _ in range(3):
+        for _ in range(4):
             wanted = [random_deck(i) for i in "ABCD" if rng.random() < 0.7]
+            if any(d["deck_id"] == "E" for d in state["decks"]):
+                break
+            used = {d.spot for d in wanted}
+            old = [d["spot"] for d in state["decks"] if d["retired"] and d["spot"] not in used]
+            if old:  # a new deck with a retired mark
+                wanted.append(replace(random_deck("E"), spot=old[0]))
             full = run(state, *wanted)
             for _ in range(200):
                 todo = run(state, *wanted).actions

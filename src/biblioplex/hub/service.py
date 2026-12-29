@@ -9,7 +9,17 @@ from typing import Any
 from biblioplex.decks.service import effective_commander
 from biblioplex.dsl.card_list_filter import dsl_error
 from biblioplex.hub import marks, store
-from biblioplex.hub.plan import EMPTY_STATE, Card, Deck, Plan, State, placed, plan, switch
+from biblioplex.hub.plan import (
+    EMPTY_STATE,
+    Card,
+    Deck,
+    Plan,
+    State,
+    leaving,
+    placed,
+    plan,
+    switch,
+)
 
 _Connection = Any
 
@@ -147,19 +157,6 @@ def _names(state: State) -> dict[str, str]:
     return {c["oracle_id"]: c["name"] for c in state["copies"]}
 
 
-def _unused(state: State) -> list[dict[str, Any]]:
-    """Inked copies no current deck uses."""
-    current = {d["deck_id"] for d in state["decks"] if not d["retired"]}
-    found: dict[str, dict[str, Any]] = {}
-    for c in state["copies"]:
-        if c["place"] == "shared" and c["marks"] and not current & set(c["marks"]):
-            entry = found.setdefault(
-                c["oracle_id"], {"oracle_id": c["oracle_id"], "name": c["name"], "copies": 0}
-            )
-            entry["copies"] += 1
-    return sorted(found.values(), key=lambda e: e["name"].lower())
-
-
 def _held(state: State, ready: dict[str, dict[str, Any]]) -> dict[tuple[str, int], str]:
     return placed(state, {d: r["cards"] for d, r in ready.items()})
 
@@ -183,6 +180,8 @@ def _into_ready(
              for d in wanted if d.deck_id in ready}
     out: dict[str, str] = {}
     for a in actions:
+        if a["to"]["place"] == "collection":
+            continue
         oracle_id = a["oracle_id"]
         now = _holder(held, a, a["from"])
         lacking = [d for d, need in needs.items() if need[oracle_id] > 0]
@@ -198,7 +197,7 @@ def _work_for(action: dict[str, Any]) -> set[str]:
     """The decks a card has to be marked for, or has to leave."""
     decks = {m["deck_id"] for m in action["marks"]} | set(action["dropped"])
     if action["to"]["place"] == "collection":
-        decks.add(action["from"]["deck_id"])
+        decks |= {action["from"]["deck_id"], *action["result"]}
     return decks - {None}
 
 
@@ -234,7 +233,6 @@ def _draft_payload(
         "actions": actions,
         "missing": result.missing,
         "unresolved": pool.unresolved,
-        "unused": _unused(result.state),
         "summary": {
             "actions": len(actions),
             "ticked": sum(a["ticked"] for a in actions),
@@ -316,7 +314,7 @@ def _card_views(
         )
     for a in changes.values():  # what leaves the pool
         deck_id = a["from"]["deck_id"]
-        view(a, a["to"], a["result"], [deck_id] if deck_id else [], a["from"])
+        view(a, a["to"], a["result"], [deck_id] if deck_id else a["result"], a["from"])
     for m in missing:
         view(m, {"place": "missing", "deck_id": None}, [], m["deck_ids"])
     for copies in views.values():
@@ -490,7 +488,6 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             o: {"name": names.get(o, ""), **facts.get(o, unknown), "copies": copies}
             for o, copies in views.items()
         },
-        "unused": _unused(state),
         "missing": result.missing,
         "unresolved": now.unresolved,
         "ready": [
@@ -589,7 +586,11 @@ async def save_draft(
             if deck_id in ready:
                 raise HubError(409, f"Take {known[deck_id]['name']} apart first")
 
-    taken = {(e["spot"], e["stroke"]) for e in state["decks"]}
+    old_marks = {
+        (e["spot"], e["stroke"]): e
+        for e in state["decks"] if e["retired"] and e["deck_id"] not in ids
+    }
+    taken = {(e["spot"], e["stroke"]) for e in state["decks"]} - old_marks.keys()
     chosen: dict[str, tuple[int, str]] = {}
     for a in added:
         deck_id, spot, stroke = a["deck_id"], a.get("spot"), a.get("stroke")
@@ -604,6 +605,11 @@ async def save_draft(
                 raise HubError(422, "Give both spot and stroke, or neither")
             if (spot, stroke) in taken:
                 raise HubError(422, f"Spot {spot} {stroke} is already taken")
+            old_deck = old_marks.get((spot, stroke))
+            if old_deck and old_deck["deck_id"] in leaving(state):
+                raise HubError(409, f"Put away the cards of {old_deck['name']} first")
+            if old_deck and a.get("colour") not in (None, old_deck["colour"]):
+                raise HubError(422, "A reused mark keeps its pen colour")
             chosen[deck_id] = (spot, stroke)
             taken.add((spot, stroke))
 
@@ -631,13 +637,15 @@ async def save_draft(
                 source = loaded.commanders or tuple(loaded.cards)
                 found = await store.colour_identities(conn, list(source))
                 identity = marks.identity(c for cs in found.values() for c in cs)
-                suggestion = marks.suggest(identity, taken)
+                suggestion = marks.suggest(identity, taken | old_marks.keys())
                 if suggestion is None:
-                    raise HubError(422, "Every mark in the pool is taken")
+                    raise HubError(422, "Every mark in the pool has been used. Pick a retired one.")
                 mark = suggestion
             taken.add(mark)
             colour = a.get("colour") or (prior["colour"] if prior else None)
-            if colour is None:
+            if mark in old_marks:
+                colour = old_marks[mark]["colour"]
+            elif colour is None:
                 colour = min(colours, key=used.count)
             elif colour not in colours and not (prior and colour == prior["colour"]):
                 raise HubError(422, "Pick one of the pool's pen colours")
@@ -657,7 +665,21 @@ async def save_draft(
         pool = await store.create_pool(conn, POOL_NAME, colours)
     draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks}
     await store.save_draft(conn, pool["id"], draft)
-    return await read_draft(conn)
+    result = await read_draft(conn)
+    for a, e in zip(added, entries, strict=True):
+        deck_id, mark = e["deck_id"], (e["spot"], e["stroke"])
+        prior = before.get(deck_id)
+        if a.get("reuse") or mark not in old_marks or (
+            prior and mark == (prior["spot"], prior["stroke"])
+        ):
+            continue
+        if sleeves := sum(deck_id in x["dropped"] for x in result["actions"]):
+            cards = "1 card needs" if sleeves == 1 else f"{sleeves} cards need"
+            raise HubError(409, (
+                f"{old_marks[mark]['name']} used spot {mark[0]} {mark[1]}: {cards} a new sleeve. "
+                "Send `reuse` to go ahead."
+            ))
+    return result
 
 
 async def discard_draft(conn: _Connection) -> None:

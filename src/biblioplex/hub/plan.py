@@ -96,24 +96,52 @@ def _assign(
     return slots, spare
 
 
+def _inherit(state: State, wanted: list[Deck]) -> State:
+    """A retired mark given to another deck: its ink is that deck's from now on."""
+    owner = {(d.spot, d.stroke): d.deck_id for d in wanted}
+    heirs = {
+        e["deck_id"]: heir for e in state["decks"]
+        if e["retired"]
+        and (heir := owner.get((e["spot"], e["stroke"]), e["deck_id"])) != e["deck_id"]
+    }
+    if not heirs:
+        return state
+    return {
+        "decks": [e for e in state["decks"] if e["deck_id"] not in heirs],
+        "copies": [
+            {**c, "marks": [heirs.get(m, m) for m in c["marks"]]} for c in state["copies"]
+        ],
+    }
+
+
+def leaving(state: State) -> set[str]:
+    """Decks with a mark or a Solo card in the box on a copy that no current deck uses."""
+    current = {d["deck_id"] for d in state["decks"] if not d["retired"]}
+    return {
+        i for c in state["copies"]
+        if c["place"] != "collection" and not current & {*c["marks"], c["deck_id"]}
+        for i in (*c["marks"], c["deck_id"]) if i
+    }
+
+
 def _transition(
     record: dict[str, Any] | None, ids: list[str], commander: bool, current: set[str]
 ) -> tuple[str, str | None, list[str], list[str], list[str]]:
     """One copy: (place, solo deck, marks it ends with, marks to draw, marks to drop).
 
-    Dropping one takes a new sleeve. A card back in the collection keeps its ink, so its record
-    stays as long as it has any.
+    Dropping one takes a new sleeve. A card in the collection keeps its ink, wrong or not, until
+    a deck needs it again.
     """
     old = record["marks"] if record else []
+    if not ids:
+        return "collection", None, old, [], []
     dropped = [m for m in old if m in current and m not in ids]
     ink = [] if dropped else old
     draw = [i for i in ids if i not in ink]
     ends_with = ink + draw
     if len(ids) == 1 and ends_with == ids and not commander:
         return "solo", ids[0], ends_with, draw, dropped
-    if ids or (ink and record and record["place"] == "shared"):
-        return "shared", None, ends_with, draw, dropped
-    return "collection", None, ends_with, [], dropped
+    return "shared", None, ends_with, draw, dropped
 
 
 def plan(
@@ -125,6 +153,7 @@ def plan(
     `finished` holds the keys of the actions already done: the others leave their card as it is.
     """
     current = {d.deck_id for d in wanted}
+    state = _inherit(state, wanted)
     entries = {e["deck_id"]: e for e in state["decks"]}
     for gone in set(entries) - current:
         entries[gone] = {**entries[gone], "retired": True}
@@ -200,6 +229,7 @@ def plan(
                     "marks": [marks[m] for m in draw],
                     "new_sleeve": bool(dropped),
                     "dropped": dropped,
+                    "ink": record["marks"] if record else [],
                     "result": ends_with,
                 })
             if after:

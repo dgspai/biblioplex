@@ -24,7 +24,7 @@ Commander is the focus, but nothing here depends on it: a pool can hold decks of
 | **Ready** | The section for decks that are put together to play |
 | **Missing card** | A deck needs it and there is no copy left for this pool |
 | **Spare copy** | Owned, but no pool needs it |
-| **Retired mark** | The mark of a deck that was taken out of the pool. It stays on the cards and is not given to another deck |
+| **Retired mark** | The mark of a deck that was taken out of the pool. It stays on the cards. Another deck can take it, at the cost of new sleeves |
 | **Version** | A saved state of the pool |
 | **Draft** | A planned change to the pool, with its to-do list |
 
@@ -55,7 +55,8 @@ Every change to a pool is a draft. The to-do list is the difference between the 
 A draft can hold several added decks. Each card is then handled once, with all its new marks.
 
 1. Build the deck as today, then choose **Add to pool**.
-2. The Hub suggests a mark, and the user picks one of the pool's pen colours. Both can be changed.
+2. The Hub asks for the mark and pen colour, with a free mark already chosen. Marks of current decks cannot be picked.
+   A retired one can: the button says how many cards then need a new sleeve.
 3. The draft shows the size of the job: marks to draw, cards to move, cards missing. It can be discarded.
 4. The to-do list says what to do with each card:
 
@@ -65,6 +66,7 @@ A draft can hold several added decks. Each card is then handled once, with all i
 | In another deck's Solo cards | Add the mark, move it to Shared |
 | In the collection, without ink | Draw the mark, put it behind this deck's Solo divider |
 | In the collection, with old ink | Add the mark, put it in Shared |
+| Marked with a reused mark, and this deck does not use it | New inner sleeve with the marks of the decks that do |
 | This deck's commander | Draw the mark, put it in Shared |
 | Missing | Buy it, or change the deck |
 
@@ -82,17 +84,18 @@ A draft can hold several added decks. Each card is then handled once, with all i
 |---|---|
 | Has ink, other decks still use it | New inner sleeve with only their marks, back to Shared |
 | Has ink, one other deck still uses it | New inner sleeve with only its mark, to that deck's Solo cards |
-| Has ink, no other deck uses it | New inner sleeve without marks, back to the collection |
+| Has ink, no other deck uses it | Back to the collection as it is |
 
 A swapped card needs a new sleeve because the deck is still in use, and its mark would bring the wrong card.
 A single other deck keeps its mark, and the card stays in Shared, if the card is that deck's commander.
 
 **Retire a deck**
 
-1. Its mark stays on the cards and is not given to another deck in the pool. Nothing is drawn or re-sleeved.
-2. Its Solo cards go back to the collection as they are, and the Hub remembers their ink. Its cards in Shared stay there, even when only one deck, or
-   none, still uses them. The Hub shows the ones no deck uses, so they can be taken out for space.
-3. Adding the deck again brings its mark back. Only cards that changed since then need work.
+1. The cards no other deck uses go back to the collection as they are, from Solo and from Shared, and the Hub remembers
+   their ink. The others stay, and keep the old mark. Nothing is drawn or re-sleeved.
+2. Adding the deck again brings its mark back. Only cards that changed since then need work.
+3. Once its cards are put away, a new deck can take the mark, with its pen colour. A card both decks use is then already
+   marked. If the old deck is added again after that, it gets a new mark.
 
 A new deck being tried out is an ordinary deck: mark it, and retire it if it does not work out.
 
@@ -121,7 +124,7 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - There can be several pools. The main one opens first.
 - A deck is in one pool or none, and the user picks which decks go in.
 - A sideboard counts as part of the deck, except in Commander, where it is ignored.
-- Deleting a deck that is in a pool warns first, retires its mark, and lists its Solo cards to put away. A ready deck
+- Deleting a deck that is in a pool warns first, retires its mark, and lists the cards to put away. A ready deck
   has to be taken apart first, the same as before **Retire**.
 - A deck has the same name everywhere, also after it is renamed.
 
@@ -155,11 +158,13 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
   forgets one when no copy is owned any more, or when a card gets a new inner sleeve.
+- A card in the collection may have a mark that is wrong for a current deck. It gets its new inner sleeve when a deck
+  brings it back.
 - A pool saved when basic lands were only counted shows them as to do. Until then any deck can use them.
 
 **Marks and colours**
 
-- No two decks in a pool have the same mark, counting retired ones.
+- No two current decks in a pool have the same mark. A retired deck's mark is never suggested, only picked.
 - The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
   A deck without a commander uses the colours of its cards. When all of them are taken, it is the nearest free spot.
 - The pen colours, how many and which, are set in Settings. A new pool starts with those, and can then change its own.
@@ -215,7 +220,8 @@ now, so there is no pool picker.
   deck's card list by type, one row per real card, and a card opens in **Cards**.
 - **Cards**: every card of the pool with its marks, filtered by text, deck and section. The detail is one card drawn with
   all its marks at their spots, as an outline or over the card image, with where the card is and which decks use it. Both have
-  the stencil's spot numbers around them. Marks still to draw have a dashed ring.
+  the stencil's spot numbers around them. Marks still to draw have a dashed ring. A row in To do has all
+  the marks its card will have, with the ones to draw stressed.
 - **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
   can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
