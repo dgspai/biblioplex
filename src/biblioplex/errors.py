@@ -39,6 +39,14 @@ def scryfall_error(status_code: int, code: str, details: str, **extra: Any) -> J
     )
 
 
+class UserError(ValueError):
+    """An error whose text we wrote: send its `details`, never `str()` of an exception."""
+
+    def __init__(self, details: str) -> None:
+        super().__init__(details)
+        self.details = details
+
+
 class ErrorEnvelope(BaseModel):
     """Scryfall-compatible error body — see §6 of ``tech_spec.md``.
 
@@ -63,4 +71,4 @@ class ErrorEnvelope(BaseModel):
     details: str = Field(description="Human-readable diagnostic.")
 
 
-__all__ = ["ErrorEnvelope", "scryfall_error"]
+__all__ = ["ErrorEnvelope", "UserError", "scryfall_error"]

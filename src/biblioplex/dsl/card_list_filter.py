@@ -13,7 +13,8 @@ import sqlalchemy as sa
 
 from biblioplex.dsl.cards_table import CARDS
 from biblioplex.dsl.compiler import ALL_KNOWN_KEYS, compile_ast
-from biblioplex.dsl.parser import And, Expr, KeyValue, Not, Or, ParseError, parse
+from biblioplex.dsl.parser import And, Expr, KeyValue, Not, Or, parse
+from biblioplex.errors import UserError
 
 ListSort = Literal["name", "quantity", "usd", "cmc", "edhrec"]
 ListDirection = Literal["asc", "desc"]
@@ -49,7 +50,7 @@ def dsl_where(q: str) -> Any | None:
     try:
         ast = parse(q)
         return compile_ast(ast, CARDS) if _uses_known_key(ast) else None
-    except (ParseError, ValueError):
+    except ValueError:
         return None
 
 
@@ -57,8 +58,8 @@ def dsl_error(q: str) -> str | None:
     """Why `q` is not valid search syntax, if it looks like some."""
     try:
         parse(q)
-    except ParseError as exc:
-        return str(exc)
+    except UserError as exc:
+        return exc.details
     return None
 
 

@@ -25,13 +25,14 @@ message. Routers translate that to the 422
 
 from __future__ import annotations
 
+from biblioplex.errors import UserError
 from biblioplex.projection.whitelist import TOP_LEVEL_FIELDS
 
 # §7 spec line: "Path depth cap: 6 segments."
 MAX_DEPTH = 6
 
 
-class ProjectionError(ValueError):
+class ProjectionError(UserError):
     """Raised for any invalid ``?projection=`` input.
 
     Subclasses :class:`ValueError` so existing ``except (ValueError, ...)``

@@ -13,6 +13,8 @@ compiler, not from `parse_color_letters`).
 
 from __future__ import annotations
 
+from biblioplex.errors import UserError
+
 __all__ = ["COLOR_NICKNAMES", "VALID_LETTERS", "parse_color_letters"]
 
 
@@ -76,12 +78,12 @@ def parse_color_letters(value: str) -> frozenset[str]:
     """Resolve `value` (bare letters or a nickname) to a color-letter set.
 
     Raises:
-        ValueError: when `value` is neither a known nickname nor a string
+        UserError: when `value` is neither a known nickname nor a string
             composed entirely of `WUBRGC` letters (case-insensitive).
     """
     lowered = value.lower().strip()
     if not lowered:
-        raise ValueError("empty color spec")
+        raise UserError("empty color spec")
 
     if lowered in COLOR_NICKNAMES:
         return COLOR_NICKNAMES[lowered]
@@ -91,4 +93,4 @@ def parse_color_letters(value: str) -> frozenset[str]:
     if all(ch in VALID_LETTERS for ch in upper):
         return frozenset(upper)
 
-    raise ValueError(f"unknown color spec: {value}")
+    raise UserError(f"unknown color spec: {value}")

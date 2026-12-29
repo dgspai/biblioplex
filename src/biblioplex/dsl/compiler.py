@@ -37,6 +37,7 @@ from biblioplex.dsl.parser import (
     Or,
     Regex,
 )
+from biblioplex.errors import UserError
 from biblioplex.scryfall import catalogs as _scryfall_catalogs
 
 __all__ = ["compile_ast", "compile_rank", "UnsupportedOperatorError"]
@@ -52,7 +53,7 @@ __all__ = ["compile_ast", "compile_rank", "UnsupportedOperatorError"]
 NAME_WORD_SIMILARITY_THRESHOLD = 0.4
 
 
-class UnsupportedOperatorError(ValueError):
+class UnsupportedOperatorError(UserError):
     """Raised when the DSL query uses a key explicitly out-of-scope per §5.2.
 
     Defined here in D3.3 so downstream operators can raise it; the rejection
@@ -486,7 +487,7 @@ def _compile_color(node: KeyValue, column: sa.ColumnElement[list[str]]) -> sa.Co
     value = node.value.lower().strip()
 
     # Numeric count: `c=2`, `c>=3`, etc.
-    if value.isdigit():
+    if value.isdecimal() and len(value) < 10:
         n = int(value)
         cnt = sa.func.cardinality(column)
         return _numeric_cmp(cnt, op, n)
@@ -1152,15 +1153,19 @@ def _compile_frenchvanilla(cards: sa.Table) -> sa.ColumnElement[bool]:
 
 
 def _parse_number(value: str) -> int | float:
-    """Parse a DSL numeric literal into int or float; ValueError on garbage."""
+    """Parse a DSL numeric literal into int or float; UserError on garbage."""
     s = value.strip()
     if not s:
-        raise ValueError("empty numeric value")
+        raise UserError("empty numeric value")
     # Try int first, then float.
     try:
         return int(s)
     except ValueError:
+        pass
+    try:
         return float(s)
+    except ValueError:
+        raise UserError(f"not a number: {s}") from None
 
 
 def _compile_mana(node: KeyValue, cards: sa.Table) -> sa.ColumnElement[bool]:

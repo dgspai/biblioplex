@@ -187,7 +187,7 @@ async def suggest_commanders(
         try:
             projection_paths = parse_projection(projection)
         except ProjectionError as exc:
-            return _scryfall_error(422, "invalid_projection", str(exc))
+            return _scryfall_error(422, "invalid_projection", exc.details)
     else:
         projection_paths = None
 
@@ -238,7 +238,7 @@ async def commander_partners(
     try:
         paths = parse_projection(fields) if fields and fields.strip() else None
     except ProjectionError as exc:
-        return _scryfall_error(422, "invalid_projection", str(exc))
+        return _scryfall_error(422, "invalid_projection", exc.details)
     async with engine.connect() as conn:  # type: ignore[attr-defined]
         me = (await conn.execute(_CARD_BY_NAME_SQL, {"name": name})).mappings().one_or_none()
         if me is None:
