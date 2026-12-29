@@ -352,7 +352,6 @@ async def test_a_retired_mark_is_reused_only_after_a_yes(app: FastAPI, fake: Fak
     assert [d["deck_id"] for d in body["decks"]] == [B, C] and body["pending"] == 0
     # Tivit has no mark any more, so it gets another one.
     [again] = (await put_draft(app, A))["added"]
-    assert not again["fixed"]
     assert (again["spot"], again["stroke"]) != (tivit["spot"], tivit["stroke"])
     await call(app, "DELETE", "/hub/draft")
 
@@ -529,12 +528,88 @@ def test_hub_routes_are_mcp_tools(app: FastAPI) -> None:
     } <= names
 
 
+async def change(app: FastAPI, **mark: Any) -> Any:
+    return await call(app, "PUT", "/hub/draft", {"added": [{"deck_id": A, **mark}]})
+
+
+NEW = {"spot": 20, "stroke": "("}
+
+
 @pytest.mark.asyncio
-async def test_draft_says_which_marks_are_fixed(app: FastAPI, fake: FakeStore) -> None:
-    await done(app, A)
-    await done(app, retired=(A,))
-    draft = await put_draft(app, A, B)
-    assert [d["fixed"] for d in draft["added"]] == [True, False]
+async def test_a_saved_mark_changes_after_a_choice(app: FastAPI, fake: FakeStore) -> None:
+    body = await done(app, A, B)
+    tivit = body["decks"][0]
+    assert tivit["inked"] == 5 and tivit["saved_mark"] == {
+        k: tivit[k] for k in ("spot", "stroke", "colour")
+    }
+    refused = await change(app, **NEW)
+    assert refused.status_code == 409 and "5 cards" in refused.json()["details"]
+    assert "old_ink" in refused.json()["details"]
+    fake.draft = None
+
+    sleeves = (await change(app, **NEW, old_ink="sleeve")).json()
+    assert sum(a["new_sleeve"] for a in sleeves["actions"]) == 5
+    beside = (await change(app, **NEW, old_ink="keep")).json()
+    assert not any(a["new_sleeve"] for a in beside["actions"]) and len(beside["actions"]) == 5
+    # Sent again without the choice, the draft keeps it.
+    assert (await change(app, **NEW)).json()["actions"] == beside["actions"]
+    decks = {d["deck_id"]: d for d in (await hub(app))["decks"]}
+    assert decks[A]["spot"] == 20 and decks[A]["saved_mark"]["spot"] == tivit["spot"]
+    [old] = [d for d in decks.values() if d["mark_of"]]
+    assert (old["mark_of"], old["spot"], old["name"]) == (A, tivit["spot"], "Tivit")
+
+    # Back to the saved mark: nothing is left to change.
+    none = (await change(app, spot=tivit["spot"], stroke=tivit["stroke"], colour=tivit["colour"]))
+    assert none.json()["added"] == [] and none.json()["actions"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_ink", ["sleeve", "keep"])
+async def test_a_changed_mark_is_saved_and_undone(
+    app: FastAPI, fake: FakeStore, old_ink: str
+) -> None:
+    await done(app, A, B)
+    await call(app, "POST", "/hub/switch", {"to": A})
+    draft = (await change(app, **NEW, old_ink=old_ink)).json()
+    await tick(app, *draft["actions"][:2])
+    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 1})).json()
+    assert body["ready"][0]["cards"] == 5
+    left = (await call(app, "GET", "/hub/draft")).json()["actions"]
+    assert len(left) == 3 and all(a["new_sleeve"] == (old_ink == "sleeve") for a in left)
+    await tick(app, *left)
+    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 2})).json()
+    assert body["pending"] == 0 and body["decks"][0]["inked"] == 5
+    assert body["ready"][0]["cards"] == 5
+    assert [d["mark_of"] for d in body["decks"] if d["mark_of"]] == (
+        [] if old_ink == "sleeve" else [A]
+    )
+    await call(app, "POST", "/hub/undo", {"base_version": 3})
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 200
+    back = (await call(app, "GET", "/hub/draft")).json()
+    assert [a["key"] for a in back["actions"]] == [a["key"] for a in draft["actions"]]
+    assert all(a["ticked"] for a in back["actions"])
+
+
+@pytest.mark.asyncio
+async def test_a_changed_mark_keeps_the_decks_version(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    update_tivit(fake)
+    draft = (await change(app, **NEW, old_ink="keep")).json()
+    assert draft["added"][0]["deck_version"] == 1
+    assert "Rift" not in {a["name"] for a in draft["actions"]}
+
+
+@pytest.mark.asyncio
+async def test_a_changed_mark_must_be_free(app: FastAPI, fake: FakeStore) -> None:
+    other = (await done(app, A, B))["decks"][1]
+    resp = await change(app, spot=other["spot"], stroke=other["stroke"], old_ink="keep")
+    assert resp.status_code == 422
+    red = {"name": "red", "hex": "#e53935"}
+    orange = {"name": "orange", "hex": "#fb8c00"}
+    now = (await hub(app))["decks"][0]["colour"]
+    colour = orange if now == red else red
+    draft = (await change(app, colour=colour, old_ink="keep")).json()
+    assert all(a["new_sleeve"] for a in draft["actions"])  # the same stroke cannot sit beside
 
 
 @pytest.mark.asyncio

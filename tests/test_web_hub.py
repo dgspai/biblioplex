@@ -471,6 +471,31 @@ def test_the_card_view_says_it_needs_a_new_sleeve_first() -> None:
     assert "a.new_sleeve" in _fn("_hubPaintPick") and "New sleeve" in _fn("_hubPaintPick")
 
 
+def test_an_old_mark_is_named_and_not_listed_as_a_retired_deck(tmp_path: Path) -> None:
+    assert "!d.mark_of" in _fn("_hubRenderList") and "Old mark" in _fn("_hubMarkList")
+
+
+def test_the_deck_page_shows_the_other_marks_faded_and_changes_its_own(tmp_path: Path) -> None:
+    html = _deck_page(tmp_path, {}, [])
+    assert 'data-hub="mark"' in html and "Change mark<" in html
+    assert "Change mark" not in _deck_page(tmp_path, {"state": "retired"}, [])
+    mark = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
+    new = {**mark, "spot": 12, "deck_id": "k", "state": "updating", "saved_mark": mark}
+    decks = [new, {**mark, "deck_id": "r", "state": "retired", "mark_of": None, "spot": 3},
+             {**mark, "deck_id": "t", "state": "marked", "mark_of": None, "spot": 4},
+             {**mark, "deck_id": "g", "state": "retired", "mark_of": "k"}]
+    got = _node(tmp_path, f"const _hubData = {{ decks: {json.dumps(decks)} }};" + _fn("_hubSameMark")
+                + _fn("_hubOthers") + "console.log(JSON.stringify(_hubOthers(_hubData.decks[0])"
+                ".map((d) => [d.deck_id, d.other])));")
+    assert got == [["t", True], ["r", True]]  # its own saved mark is free to go back to
+
+
+def test_a_changed_mark_of_a_deck_outside_the_draft_joins_it(tmp_path: Path) -> None:
+    got = _node(tmp_path, _fn("_hubDraftBody") + "console.log(JSON.stringify(_hubDraftBody("
+                "{ added: [], retired: ['r'] }, { mark: { deck_id: 'k', spot: 3, old_ink: 'keep' } })));")
+    assert got == {"added": [{"deck_id": "k", "spot": 3, "old_ink": "keep"}], "retired": ["r"]}
+
+
 def test_adding_decks_asks_for_their_marks() -> None:
     for path in ("_hubEdit", "_hubFromLibrary"):
         assert "_hubAdded(" in _fn(path)
@@ -488,7 +513,7 @@ def _deck_page(tmp_path: Path, deck: dict[str, Any], ready: list[dict[str, Any]]
     data = {"decks": [{**base, **deck}], "ready": ready, "unresolved": []}
     return _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;"
                  f"const _hubData = {json.dumps(data)}, _hubNames = () => ({{}});"
-                 "const _hubBoxed = () => [], _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
+                 "const _hubBoxed = () => [], _hubOthers = () => [], _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
                  + "".join(map(_fn, ("_hubButton", "_hubSwitchPick", "_hubReady", "_hubDeckSize", "_hubFold", "_hubDeckHtml")))
                  + "console.log(JSON.stringify(_hubDeckHtml(_hubData.decks[0])));")
 
