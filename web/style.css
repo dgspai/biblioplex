@@ -777,6 +777,9 @@ ul.cards .meta .foil { color: var(--accent); }
 /* Holds the visually hidden labels, which would otherwise stretch the page. */
 .hub-split > .split-pane { position: relative; }
 .hub-tag.no-ink { background: none; }
+.hub-tag.hub-to-draw { background: color-mix(in srgb, var(--ink) 45%, var(--bg)); box-shadow: 0 0 0 1px var(--edge); }
+.hub-tick .role-tags { gap: 4px; }
+.hub-tag.hub-drawn { color: var(--fg-muted); background: none; border-color: var(--border); }
 .hub-where { max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--fg-muted); }
 .hub-where:empty { display: none; }
 .build-dl-row > .hub-where { flex-basis: 100%; max-width: none; margin-top: -2px; padding-left: calc(1.1em + 0.4rem); }

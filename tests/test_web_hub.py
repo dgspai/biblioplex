@@ -431,12 +431,27 @@ def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> No
 def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
     action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
               "ready_decks": [], "marks": []}
-    got = _node(tmp_path, "const escapeHtml = String; const _hubChip = () => '';"
+    got = _node(tmp_path, "const escapeHtml = String; const _hubTodoChips = () => '';"
                 + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
                 + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
     labels = re.findall(r"<label.*?</label>", got, re.S)
     assert labels and not any("<button" in label for label in labels)
     assert 'data-card="s"' in got and 'data-copy="1"' in got and 'data-i="7"' in got
+
+
+def test_a_to_do_row_shows_every_mark_and_stresses_the_new_one(tmp_path: Path) -> None:
+    decks = {i: {"deck_id": i, "spot": n, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
+             for n, i in enumerate("tkn", 1)}
+    action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
+              "ready_decks": [], "to": {"place": "shared"}, "result": ["t", "k", "n"], "marks": [decks["n"]]}
+    away = {**action, "to": {"place": "collection"}, "result": ["t"], "marks": []}
+    got, gone = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
+        "_hubHex", "_hubChip", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
+        + f"console.log(JSON.stringify({json.dumps([action, away])}.map((a) => "
+        f"_hubActionRow(a, 0, {{}}, {json.dumps(decks)}))));")
+    assert [got.count(f">{n} |") for n in (1, 2, 3)] == [1, 1, 1]
+    assert got.count("hub-to-draw") == 1 and got.index("hub-to-draw") < got.index(">1 |")
+    assert "hub-tag" not in gone
 
 
 def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> None:
@@ -450,6 +465,10 @@ def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> Non
     got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubSleeves")
                 + f"console.log(JSON.stringify(_hubSleeves({json.dumps(cards)}, {json.dumps(actions)}, 'old', 'n')));")
     assert got == 2
+
+
+def test_the_card_view_says_it_needs_a_new_sleeve_first() -> None:
+    assert "a.new_sleeve" in _fn("_hubPaintPick") and "New sleeve" in _fn("_hubPaintPick")
 
 
 def test_adding_decks_asks_for_their_marks() -> None:

@@ -69,8 +69,8 @@ function _hubHex(hex) {
 }
 
 // A mark as a tag in its pen's colour, where Collection rows have role tags.
-function _hubChip(deck, named = false, inked = true) {
-  return `<span class="role-tag hub-tag${inked ? "" : " no-ink"}" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
+function _hubChip(deck, named = false, inked = true, extra = "") {
+  return `<span class="role-tag hub-tag${inked ? "" : " no-ink"}${extra}" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
     + `<span${named ? "" : ` class="visually-hidden"`}> ${escapeHtml(deck.colour.name)}</span></span>`;
 }
 
@@ -786,7 +786,15 @@ function _hubDraftDecks(deck) {
   return rows ? `<ul class="hub-draft">${rows}</ul>` : "";
 }
 
-function _hubActionRow(a, i, cards) {
+// Every mark the card should end up with, the ones to draw first and stressed.
+function _hubTodoChips(a, decks) {
+  if (a.to.place === "collection") return "";
+  const draw = new Set(a.marks.map((m) => m.deck_id));
+  return a.marks.map((m) => _hubChip(m, true, true, " hub-to-draw")).join("")
+    + a.result.filter((id) => decks[id] && !draw.has(id)).map((id) => _hubChip(decks[id], false, true, " hub-drawn")).join("");
+}
+
+function _hubActionRow(a, i, cards, decks) {
   const card = cards[a.oracle_id] || {};
   const notes = [
     _hubCopies(a),
@@ -794,7 +802,7 @@ function _hubActionRow(a, i, cards) {
     card.type_line,
   ].filter(Boolean).map((n) => `<span>${escapeHtml(n)}</span>`).join("");
   return `<li class="hub-tick"><label class="hub-hit"><input type="checkbox" data-i="${i}" aria-label="${escapeHtml(a.name)}"></label>`
-    + `<div class="name">${_hubName(a)}<span class="role-tags">${a.marks.map((m) => _hubChip(m, true)).join("")}</span></div>`
+    + `<div class="name">${_hubName(a)}<span class="role-tags">${_hubTodoChips(a, decks)}</span></div>`
     + `<div class="meta">${notes}</div></li>`;
 }
 
@@ -805,6 +813,7 @@ function _hubMissingShown(m, { q = "", match = null, deck = "", section = "" }) 
 
 function _hubTodoHtml() {
   const names = _hubNames();
+  const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const filter = _hubActiveFilter();
   const { actions } = _hubDraft;
   const missing = _hubDraft.missing.filter((m) => _hubMissingShown(m, filter));
@@ -818,7 +827,7 @@ function _hubTodoHtml() {
     + groups.map((g) => `<section class="hub-group"><h3><label><input type="checkbox" data-group="${escapeHtml(g.id)}">`
       + `<span>${escapeHtml(g.title)}</span><span class="help hub-count"></span></label></h3>`
       + `<ul class="cards">${_hubSorted(g.indices.map((i) => shown[i]), hubSortEl.value, _hubData.cards, hubSortDirEl.value)
-        .map((a) => _hubActionRow(a, a.i, _hubData.cards)).join("")}</ul></section>`).join("")
+        .map((a) => _hubActionRow(a, a.i, _hubData.cards, decks)).join("")}</ul></section>`).join("")
     + (whole || groups.length || missing.length || unresolved.length ? "" : emptyStateHtml("No matches", "Nothing to do matches that filter."));
 }
 
@@ -1222,6 +1231,7 @@ function _hubPaintPick() {
   const move = at >= 0 && _hubList[at].move;
   const card = _hubData.cards[_hubPick.id];
   const view = { ...(card.copies.find((c) => c.copy === _hubPick.copy) || card.copies[0]), of: card.copies.length };
+  const sleeve = _hubDraft && _hubDraft.actions.some((a) => a.new_sleeve && a.oracle_id === _hubPick.id && a.copy === view.copy);
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
@@ -1232,7 +1242,7 @@ function _hubPaintPick() {
   ].filter(Boolean);
   pane.innerHTML = `<div class="detail-header"><h2>${escapeHtml(card.name)}</h2>`
     + `<div class="detail-actions">${_hubStepsHtml(at)}<button type="button" data-hub="details">Card details</button></div></div>`
-    + `<p class="typeline">${escapeHtml(card.type_line || "")}</p>`
+    + `<p class="typeline">${sleeve ? `<strong>New sleeve</strong> · ` : ""}${escapeHtml(card.type_line || "")}</p>`
     + (move ? `<p class="hub-move hub-swap-${move.kind}">${escapeHtml(move.text)}</p>` : "")
     + `<div class="hub-card"><div${marks.length ? "" : " hidden"}><div class="hub-face"></div><p class="state-error" role="status" hidden></p>`
     + `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
