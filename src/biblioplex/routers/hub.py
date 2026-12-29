@@ -43,6 +43,9 @@ class AddedDeck(BaseModel):
     spot: int | None = Field(default=None, ge=1, le=56)
     stroke: Literal["|", "—", "(", ")"] | None = None
     colour: Colour | None = None
+    reuse: bool = Field(
+        default=False, description="Take a retired deck's mark although cards need a new sleeve."
+    )
 
 
 class DraftBody(BaseModel):
@@ -162,8 +165,9 @@ async def get_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
     description=(
         "Takes the whole wanted draft: decks to add and deck ids to retire. Adding a deck that "
         "is already in the pool updates it to its latest version. Omitted spot, stroke and "
-        "colour are suggested. Deck versions are pinned. Creates the pool on first "
-        "use. MCP tool `set_hub_draft`."
+        "colour are suggested. A retired deck's mark keeps its colour; 409 when cards would need "
+        "a new sleeve for it, unless `reuse` is true. Deck versions are pinned. Creates the pool "
+        "on first use. MCP tool `set_hub_draft`."
     ),
     responses=_ERRORS,
 )

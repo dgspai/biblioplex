@@ -323,6 +323,80 @@ async def test_retire_then_readd_returns_the_same_mark(app: FastAPI, fake: FakeS
     assert resp.status_code == 422
 
 
+async def ask(app: FastAPI, deck_id: str, mark: Any, **more: Any) -> Any:
+    wanted = {"deck_id": deck_id, "spot": mark["spot"], "stroke": mark["stroke"], **more}
+    return await call(app, "PUT", "/hub/draft", {"added": [wanted]})
+
+
+@pytest.mark.asyncio
+async def test_a_retired_mark_is_reused_only_after_a_yes(app: FastAPI, fake: FakeStore) -> None:
+    tivit = (await done(app, A, B))["decks"][0]
+    assert (await ask(app, C, tivit)).status_code == 422  # still Tivit's
+    await done(app, retired=(A,))
+    [suggested] = (await put_draft(app, C))["added"]
+    assert (suggested["spot"], suggested["stroke"]) != (tivit["spot"], tivit["stroke"])
+
+    refused = await ask(app, C, tivit)
+    assert refused.status_code == 409
+    assert "Tivit" in refused.json()["details"] and "1 card needs" in refused.json()["details"]
+    fake.draft = None
+    draft = (await ask(app, C, tivit, reuse=True)).json()
+    assert draft["added"][0]["colour"] == tivit["colour"]
+    [sol] = [a for a in draft["actions"] if a["new_sleeve"]]
+    assert sol["name"] == "Sol Ring" and [m["deck_id"] for m in sol["marks"]] == [B]
+    # The draft already holds the yes.
+    assert (await ask(app, C, tivit, colour=tivit["colour"])).status_code == 200
+
+    await tick(app, *draft["actions"])
+    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 2})).json()
+    assert [d["deck_id"] for d in body["decks"]] == [B, C] and body["pending"] == 0
+    # Tivit has no mark any more, so it gets another one.
+    [again] = (await put_draft(app, A))["added"]
+    assert not again["fixed"]
+    assert (again["spot"], again["stroke"]) != (tivit["spot"], tivit["stroke"])
+    await call(app, "DELETE", "/hub/draft")
+
+    assert (await call(app, "POST", "/hub/undo", {"base_version": 3})).status_code == 200
+    back = (await call(app, "GET", "/hub/draft")).json()
+    assert all(a["ticked"] for a in back["actions"]) and len(back["actions"]) == len(
+        draft["actions"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_reused_mark_keeps_its_colour(app: FastAPI, fake: FakeStore) -> None:
+    tivit = (await done(app, A, B))["decks"][0]
+    await done(app, retired=(A,))
+    violet = {"name": "violet", "hex": "#8e24aa"}
+    assert (await ask(app, C, tivit, reuse=True, colour=violet)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_retired_mark_waits_until_its_cards_are_put_away(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    tivit = (await done(app, A, B))["decks"][0]
+    draft = await put_draft(app, retired=(A,))
+    [leader] = [a for a in draft["actions"] if a["name"] == "Tivit"]
+    await tick(app, leader)
+    await call(app, "POST", "/hub/draft/done", {"base_version": 1})
+    body = await hub(app)
+    assert body["decks"][0]["state"] == "retired" and body["decks"][0]["to_do"] == 3
+    refused = await ask(app, C, tivit, reuse=True)
+    assert refused.status_code == 409 and "Tivit" in refused.json()["details"]
+
+
+@pytest.mark.asyncio
+async def test_an_unused_commander_is_work_for_the_retired_deck(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    await put_draft(app, retired=(A,))
+    body = await hub(app)
+    assert body["decks"][0]["to_do"] == 4  # Tivit and three Islands
+    assert "unused" not in body
+
+
 @pytest.mark.asyncio
 async def test_ticks_and_discard(app: FastAPI, fake: FakeStore) -> None:
     key = (await put_draft(app, A))["actions"][0]["key"]
@@ -523,9 +597,9 @@ async def test_saved_cards_have_nothing_left_to_draw(app: FastAPI, fake: FakeSto
 
     await done(app, retired=(A,))
     cards = (await hub(app))["cards"]
-    [sol], [tivit] = cards[SOL]["copies"], cards[TIVIT]["copies"]
+    [sol] = cards[SOL]["copies"]
     assert sorted(sol["marks"]) == [A, B] and sol["decks"] == [B]  # the retired ink stays
-    assert tivit["commander_of"] == [] and tivit["decks"] == []
+    assert TIVIT not in cards
 
 
 @pytest.mark.asyncio
@@ -772,11 +846,12 @@ async def test_a_sold_card_no_deck_uses_is_forgotten(
     app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await done(app, A, B)
-    assert [u["name"] for u in (await done(app, retired=(A, B)))["unused"]] == [
-        "Aminatou", "Sol Ring", "Tivit",
-    ]
+    draft = await put_draft(app, retired=(A, B))
+    assert {"Aminatou", "Sol Ring", "Tivit"} <= {a["name"] for a in draft["actions"]}
     monkeypatch.setitem(CATALOGUE, "Sol Ring", (SOL, "Artifact", [], 0))
-    assert [u["name"] for u in (await hub(app))["unused"]] == ["Aminatou", "Tivit"]
+    assert "Sol Ring" not in {
+        a["name"] for a in (await call(app, "GET", "/hub/draft")).json()["actions"]
+    }
 
 
 @pytest.mark.asyncio
@@ -843,13 +918,13 @@ async def test_a_switch_tells_cards_to_mark_from_missing_ones(
 
 
 @pytest.mark.asyncio
-async def test_deleting_a_pool_deck_lists_its_solo_cards(app: FastAPI, fake: FakeStore) -> None:
+async def test_deleting_a_pool_deck_lists_the_cards_to_put_away(app: FastAPI, fake: FakeStore) -> None:
     assert (await done(app, A, B))["can_undo"] is True
     assert (await delete_deck(app, fake, A)).status_code == 200
     draft = (await call(app, "GET", "/hub/draft")).json()
     assert [(a["name"], a["to"]["place"]) for a in draft["actions"]] == [
-        ("Snow-Covered Island", "collection")
-    ] * 3
+        ("Tivit", "collection"), *[("Snow-Covered Island", "collection")] * 3
+    ]
     # The deck is gone, so there is nothing to go back to.
     assert (await hub(app))["can_undo"] is False
     assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 409

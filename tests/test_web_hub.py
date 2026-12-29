@@ -392,14 +392,13 @@ def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[Any]]:
 
 def test_each_copy_is_a_row_found_by_its_own_decks_and_section(tmp_path: Path) -> None:
     got = _rows(tmp_path, {"deck": "t"}, {"deck": "t", "section": "shared"}, {"deck": "k"},
-                {"section": "solo"}, {"section": "missing"}, {"section": "unused"})
+                {"section": "solo"}, {"section": "missing"})
     assert got == [
         ["sol1/1", "man1/1", "isl1/3", "isl2/3", "gone1/1", "out1/1"],
         ["sol1/1", "isl1/3", "isl2/3"],
         ["sol1/1", "isl1/3", "isl2/3", "isl3/3"],
         ["man1/1", "isl3/3", "out1/1"],
         ["gone1/1"],
-        ["ink1/1"],
     ]
 
 
@@ -432,12 +431,50 @@ def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> No
 def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
     action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
               "ready_decks": [], "marks": []}
-    got = _node(tmp_path, "const escapeHtml = String; const _hubChip = () => '';"
+    got = _node(tmp_path, "const escapeHtml = String; const _hubTodoChips = () => '';"
                 + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
                 + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
     labels = re.findall(r"<label.*?</label>", got, re.S)
     assert labels and not any("<button" in label for label in labels)
     assert 'data-card="s"' in got and 'data-copy="1"' in got and 'data-i="7"' in got
+
+
+def test_a_to_do_row_shows_every_mark_and_stresses_the_new_one(tmp_path: Path) -> None:
+    decks = {i: {"deck_id": i, "spot": n, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
+             for n, i in enumerate("tkn", 1)}
+    action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
+              "ready_decks": [], "to": {"place": "shared"}, "result": ["t", "k", "n"], "marks": [decks["n"]]}
+    away = {**action, "to": {"place": "collection"}, "result": ["t"], "marks": []}
+    got, gone = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
+        "_hubHex", "_hubChip", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
+        + f"console.log(JSON.stringify({json.dumps([action, away])}.map((a) => "
+        f"_hubActionRow(a, 0, {{}}, {json.dumps(decks)}))));")
+    assert [got.count(f">{n} |") for n in (1, 2, 3)] == [1, 1, 1]
+    assert got.count("hub-to-draw") == 1 and got.index("hub-to-draw") < got.index(">1 |")
+    assert "hub-tag" not in gone
+
+
+def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> None:
+    cards = {
+        "both": {"name": "Both", "copies": [_copy("shared", ["k", "n"], marks=["old", "k", "n"])]},
+        "wrong": {"name": "Wrong", "copies": [_copy("shared", ["k"], marks=["old", "k"])]},
+        "away": {"name": "Away", "copies": [_copy("collection", ["t"], marks=["old"])]},
+        "due": {"name": "Due", "copies": [_copy("shared", ["k"], marks=["k"])]},
+    }
+    actions = [{"oracle_id": "due", "copy": 1, "ink": ["n", "old"]}]  # already gets a new sleeve
+    got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubSleeves")
+                + f"console.log(JSON.stringify(_hubSleeves({json.dumps(cards)}, {json.dumps(actions)}, 'old', 'n')));")
+    assert got == 2
+
+
+def test_the_card_view_says_it_needs_a_new_sleeve_first() -> None:
+    assert "a.new_sleeve" in _fn("_hubPaintPick") and "New sleeve" in _fn("_hubPaintPick")
+
+
+def test_adding_decks_asks_for_their_marks() -> None:
+    for path in ("_hubEdit", "_hubFromLibrary"):
+        assert "_hubAdded(" in _fn(path)
+    assert "_hubOpenMark(" in _fn("_hubAdded")
 
 
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
@@ -468,6 +505,13 @@ def test_a_deck_with_work_left_leads_with_it(tmp_path: Path) -> None:
     assert "To do 80<" in html and "Build<" in html and html.count("btn--primary") == 1
     assert html.index("btn--primary") < html.index("To do 80") < html.index("Build<")
     assert "To do" not in _deck_page(tmp_path, {}, [])
+
+
+def test_a_deleted_deck_only_offers_its_cards_to_put_away(tmp_path: Path) -> None:
+    gone = {"state": "retired", "deleted": True}
+    html = _deck_page(tmp_path, {**gone, "to_do": 4}, [])
+    assert "To do 4<" in html and html.count("<button") == 1 and "Open deck" not in html
+    assert "<button" not in _deck_page(tmp_path, gone, [])
 
 
 def test_a_newer_version_is_offered_on_the_deck(tmp_path: Path) -> None:

@@ -11,7 +11,7 @@ const hubQEl = $("#hubQ");
 const hubSortEl = $("#hubSort");
 const hubSortDirEl = $("#hubSortDir");
 const HUB_STROKES = ["|", "—", "(", ")"];
-const HUB_SECTIONS = { away: "Not in the deck", shared: "Shared", solo: "Solo", missing: "Missing", unused: "Unused, with ink" };
+const HUB_SECTIONS = { away: "Not in the deck", shared: "Shared", solo: "Solo", missing: "Missing" };
 const HUB_FACE_KEY = "bx.hubFace.v1";
 
 let _hubData = null;
@@ -69,8 +69,8 @@ function _hubHex(hex) {
 }
 
 // A mark as a tag in its pen's colour, where Collection rows have role tags.
-function _hubChip(deck, named = false, inked = true) {
-  return `<span class="role-tag hub-tag${inked ? "" : " no-ink"}" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
+function _hubChip(deck, named = false, inked = true, extra = "") {
+  return `<span class="role-tag hub-tag${inked ? "" : " no-ink"}${extra}" style="--ink:${_hubHex(deck.colour.hex)}">${deck.spot} ${deck.stroke}`
     + `<span${named ? "" : ` class="visually-hidden"`}> ${escapeHtml(deck.colour.name)}</span></span>`;
 }
 
@@ -173,8 +173,7 @@ function _hubSorted(items, sort = hubSortEl.value, cards = (_hubData && _hubData
 
 // A copy that leaves the pool is found where it is now.
 function _hubSection(c) {
-  if (c.place === "collection") return c.from.place;
-  return c.place === "shared" && c.marks.length && !c.decks.length ? "unused" : c.place;
+  return c.place === "collection" ? c.from.place : c.place;
 }
 
 // One row for each physical card.
@@ -195,6 +194,13 @@ function _hubByType(rows, deckId) {
 
 function _hubInPool(copy) {
   return copy.place === "shared" || copy.place === "solo";
+}
+
+// The cards that need a new sleeve if a deck takes a retired one's mark.
+function _hubSleeves(cards, actions, retiredId, deckId) {
+  const ink = new Map(actions.map((a) => [a.oracle_id + a.copy, a.ink]));
+  return Object.entries(cards).flatMap(([id, card]) => card.copies.filter((c) => _hubInPool(c)
+    && (ink.get(id + c.copy) || c.marks).includes(retiredId) && !c.decks.includes(deckId))).length;
 }
 
 // Where to find a card for a new deck: a free Shared copy first, a ready deck's last.
@@ -402,7 +408,7 @@ function _hubShowCards(filter = {}, todo = false, pick = null) {
   _hubPick = pick;
   _hubPageFor = "";
   _hubSay("");
-  _setTab("hubcards");
+  return _setTab("hubcards");
 }
 
 // Serialised, so two quick changes don't overwrite each other.
@@ -422,10 +428,20 @@ function _hubChangeDraft(change) {
   return result;
 }
 
+// A new deck is asked for its mark, one after another. Closing keeps the suggested ones.
+async function _hubAdded(ids) {
+  await _hubShowCards({}, true);
+  for (const id of ids) {
+    const deck = _hubDraft && _hubDraft.added.find((d) => d.deck_id === id);
+    if (deck && !deck.fixed && !await _hubOpenMark(id)) return;
+  }
+}
+
 async function _hubEdit(change, todo = {}) {
   try {
     await _hubChangeDraft(change);
-    if (todo) _hubShowCards(todo, true);
+    if (change.add) await _hubAdded(change.add);
+    else if (todo) _hubShowCards(todo, true);
     else await _hubLoad();
   } catch (err) {
     _hubSay(err.message || "failed", true);
@@ -606,7 +622,7 @@ function _hubDeckHtml(d) {
   const commanders = d.commanders.map((c) => c.name).filter(Boolean).join(" · ");
   return `<div class="detail-header"><h2>${escapeHtml(d.name)}</h2></div>`
     + `<p class="typeline">${escapeHtml([commanders, _hubDeckSize(d), d.deleted ? "Deck deleted" : ""].filter(Boolean).join(" · "))}</p>`
-    + (d.deleted ? ""
+    + (d.deleted ? (d.to_do ? `<div class="hub-actions">${buttons[0]}</div>` : "")
       : `<div class="hub-actions">${buttons.join("")}<a class="btn btn--ghost" href="?tab=decks&amp;deck=${encodeURIComponent(d.deck_id)}">Open deck</a></div>`)
     + `<div class="hub-card hub-deck-card"><div><div class="hub-face">${_hubDrawing([d], "")}</div>`
     + `<p class="hub-face-name">${d.spot} ${d.stroke} ${escapeHtml(d.colour.name)}</p></div><div>`
@@ -686,7 +702,7 @@ function _hubOptions(sel, options, value) {
 
 function _hubRenderCards() {
   const names = _hubNames();
-  const current = _hubData.decks.filter((d) => d.state !== "retired");
+  const current = _hubData.decks.filter((d) => d.state !== "retired" || d.to_do);
   if (!current.some((d) => d.deck_id === _hubFilter.deck)) _hubFilter.deck = "";
   const sections = _hubSections(_hubFilter.deck);
   if (!sections.some(([v]) => v === _hubFilter.section)) _hubFilter.section = "";
@@ -770,7 +786,15 @@ function _hubDraftDecks(deck) {
   return rows ? `<ul class="hub-draft">${rows}</ul>` : "";
 }
 
-function _hubActionRow(a, i, cards) {
+// Every mark the card should end up with, the ones to draw first and stressed.
+function _hubTodoChips(a, decks) {
+  if (a.to.place === "collection") return "";
+  const draw = new Set(a.marks.map((m) => m.deck_id));
+  return a.marks.map((m) => _hubChip(m, true, true, " hub-to-draw")).join("")
+    + a.result.filter((id) => decks[id] && !draw.has(id)).map((id) => _hubChip(decks[id], false, true, " hub-drawn")).join("");
+}
+
+function _hubActionRow(a, i, cards, decks) {
   const card = cards[a.oracle_id] || {};
   const notes = [
     _hubCopies(a),
@@ -778,7 +802,7 @@ function _hubActionRow(a, i, cards) {
     card.type_line,
   ].filter(Boolean).map((n) => `<span>${escapeHtml(n)}</span>`).join("");
   return `<li class="hub-tick"><label class="hub-hit"><input type="checkbox" data-i="${i}" aria-label="${escapeHtml(a.name)}"></label>`
-    + `<div class="name">${_hubName(a)}<span class="role-tags">${a.marks.map((m) => _hubChip(m, true)).join("")}</span></div>`
+    + `<div class="name">${_hubName(a)}<span class="role-tags">${_hubTodoChips(a, decks)}</span></div>`
     + `<div class="meta">${notes}</div></li>`;
 }
 
@@ -789,6 +813,7 @@ function _hubMissingShown(m, { q = "", match = null, deck = "", section = "" }) 
 
 function _hubTodoHtml() {
   const names = _hubNames();
+  const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const filter = _hubActiveFilter();
   const { actions } = _hubDraft;
   const missing = _hubDraft.missing.filter((m) => _hubMissingShown(m, filter));
@@ -802,7 +827,7 @@ function _hubTodoHtml() {
     + groups.map((g) => `<section class="hub-group"><h3><label><input type="checkbox" data-group="${escapeHtml(g.id)}">`
       + `<span>${escapeHtml(g.title)}</span><span class="help hub-count"></span></label></h3>`
       + `<ul class="cards">${_hubSorted(g.indices.map((i) => shown[i]), hubSortEl.value, _hubData.cards, hubSortDirEl.value)
-        .map((a) => _hubActionRow(a, a.i, _hubData.cards)).join("")}</ul></section>`).join("")
+        .map((a) => _hubActionRow(a, a.i, _hubData.cards, decks)).join("")}</ul></section>`).join("")
     + (whole || groups.length || missing.length || unresolved.length ? "" : emptyStateHtml("No matches", "Nothing to do matches that filter."));
 }
 
@@ -1036,10 +1061,13 @@ $("#hubAddForm").addEventListener("submit", async (e) => {
 
 // ---- mark dialog ----
 
+// Resolves to whether a mark was saved.
 function _hubOpenMark(deckId) {
   const deck = _hubDraft.added.find((d) => d.deck_id === deckId);
-  const others = _hubData.decks.filter((d) => d.deck_id !== deckId).map((d) => ({ ...d, other: true }));
-  const ticked = _hubDraft.actions.filter((a) => a.ticked && a.marks.some((m) => m.deck_id === deckId)).length;
+  // Retired ones last: a new deck may already have the mark of one.
+  const others = _hubData.decks.filter((d) => d.deck_id !== deckId).map((d) => ({ ...d, other: true }))
+    .sort((a, b) => (a.state === "retired") - (b.state === "retired"));
+  const ticked = _hubDraft.actions.filter((a) => a.ticked && (a.dropped.includes(deckId) || a.marks.some((m) => m.deck_id === deckId))).length;
   const colours = [..._hubData.pool.colours];
   if (!colours.some((c) => c.name === deck.colour.name && c.hex === deck.colour.hex)) colours.push(deck.colour);
   const form = $("#hubMarkForm");
@@ -1050,24 +1078,40 @@ function _hubOpenMark(deckId) {
     + `<fieldset class="hub-choices"><legend>Stroke</legend>${HUB_STROKES.map((s) => `<label><input type="radio" name="stroke" value="${s}"${s === deck.stroke ? " checked" : ""}><span>${s}</span></label>`).join("")}</fieldset>`
     + `<fieldset class="hub-choices"><legend>Pen</legend>${colours.map((c, i) => `<label><input type="radio" name="colour" value="${i}"${c.name === deck.colour.name && c.hex === deck.colour.hex ? " checked" : ""}>`
       + `<span><i class="hub-swatch" style="background:${_hubHex(c.hex)}"></i>${escapeHtml(c.name)}</span></label>`).join("")}</fieldset>`
+    + `<p id="hubReuse" role="status" hidden></p>`
     + `<p class="state-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit">Save</button></div>`;
-  const read = () => ({
-    deck_id: deckId,
-    spot: Math.min(56, Math.max(1, Number($("#hubSpot").value) || deck.spot)),
-    stroke: form.querySelector("[name=stroke]:checked").value,
-    colour: colours[form.querySelector("[name=colour]:checked").value],
-  });
+  const at = (spot, stroke) => others.find((d) => d.spot === spot && d.stroke === stroke);
+  const read = () => {
+    const spot = Math.min(56, Math.max(1, Number($("#hubSpot").value) || deck.spot));
+    const stroke = form.querySelector("[name=stroke]:checked").value;
+    const old = at(spot, stroke);
+    return {
+      deck_id: deckId, spot, stroke, reuse: !!old,
+      colour: old ? old.colour : colours[form.querySelector("[name=colour]:checked").value],
+    };
+  };
   const save = form.querySelector("[type=submit]");
   const paint = () => {
     const strokes = [...form.querySelectorAll("[name=stroke]")];
-    for (const s of strokes) s.disabled = others.some((d) => d.spot === read().spot && d.stroke === s.value);
-    const free = strokes.find((s) => !s.disabled);
+    const { spot } = read();
+    for (const s of strokes) {
+      const user = at(spot, s.value);
+      s.disabled = !!user && (user.state !== "retired" || user.to_do > 0);
+    }
+    const free = strokes.find((s) => !at(spot, s.value)) || strokes.find((s) => !s.disabled);
     if (strokes.find((s) => s.checked).disabled && free) free.checked = true;
     const mark = read();
+    const old = at(mark.spot, mark.stroke);
+    const sleeves = old && !(mark.spot === deck.spot && mark.stroke === deck.stroke)
+      ? _hubSleeves(_hubData.cards, _hubDraft.actions, old.deck_id, deckId) : 0;
+    form.querySelector("[name=colour]").closest("fieldset").hidden = !!old;
+    $("#hubReuse").hidden = !old;
+    $("#hubReuse").textContent = old ? `Used by ${old.name}, retired` : "";
     const same = mark.spot === deck.spot && mark.stroke === deck.stroke && mark.colour.name === deck.colour.name;
     save.disabled = !free;
-    save.textContent = ticked && !same ? `Save · clears ${plural(ticked, "tick")}` : "Save";
-    $("#hubMarkPreview").innerHTML = _hubDrawing([...others, mark], "");
+    save.textContent = [sleeves ? `Reuse · ${plural(sleeves, "new sleeve")}` : "Save",
+      ticked && !same && `clears ${plural(ticked, "tick")}`].filter(Boolean).join(" · ");
+    $("#hubMarkPreview").innerHTML = _hubDrawing([...others.filter((d) => d !== old), mark], "");
   };
   form.oninput = paint;
   form.onclick = (e) => {
@@ -1078,10 +1122,12 @@ function _hubOpenMark(deckId) {
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
+    const mark = read();
+    const same = mark.spot === deck.spot && mark.stroke === deck.stroke && mark.colour.name === deck.colour.name;
     try {
-      await _hubChangeDraft({ mark: read() });
-      hubMarkDialogEl.close();
-      await _hubLoad();
+      if (!same) await _hubChangeDraft({ mark });
+      hubMarkDialogEl.close("saved");
+      if (!same) await _hubLoad();
       hubCardsListEl.querySelector(`[data-hub="mark"][data-deck="${CSS.escape(deckId)}"]`)?.focus();
     } catch (err) {
       const error = form.querySelector(".state-error");
@@ -1090,7 +1136,11 @@ function _hubOpenMark(deckId) {
     }
   };
   paint();
+  hubMarkDialogEl.returnValue = "";
   hubMarkDialogEl.showModal();
+  return new Promise((resolve) => {
+    hubMarkDialogEl.addEventListener("close", () => resolve(hubMarkDialogEl.returnValue === "saved"), { once: true });
+  });
 }
 
 // ---- card detail ----
@@ -1181,6 +1231,7 @@ function _hubPaintPick() {
   const move = at >= 0 && _hubList[at].move;
   const card = _hubData.cards[_hubPick.id];
   const view = { ...(card.copies.find((c) => c.copy === _hubPick.copy) || card.copies[0]), of: card.copies.length };
+  const sleeve = _hubDraft && _hubDraft.actions.some((a) => a.new_sleeve && a.oracle_id === _hubPick.id && a.copy === view.copy);
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
@@ -1191,7 +1242,7 @@ function _hubPaintPick() {
   ].filter(Boolean);
   pane.innerHTML = `<div class="detail-header"><h2>${escapeHtml(card.name)}</h2>`
     + `<div class="detail-actions">${_hubStepsHtml(at)}<button type="button" data-hub="details">Card details</button></div></div>`
-    + `<p class="typeline">${escapeHtml(card.type_line || "")}</p>`
+    + `<p class="typeline">${sleeve ? `<strong>New sleeve</strong> · ` : ""}${escapeHtml(card.type_line || "")}</p>`
     + (move ? `<p class="hub-move hub-swap-${move.kind}">${escapeHtml(move.text)}</p>` : "")
     + `<div class="hub-card"><div${marks.length ? "" : " hidden"}><div class="hub-face"></div><p class="state-error" role="status" hidden></p>`
     + `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
@@ -1360,7 +1411,7 @@ async function _hubFromLibrary(btn) {
   btn.disabled = true;
   try {
     await _hubChangeDraft({ add: [deckId] });
-    _hubShowCards({}, true);
+    await _hubAdded([deckId]);
   } catch (err) {
     btn.disabled = false;
     _deckStatus(deckLibStatusEl, err.message || "failed", true);
