@@ -311,7 +311,7 @@ function _setTab(name) {
   } catch { /* storage disabled */ }
   _syncUrl();
   const load = _TAB_LOADERS[name];
-  if (load) load();
+  return load && load();
 }
 
 // Scryfall symbology — one shot at startup, build {symbol -> {svg, english}}

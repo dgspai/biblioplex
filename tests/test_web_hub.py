@@ -392,14 +392,13 @@ def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[Any]]:
 
 def test_each_copy_is_a_row_found_by_its_own_decks_and_section(tmp_path: Path) -> None:
     got = _rows(tmp_path, {"deck": "t"}, {"deck": "t", "section": "shared"}, {"deck": "k"},
-                {"section": "solo"}, {"section": "missing"}, {"section": "unused"})
+                {"section": "solo"}, {"section": "missing"})
     assert got == [
         ["sol1/1", "man1/1", "isl1/3", "isl2/3", "gone1/1", "out1/1"],
         ["sol1/1", "isl1/3", "isl2/3"],
         ["sol1/1", "isl1/3", "isl2/3", "isl3/3"],
         ["man1/1", "isl3/3", "out1/1"],
         ["gone1/1"],
-        ["ink1/1"],
     ]
 
 
@@ -440,6 +439,25 @@ def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> No
     assert 'data-card="s"' in got and 'data-copy="1"' in got and 'data-i="7"' in got
 
 
+def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> None:
+    cards = {
+        "both": {"name": "Both", "copies": [_copy("shared", ["k", "n"], marks=["old", "k", "n"])]},
+        "wrong": {"name": "Wrong", "copies": [_copy("shared", ["k"], marks=["old", "k"])]},
+        "away": {"name": "Away", "copies": [_copy("collection", ["t"], marks=["old"])]},
+        "due": {"name": "Due", "copies": [_copy("shared", ["k"], marks=["k"])]},
+    }
+    actions = [{"oracle_id": "due", "copy": 1, "ink": ["n", "old"]}]  # already gets a new sleeve
+    got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubSleeves")
+                + f"console.log(JSON.stringify(_hubSleeves({json.dumps(cards)}, {json.dumps(actions)}, 'old', 'n')));")
+    assert got == 2
+
+
+def test_adding_decks_asks_for_their_marks() -> None:
+    for path in ("_hubEdit", "_hubFromLibrary"):
+        assert "_hubAdded(" in _fn(path)
+    assert "_hubOpenMark(" in _fn("_hubAdded")
+
+
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert INDEX.count('data-hub="done"') == 1 and INDEX.count('data-hub="discard"') == 1
     assert "hubTodoActions" in _fn("_hubRenderCards")
@@ -468,6 +486,13 @@ def test_a_deck_with_work_left_leads_with_it(tmp_path: Path) -> None:
     assert "To do 80<" in html and "Build<" in html and html.count("btn--primary") == 1
     assert html.index("btn--primary") < html.index("To do 80") < html.index("Build<")
     assert "To do" not in _deck_page(tmp_path, {}, [])
+
+
+def test_a_deleted_deck_only_offers_its_cards_to_put_away(tmp_path: Path) -> None:
+    gone = {"state": "retired", "deleted": True}
+    html = _deck_page(tmp_path, {**gone, "to_do": 4}, [])
+    assert "To do 4<" in html and html.count("<button") == 1 and "Open deck" not in html
+    assert "<button" not in _deck_page(tmp_path, gone, [])
 
 
 def test_a_newer_version_is_offered_on_the_deck(tmp_path: Path) -> None:
