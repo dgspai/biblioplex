@@ -843,7 +843,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 .hub-card > :first-child { flex: 0 1 300px; min-width: 0; }
 .hub-card > :last-child { flex: 1 1 240px; min-width: 0; }
 .hub-card p { margin: 0 0 var(--sp-2); }
-.hub-face-name { text-align: center; color: var(--fg-muted); }
+.hub-face-name { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); color: var(--fg-muted); }
 .hub-card .hub-choices { justify-content: center; margin-top: var(--sp-2); }
 .hub-face { max-width: 300px; margin: 0 auto; }
 #hubMarkPreview { max-width: 200px; }
