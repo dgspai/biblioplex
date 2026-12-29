@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.59.0 (2026-12-29)
+
+### Features
+
+- **hub**: Change a deck's mark ([#96](https://github.com/dgspai/biblioplex/pull/96),
+  [`bd10d51`](https://github.com/dgspai/biblioplex/commit/bd10d51e609b897b9c1487bcefb42a85be0aeb11))
+
+
 ## v0.58.0 (2026-12-29)
 
 ### Features
