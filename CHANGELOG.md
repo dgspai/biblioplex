@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.60.0 (2026-12-30)
+
+### Features
+
+- **hub**: Choose card versions, and fix the third playtest's findings
+  ([#97](https://github.com/dgspai/biblioplex/pull/97),
+  [`1fccb59`](https://github.com/dgspai/biblioplex/commit/1fccb59b69f603163d2c6ce5dd05f8bdb84ca4a6))
+
+
 ## v0.59.0 (2026-12-29)
 
 ### Features
