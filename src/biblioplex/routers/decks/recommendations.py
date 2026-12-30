@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from biblioplex.decklist.bracket import game_changer_limit
 from biblioplex.decklist.cast_trigger import cast_trigger
-from biblioplex.decklist.dead_cards import DEAD_TEXT
+from biblioplex.decklist.dead_cards import DEAD_TEXT, discounts_other_colors
 from biblioplex.decklist.land_fit import land_synergy
 from biblioplex.decklist.recommendations import THEME_BOOST, Candidate, rank_sections
 from biblioplex.decklist.resolve import resolve_and_fetch_deck_rows
@@ -270,9 +270,12 @@ async def decklist_recommendations(
                     has_wastes=has_wastes,
                 )
                 hits, on_themes, sim = [*on_themes, *hits], [], 0.0
+            labels = list(r.predicted_labels or [])
+            if not r.produced_mana and discounts_other_colors(r.oracle_search or "", ci):
+                labels = [label for label in labels if label != "ramp"]
             candidates.append(Candidate(
                 id=str(r.id), name=r.name,
-                labels=["land"] if is_land else list(r.predicted_labels or []),
+                labels=["land"] if is_land else labels,
                 cmc=t.cost(front, r.cmc, r.mana_cost), edhrec_rank=r.edhrec_rank,
                 synergy=synergy, likeness=sim, tags=hits, seeds=seeds,
                 staple=bool(r.staple),
