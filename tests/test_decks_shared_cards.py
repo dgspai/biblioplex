@@ -36,3 +36,4 @@ async def test_each_card_names_the_other_decks_and_the_copies_owned() -> None:
     sql, params = conn.execute.call_args.args
     assert params == {"deck_id": DECK}
     assert "basic %land%" in str(sql).lower() and "sideboard" in str(sql)
+    assert "pool_versions" in str(sql)  # two decks of one pool share their cards on purpose
