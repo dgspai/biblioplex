@@ -153,3 +153,8 @@ def test_combos_deeplink_hydrates_form_before_set_tab(js: str) -> None:
     assert boot.index("_combosStateFromUrl(params)") < boot.index("_setTab(tab)")
     # The loader is the single search; boot must not fire a second one.
     assert "runCombosSearch()" not in boot
+
+
+def test_a_card_search_starts_with_the_best_match() -> None:
+    helpers = (Path(__file__).resolve().parent.parent / "web" / "helpers.js").read_text()
+    assert '_URL_DEFAULTS = { q: "", order: "relevance", dir: "auto"' in helpers
