@@ -114,6 +114,11 @@ function _buildDecklist() {
   return lines.join("\n");
 }
 // What a save sends, new deck or new version.
+// What a save would store, to tell whether there is anything to lose.
+function _buildAsSaved() {
+  const list = (cards) => Object.entries(cards || {}).filter(([, qty]) => qty).sort();
+  return JSON.stringify([_buildCmdNames(), list(_build.deck), list(_build.sideboard), _themes(), _build.bracket || null]);
+}
 function _buildDeckBody(name) {
   return {
     name, decklist: _buildDecklist(), commander: _buildCmdNames().join(" // ") || null,
@@ -189,7 +194,7 @@ function _resetBuild() {
 let _buildDriftDeck = null;
 // The saved deck is gone: the draft lives on as an unsaved one.
 function _unlinkBuild() {
-  delete _build.sourceId; delete _build.sourceName; delete _build.sourceVersion;
+  delete _build.sourceId; delete _build.sourceName; delete _build.sourceVersion; delete _build.savedAs;
   _saveBuild();
 }
 async function _buildDrift() {
@@ -1049,7 +1054,7 @@ async function _fillSavedDecks() {
 async function _loadSavedDeck(id, ask = true) {
   if (!id) return false;
   const n = _buildCount();
-  if (ask && n && !window.confirm(`Replace this build (${n} cards)?`)) return false;
+  if (ask && n && _build.savedAs !== _buildAsSaved() && !window.confirm(`Replace this build (${n} cards)?`)) return false;
   const path = `/decks/${encodeURIComponent(id)}`;
   const [res, meta] = await Promise.all([
     api(path + "/cards").catch(() => null),
@@ -1100,6 +1105,7 @@ async function _loadSavedDeck(id, ask = true) {
   const same = before.cmd && before.cmd === _build.commander ? before : { themes: [], bracket: null };
   _build.themes = (meta.themes || []).length ? meta.themes : same.themes;
   _build.bracket = meta.target_bracket || same.bracket;
+  _build.savedAs = _buildAsSaved();
   _saveBuild();
   _scheduleBuildAnalyze();
   _renderBuild();
@@ -1417,7 +1423,8 @@ function _fillBasicsHtml() {
   if (!need) return "";
   const alloc = _pipBasicAllocation(need);
   const allocTxt = Object.keys(alloc).map((n) => `${alloc[n]} ${n}`).join(", ");
-  return `<button type="button" id="buildFillBasics">Add ${escapeHtml(allocTxt)}</button>`;
+  const rest = Math.round(_buildLandTarget() - _buildLandsHave()) - need;
+  return `<button type="button" id="buildFillBasics">Add ${escapeHtml(allocTxt)}${rest > 0 ? ` · ${plural(rest, "land")} left` : ""}</button>`;
 }
 function _pickLandGap() {
   _clearLandFacets();
@@ -2348,10 +2355,11 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
     try {
       const deck = await _buildPost("/decks", { ..._buildDeckBody(name), format: "commander" });
       _build.sourceId = deck.id; _build.sourceName = deck.name; _build.sourceVersion = deck.version;
+      _build.savedAs = _buildAsSaved();
       _showDrift(null);
       _saveBuild();
       $("#buildSaveRow").innerHTML = _buildSaveRowHtml();
-      st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>.`;
+      st.innerHTML = `Saved as <a href="?tab=decks&amp;deck=${encodeURIComponent(deck.id)}" data-open-deck="${escapeHtml(deck.id)}">${escapeHtml(deck.name)}</a>. ${_hubAddButton(deck.id)}`;
     } catch (err) { st.textContent = "Save failed: " + (err.message || "error"); }
     return;
   }
@@ -2370,6 +2378,7 @@ const themeAdd = e.target.closest("[data-build-theme-add]");
       const deck = await _deckApiSend(`/decks/${encodeURIComponent(_build.sourceId)}`, "PATCH",
         _buildDeckBody(name));
       _build.sourceName = deck.name; _build.sourceVersion = deck.version;
+      _build.savedAs = _buildAsSaved();
       _showDrift(null);
       _saveBuild();
       st.innerHTML = `Saved a new version of <strong>${escapeHtml(deck.name)}</strong>. ${await _hubUpdateButton(deck.id)}`;

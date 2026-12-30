@@ -229,7 +229,7 @@
   // bare URL (no query string) parses to the same state the page boots into
   // before any user interaction. Serializer drops keys that match the default
   // so the URL bar only ever carries what the user actually changed.
-  const _URL_DEFAULTS = { q: "", order: "name", dir: "auto", page: 1, id: null };
+  const _URL_DEFAULTS = { q: "", order: "relevance", dir: "auto", page: 1, id: null };
 
   function urlStateFromSearch(search) {
     const p = new URLSearchParams(search || "");

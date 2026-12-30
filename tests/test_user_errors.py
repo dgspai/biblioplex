@@ -26,7 +26,7 @@ ROUTERS = Path(__file__).resolve().parent.parent / "src" / "biblioplex" / "route
         ("id:²", "unknown color spec: ²"),
         ("id=" + "9" * 5000, None),
         ('t:"abc', "unterminated quoted string"),
-        ("t:((", "expected predicate, got EOF"),
+        ("t:((", "the search is not finished"),
         ("nope:x", "unsupported operator: nope"),
     ],
 )

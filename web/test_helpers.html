@@ -225,24 +225,24 @@
   // urlStateFromSearch / urlStateToSearch (D9.7)
   check("empty search → defaults",
     urlStateFromSearch(""),
-    {q: "", order: "name", dir: "auto", page: 1, id: null});
+    {q: "", order: "relevance", dir: "auto", page: 1, id: null});
   check("missing search arg → defaults",
     urlStateFromSearch(undefined),
-    {q: "", order: "name", dir: "auto", page: 1, id: null});
+    {q: "", order: "relevance", dir: "auto", page: 1, id: null});
   check("parse full state",
     urlStateFromSearch("?q=t%3Adragon&order=cmc&dir=desc&page=3&id=abc"),
     {q: "t:dragon", order: "cmc", dir: "desc", page: 3, id: "abc"});
   check("page non-numeric falls back to 1",
     urlStateFromSearch("?q=x&page=abc"),
-    {q: "x", order: "name", dir: "auto", page: 1, id: null});
+    {q: "x", order: "relevance", dir: "auto", page: 1, id: null});
   check("page below 1 falls back to 1",
     urlStateFromSearch("?q=x&page=0"),
-    {q: "x", order: "name", dir: "auto", page: 1, id: null});
+    {q: "x", order: "relevance", dir: "auto", page: 1, id: null});
   check("serialize empty state → bare URL",
     urlStateToSearch({}),
     "");
   check("serialize defaults only → bare URL",
-    urlStateToSearch({q: "", order: "name", dir: "auto", page: 1, id: null}),
+    urlStateToSearch({q: "", order: "relevance", dir: "auto", page: 1, id: null}),
     "");
   check("serialize q only",
     urlStateToSearch({q: "t:dragon"}),
@@ -251,7 +251,7 @@
     urlStateToSearch({q: "t:dragon", order: "cmc", dir: "desc", page: 3, id: "abc"}),
     "?q=t%3Adragon&order=cmc&dir=desc&page=3&id=abc");
   check("serialize drops default order/dir but keeps page",
-    urlStateToSearch({q: "x", order: "name", dir: "auto", page: 2}),
+    urlStateToSearch({q: "x", order: "relevance", dir: "auto", page: 2}),
     "?q=x&page=2");
   check("round-trip preserves non-default fields",
     urlStateFromSearch(urlStateToSearch({q: "c:r", order: "cmc", dir: "asc", page: 5, id: "z"})),

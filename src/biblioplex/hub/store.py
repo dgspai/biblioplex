@@ -11,7 +11,7 @@ from sqlalchemy import text
 from biblioplex.decks import service as deck_service
 from biblioplex.dsl.card_list_filter import dsl_where
 from biblioplex.dsl.cards_table import CARDS
-from biblioplex.hub.plan import EMPTY_STATE, upgrade
+from biblioplex.hub.plan import EMPTY_STATE, Held, upgrade
 
 _Connection = Any
 
@@ -92,6 +92,20 @@ async def version_state(conn: _Connection, pool_id: str, version: int) -> dict[s
     return upgrade(row["state"]) if row else EMPTY_STATE
 
 
+async def update_state(
+    conn: _Connection, pool_id: str, version: int, state: dict[str, Any]
+) -> None:
+    """Only for what changes on the cards without a Done: which printing is in a sleeve."""
+    await _run(
+        conn,
+        "UPDATE pool_versions SET state = CAST(:state AS jsonb) "
+        "WHERE pool_id = CAST(:pool AS uuid) AND version = :version",
+        pool=pool_id,
+        version=version,
+        state=json.dumps(state),
+    )
+
+
 async def delete_version(conn: _Connection, pool_id: str, version: int) -> None:
     await _run(
         conn,
@@ -117,6 +131,18 @@ async def insert_version(
     return row is not None
 
 
+def unpack_draft(row: Any) -> dict[str, Any]:
+    """The `ticks` column also has the printings picked for cards that are still to do."""
+    ticks = dict(row["ticks"])
+    printings = ticks.pop("printings", {})
+    return {**row, "ticks": ticks, "printings": printings}
+
+
+def pack_ticks(draft: dict[str, Any]) -> dict[str, Any]:
+    printings = draft.get("printings")
+    return {**draft["ticks"], **({"printings": printings} if printings else {})}
+
+
 async def get_draft(conn: _Connection, pool_id: str) -> dict[str, Any] | None:
     row = await _one(
         conn,
@@ -124,7 +150,7 @@ async def get_draft(conn: _Connection, pool_id: str) -> dict[str, Any] | None:
         "WHERE pool_id = CAST(:pool AS uuid)",
         pool=pool_id,
     )
-    return dict(row) if row else None
+    return unpack_draft(row) if row else None
 
 
 async def save_draft(conn: _Connection, pool_id: str, draft: dict[str, Any]) -> None:
@@ -139,7 +165,7 @@ async def save_draft(conn: _Connection, pool_id: str, draft: dict[str, Any]) -> 
         base_version=draft["base_version"],
         added=json.dumps(draft["added"]),
         retired=json.dumps(draft["retired"]),
-        ticks=json.dumps(draft["ticks"]),
+        ticks=json.dumps(pack_ticks(draft)),
     )
 
 
@@ -164,7 +190,7 @@ async def get_ready(conn: _Connection, pool_id: str) -> dict[str, dict[str, Any]
 
 
 async def set_ready(
-    conn: _Connection, pool_id: str, deck_id: str, cards: dict[str, int]
+    conn: _Connection, pool_id: str, deck_id: str, cards: Held
 ) -> None:
     await _run(
         conn,
@@ -242,6 +268,46 @@ async def owned(conn: _Connection, oracle_ids: list[str]) -> dict[str, int]:
         )
     ).mappings().all()
     return {**dict.fromkeys(oracle_ids, 0), **{str(r["oracle_id"]): int(r["n"]) for r in rows}}
+
+
+async def owned_printings(
+    conn: _Connection, oracle_ids: list[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """The printings owned of each card: most copies first, then the newest."""
+    rows = (
+        await conn.execute(
+            text(
+                "WITH owned AS ("
+                "  SELECT COALESCE(i.scryfall_id, solo.id) AS id, "
+                "         SUM(i.quantity) AS quantity, SUM(i.foil_quantity) AS foil_quantity "
+                "  FROM inventory i LEFT JOIN LATERAL ("
+                "    SELECT (array_agg(p.id))[1] AS id FROM printings p "
+                "    WHERE p.oracle_id = i.oracle_id AND p.set_code = i.set_code "
+                "      AND i.scryfall_id IS NULL HAVING count(*) = 1"
+                "  ) solo ON true "
+                "  WHERE i.oracle_id = ANY(CAST(:oids AS uuid[])) GROUP BY 1"
+                ") "
+                "SELECT p.oracle_id, p.id, p.set_code, p.set_name, p.collector_number, "
+                "       p.image_small, p.image_normal, owned.quantity, owned.foil_quantity "
+                "FROM owned JOIN printings p USING (id) WHERE owned.quantity > 0 "
+                "ORDER BY owned.quantity DESC, p.released_at DESC NULLS LAST, p.id"
+            ),
+            {"oids": oracle_ids},
+        )
+    ).mappings().all()
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        out.setdefault(str(r["oracle_id"]), []).append({
+            "id": str(r["id"]),
+            "set": r["set_code"],
+            "set_name": r["set_name"],
+            "collector_number": r["collector_number"],
+            "image_uris": {"small": r["image_small"], "normal": r["image_normal"]},
+            "owned": {
+                "quantity": int(r["quantity"]), "foil_quantity": int(r["foil_quantity"])
+            },
+        })
+    return out
 
 
 async def card_facts(conn: _Connection, oracle_ids: list[str]) -> dict[str, dict[str, Any]]:

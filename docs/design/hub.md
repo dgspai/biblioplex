@@ -49,6 +49,7 @@ Two AFIING 200 boxes, for two decks each, are another place for ready decks when
 
 Every change to a pool is a draft. The to-do list is the difference between the draft and the current version, and
 **Done** saves the ticked cards as the new version. The others stay on the list, so a long job can be done in parts.
+A change that needs no work on any card is saved without a list.
 
 **Add a deck**
 
@@ -97,9 +98,10 @@ A single other deck keeps its mark, and the card stays in Shared, if the card is
 | Choice | To do |
 |---|---|
 | New sleeve | New inner sleeve with all its current marks. No old ink is left |
-| Draw beside | Add the new mark. The old one stays, so a Solo card now has two marks and moves to Shared |
+| Draw beside | Add the new mark. The old one stays, and a Solo card stays in Solo |
 
-3. The button shows the cost. The same stroke in another colour always takes new sleeves, because it would be drawn over
+3. **Draw beside** comes first, because it costs no sleeves. The button shows the cost, counting only the cards that do not
+   have that mark yet. The same stroke in another colour always takes new sleeves, because it would be drawn over
    the old one.
 4. An old mark that stays on cards is treated like a retired one: another deck can take it, and changing back finds it.
 
@@ -161,13 +163,16 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - Each pool needs its own copies. Missing and spare are counted across all pools. Decks outside pools are not
   counted.
-- Any printing counts.
+- Any printing counts. The Hub suggests which version goes in each sleeve: the one with most copies owned, then the
+  newest. The user can pick another owned one at any time. The marks are on the inner sleeve, so nothing is drawn.
+- **Done** saves the version with the copy. It changes only when the user picks another, or when that one is sold.
 
 **Ink**
 
 - Every card has ink, basic lands included, so a deck can be taken apart or built by eye, without the app.
-- A card with one mark lives in Solo, and one with more in Shared, retired marks included. A commander always lives in
-  Shared, and the Hub shows which deck it leads.
+- A card with one mark lives in Solo, and one with more in Shared, retired marks included. The one exception is a Solo
+  card whose deck changed its mark: it stays in Solo. A commander always lives in Shared, and the Hub shows which deck
+  it leads.
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
@@ -199,7 +204,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - Going back makes a draft that leads to an earlier version, and **Done** saves it as a new one. Nothing in the history
   is lost. Ink cannot be erased: a deck that leaves this way is retired.
 - Getting rid of one deck is **Retire**, not going back, which would also undo later changes to other decks.
-- Which decks are ready is not part of a version. It can change several times a night.
+- Which decks are ready is not part of a version. It can change several times a night. The Hub knows exactly which copies
+  each one holds.
 
 **Ready decks**
 

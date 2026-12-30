@@ -740,7 +740,7 @@ async def get_deck(
         "Cards you own but not in enough copies for every stored deck that runs "
         "them, each with `owned` and the other `decks`. Coverage counts every "
         "deck on its own, so a deck can read 100% owned and still share cards. "
-        "Basic lands and sideboards are left out. "
+        "Basic lands and sideboards are left out, and so is a deck in the same Hub pool. "
         "Auto-registered as MCP tool `get_deck_shared_cards`."
     ),
     responses={404: _ERROR_RESPONSE},

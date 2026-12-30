@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import count
 from typing import Any
 from uuid import NAMESPACE_OID, uuid5
 
@@ -37,23 +38,28 @@ class Plan:
     missing: list[dict[str, Any]] = field(default_factory=list)
 
 
+# What a ready deck physically holds: the ids of its copies of each card. Older ones have a count.
+Held = dict[str, list[int] | int]
+
+
 @dataclass(frozen=True)
 class Switch:
     items: list[dict[str, Any]]
-    held: dict[str, int]
+    held: Held
     missing: list[dict[str, Any]]
 
 
 def upgrade(state: State) -> State:
-    """Basic lands were once a count without marks. Make them copies that still need theirs."""
+    """A state saved by an older app: copies had no id, and basic lands were an unmarked count."""
+    copies = [{"id": c["copy"], **c} for c in state["copies"]]
     if "basics" not in state:
-        return state
+        return {**state, "copies": copies}
     unmarked = [
-        {"oracle_id": b["oracle_id"], "name": b["name"], "copy": n,
+        {"oracle_id": b["oracle_id"], "name": b["name"], "copy": n, "id": n,
          "place": "shared", "deck_id": None, "marks": []}
         for b in state["basics"] for n in range(1, b["qty"] + 1)
     ]
-    return {"decks": state["decks"], "copies": [*state["copies"], *unmarked]}
+    return {"decks": state["decks"], "copies": [*copies, *unmarked]}
 
 
 def _entry(deck: Deck) -> dict[str, Any]:
@@ -162,7 +168,7 @@ def _transition(
 
     `live` marks bring the card to a deck, so one that does not use it has to be dropped, and
     that takes a new sleeve. A card in the collection keeps its ink, wrong or not, until
-    a deck needs it again.
+    a deck needs it again. A Solo card stays with its only deck, old marks or not.
     """
     old = record["marks"] if record else []
     if not ids:
@@ -171,7 +177,8 @@ def _transition(
     ink = [] if dropped else old
     draw = [i for i in ids if i not in ink]
     ends_with = ink + draw
-    if len(ids) == 1 and ends_with == ids and not commander:
+    solo = record is not None and record["place"] == "solo" and record["deck_id"] in ids
+    if len(ids) == 1 and (solo or ends_with == ids) and not commander:
         return "solo", ids[0], ends_with, draw, dropped
     return "shared", None, ends_with, draw, dropped
 
@@ -239,16 +246,19 @@ def plan(
             free -= record is None
             todo.append((record, ids))
         todo += [(record, []) for record in spare]
+        used = {r["id"] for r in records.get(oracle_id, [])}
+        fresh = (i for i in count(1) if i not in used)
         missing += [
             _missing(oracle_id, name, n, ids) for n, ids in enumerate(short, len(todo) + 1)
         ]
 
         for number, (record, ids) in enumerate(todo, 1):
             commander = any(oracle_id in d.commanders for d in wanted if d.deck_id in ids)
+            card_id = record["id"] if record else next(fresh)
             place, solo, ends_with, draw, dropped = _transition(record, ids, commander, live)
             after = {
-                "oracle_id": oracle_id, "name": name, "copy": number,
-                "place": place, "deck_id": solo, "marks": ends_with,
+                **(record or {}), "oracle_id": oracle_id, "name": name,
+                "copy": number, "id": card_id, "place": place, "deck_id": solo, "marks": ends_with,
             } if place != "collection" or ends_with else None
             source = (record["place"], record["deck_id"]) if record else ("collection", None)
             if source != (place, solo) or draw or dropped:
@@ -261,6 +271,7 @@ def plan(
                     "oracle_id": oracle_id,
                     "name": name,
                     "copy": number,
+                    "id": card_id,
                     "of": len(todo) + len(short),
                     "from": _where(*source),
                     "to": _where(place, solo),
@@ -301,6 +312,24 @@ def _can_use(copy: dict[str, Any], deck_id: str, old_marks: dict[str, str]) -> b
     return not copy["marks"] or deck_id in (old_marks.get(m, m) for m in copy["marks"])
 
 
+def choose_printings(copies: dict[int, str | None], owned: dict[str, int]) -> dict[int, str]:
+    """The printing of each copy. `owned` has the best one to suggest first.
+
+    A copy keeps the one it has while enough are owned; the others share what is left.
+    """
+    left = dict(owned)
+    out: dict[int, str] = {}
+    for card_id, printing in copies.items():
+        if printing and left.get(printing):
+            out[card_id] = printing
+            left[printing] -= 1
+    for card_id in [i for i in copies if i not in out]:
+        if printing := next((p for p, n in left.items() if n), None):
+            out[card_id] = printing
+            left[printing] -= 1
+    return out
+
+
 def _by_card(state: State) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {}
     for c in sorted(state["copies"], key=lambda c: c["copy"]):
@@ -308,17 +337,21 @@ def _by_card(state: State) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
-def placed(state: State, ready: dict[str, dict[str, int]]) -> dict[tuple[str, int], str]:
-    """Which ready deck holds each copy: (card, copy) -> deck."""
+def placed(state: State, ready: dict[str, Held]) -> dict[tuple[str, int], str]:
+    """Which ready deck holds each copy: (card, copy id) -> deck."""
     out: dict[tuple[str, int], str] = {}
     old_marks = _old_marks(state)
     for oracle_id, copies in _by_card(state).items():
         holders = [(d, held[oracle_id]) for d, held in ready.items() if held.get(oracle_id)]
-        usable = {d: [c["copy"] for c in copies if _can_use(c, d, old_marks)] for d, _ in holders}
-        # The deck with the fewest copies to choose from goes first.
+        usable = {d: [c["id"] for c in copies if _can_use(c, d, old_marks)] for d, _ in holders}
+        for deck_id, ids in holders:
+            if isinstance(ids, list):
+                out.update({(oracle_id, i): deck_id for i in usable[deck_id] if i in ids})
+        # Saved as a count: the deck with the fewest copies to choose from goes first.
         for deck_id, n in sorted(holders, key=lambda h: len(usable[h[0]])):
-            free = [i for i in usable[deck_id] if (oracle_id, i) not in out]
-            out.update({(oracle_id, i): deck_id for i in free[:n]})
+            if isinstance(n, int):
+                free = [i for i in usable[deck_id] if (oracle_id, i) not in out]
+                out.update({(oracle_id, i): deck_id for i in free[:n]})
     return out
 
 
@@ -327,7 +360,7 @@ def switch(
     old: str | None,
     new: Deck | None,
     cards: dict[str, Card],
-    ready: dict[str, dict[str, int]],
+    ready: dict[str, Held],
 ) -> Switch:
     """Take `old` apart and build `new`. `ready` is what each ready deck physically holds.
 
@@ -337,35 +370,36 @@ def switch(
     pool = _by_card(state)
     old_marks = _old_marks(state)
     items: list[dict[str, Any]] = []
-    held: dict[str, int] = {}
+    held: dict[str, list[int]] = {}
     missing: list[dict[str, Any]] = []
 
     for oracle_id in {*pool, *(new.cards if new else {})}:
         copies = pool.get(oracle_id, [])
         need = new.cards.get(oracle_id, 0) if new else 0
+        boxed = sum(c["place"] != "collection" for c in copies)
 
-        def nearest(c: dict[str, Any]) -> tuple[int, int]:
-            holder = where.get((c["oracle_id"], c["copy"]))
+        def nearest(c: dict[str, Any], oracle_id: str = oracle_id) -> tuple[int, int]:
+            holder = where.get((oracle_id, c["id"]))
             return (0 if holder and holder == old else 1 if holder is None else 2), c["copy"]
 
         usable = [c for c in copies if new and _can_use(c, new.deck_id, old_marks)]
-        chosen = {c["copy"] for c in sorted(usable, key=nearest)[:need]}
+        chosen = {c["id"] for c in sorted(usable, key=nearest)[:need]}
         if new:
             missing += [
-                _missing(oracle_id, cards[oracle_id].name, len(copies) + n, [new.deck_id])
+                _missing(oracle_id, cards[oracle_id].name, boxed + n, [new.deck_id])
                 for n in range(1, need - len(chosen) + 1)
             ]
         for c in copies:
-            holder = where.get((oracle_id, c["copy"]))
+            holder = where.get((oracle_id, c["id"]))
             in_old = holder is not None and holder == old
-            if c["copy"] in chosen:
+            if c["id"] in chosen:
                 action = "keep" if in_old else "in_ready_deck" if holder else "add"
             elif in_old:
                 action = "take_out"
             else:
                 continue
             if action in ("keep", "add"):
-                held[oracle_id] = held.get(oracle_id, 0) + 1
+                held.setdefault(oracle_id, []).append(c["id"])
             items.append({
                 "key": f"{oracle_id}:{action}:{c['copy']}",
                 "oracle_id": oracle_id,
@@ -374,7 +408,8 @@ def switch(
                 "place": c["place"],
                 "deck_id": c["deck_id"],
                 "copy": c["copy"],
-                "of": len(copies) + need - len(chosen),
+                "id": c["id"],
+                "of": boxed + need - len(chosen),
                 "marks": c["marks"],
                 "ready_decks": [holder] if action == "in_ready_deck" else [],
             })
@@ -383,4 +418,4 @@ def switch(
     items.sort(key=lambda i: (
         rank[i["action"]], _PLACE_ORDER[i["place"]], i["name"].lower(), i["copy"]
     ))
-    return Switch(items, held, sorted(missing, key=lambda m: (m["name"].lower(), m["copy"])))
+    return Switch(items, dict(held), sorted(missing, key=lambda m: (m["name"].lower(), m["copy"])))

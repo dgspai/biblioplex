@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from biblioplex.decklist.dead_cards import DEAD_TEXT, dead_code
+from biblioplex.decklist.dead_cards import DEAD_TEXT, dead_code, discounts_other_colors
 
 ANY = ["B", "G", "R", "U", "W"]
 IDENTITY = "{T}: Add one mana of any color in your commander's color identity."
@@ -108,3 +108,16 @@ def test_a_colourless_land_whose_search_finds_nothing_is_dead() -> None:
     assert _code(VERGE, ["G"], produced=["C"]) == ""
     assert _code("{T}: Add {C}. " + BASIC, ["U"], produced=["C"]) == ""
     assert _code("{T}: Add {C}.", ["U"], produced=["C"]) == ""
+
+
+@pytest.mark.parametrize(("text", "ci", "other"), [
+    ("Black creature spells you cast cost {1} less to cast.\nWhenever you cast a creature spell,", ["U", "R"], True),
+    ("Black creature spells you cast cost {1} less to cast.", ["B"], False),
+    ("Blue spells and red spells you cast cost {1} less to cast.", ["B", "R"], False),
+    ("Blue spells and red spells you cast cost {1} less to cast.", ["B"], True),
+    ("Black spells you cast cost {B} more to cast.", ["R"], False),
+    ("Artifact spells you cast cost {1} less to cast.", ["R"], False),
+    ("Black creature spells you cast cost {1} less to cast.", None, False),
+])
+def test_a_discount_for_other_colours_is_no_ramp(text: str, ci: list[str] | None, other: bool) -> None:
+    assert discounts_other_colors(text, ci) is other

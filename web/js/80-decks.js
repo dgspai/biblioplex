@@ -562,7 +562,7 @@ function _deckSharedHtml(list) {
       <p>${d.cards.map(escapeHtml).join(", ")}</p><a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">Open deck</a></details>`);
   if (!rows.length) return "";
   const rest = rows.slice(3);
-  return `<div class="deck-shared"><h3>Shares cards with</h3>${rows.slice(0, 3).join("")}${rest.length
+  return `<div class="deck-shared"><h3>Also needed by</h3>${rows.slice(0, 3).join("")}${rest.length
     ? `<details><summary>${rest.length} more</summary>${rest.join("")}</details>` : ""}</div>`;
 }
 
@@ -923,6 +923,7 @@ async function _shareDeck(btn) {
 async function _loadDeck(deckId, openVersion = null) {
   _deckSelectedId = deckId;
   _deckOpenVersion = openVersion;
+  _deckStatus(deckLibStatusEl, "");
   _syncUrl();
   // Reset per-deck view state — otherwise selecting a different deck could
   // keep an old branch filter or navigator selection that has no meaning
@@ -1554,6 +1555,7 @@ if (deckDetailEl) {
         if (!window.confirm("Delete this deck and its entire version history? This cannot be undone."
           + note)) return;
         await _deckApiSend(`/decks/${encodeURIComponent(_deckSelectedId)}`, "DELETE");
+        _deckStatus(deckLibStatusEl, "");
         _deckSelectedId = null;
         _deckDetailData = null;
         _syncUrl();

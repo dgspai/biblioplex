@@ -1840,7 +1840,7 @@ async def shared_cards(conn: _Connection, deck_id: str) -> dict[str, Any]:
     return {"object": "list", "data": list(data.values()), "has_more": False}
 
 
-# A card you own none of is missing, not shared.
+# A card you own none of is missing, not shared. Decks in the Hub's pool share theirs on purpose.
 _SHARED_SQL = (
     "WITH runs AS ("
     "  SELECT oracle_id, deck_id, SUM(qty) AS qty FROM deck_cards "
@@ -1849,6 +1849,10 @@ _SHARED_SQL = (
     "  SELECT oracle_id, SUM(qty) AS qty FROM runs GROUP BY oracle_id"
     "), inv AS ("
     "  SELECT oracle_id, SUM(quantity) AS owned FROM inventory GROUP BY oracle_id"
+    "), pooled AS ("
+    "  SELECT d ->> 'deck_id' AS id FROM ("
+    "    SELECT DISTINCT ON (pool_id) state FROM pool_versions ORDER BY pool_id, version DESC"
+    "  ) hub, jsonb_array_elements(hub.state -> 'decks') d WHERE NOT (d ->> 'retired')::boolean"
     ") "
     "SELECT c.oracle_id, c.name, inv.owned, d.id AS deck_id, d.name AS deck_name "
     "FROM runs mine "
@@ -1858,6 +1862,8 @@ _SHARED_SQL = (
     "JOIN runs other ON other.oracle_id = mine.oracle_id AND other.deck_id <> mine.deck_id "
     "JOIN decks d ON d.id = other.deck_id "
     "WHERE mine.deck_id = CAST(:deck_id AS uuid) "
+    "  AND NOT (EXISTS (SELECT 1 FROM pooled WHERE id = mine.deck_id::text) "
+    "           AND EXISTS (SELECT 1 FROM pooled WHERE id = other.deck_id::text)) "
     "ORDER BY c.name, d.name"
 )
 

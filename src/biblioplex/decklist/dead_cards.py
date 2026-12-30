@@ -23,6 +23,10 @@ _BASIC_RE = re.compile(r"(?:an?|up to \w+|\w+) basic land cards?", re.I)
 _DISCOUNT_RE = re.compile(
     r"(white|blue|black|red|green) spells you cast cost \{\d\} less to cast\.", re.I
 )
+_ANY_DISCOUNT_RE = re.compile(
+    r"((?:\b(?:white|blue|black|red|green) (?:\w+ )?spells(?: and )?)+) you cast cost \{\d\} less",
+    re.I,
+)
 _COLOR_OF_NAME = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 _COLOR_OF_TYPE = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R", "forest": "G"}
 # A body or an equipment still does its job when the search finds nothing.
@@ -52,6 +56,13 @@ def finds_nothing(text: str, ci: Collection[str], has_wastes: bool) -> bool:
     """The text searches for lands, and this deck can run none of them."""
     targets = _SEARCH_RE.findall(text)
     return bool(targets) and not any(_finds_a_land(t, ci, has_wastes) for t in targets)
+
+
+def discounts_other_colors(text: str, ci: Collection[str] | None) -> bool:
+    """Every spell this card makes cheaper has a colour the deck cannot play."""
+    found = [w.lower() for m in _ANY_DISCOUNT_RE.findall(text) for w in m.split()]
+    colors = {_COLOR_OF_NAME[w] for w in found if w in _COLOR_OF_NAME}
+    return ci is not None and bool(colors) and not colors & set(ci)
 
 
 def dead_code(
