@@ -161,7 +161,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - Each pool needs its own copies. Missing and spare are counted across all pools. Decks outside pools are not
   counted.
-- Any printing counts.
+- Any printing counts. The Hub suggests which version goes in each sleeve: the one with most copies owned, then the
+  newest. The user can pick another owned one at any time. The marks are on the inner sleeve, so nothing is drawn.
+- **Done** saves the version with the copy. It changes only when the user picks another, or when that one is sold.
 
 **Ink**
 

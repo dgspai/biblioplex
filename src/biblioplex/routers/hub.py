@@ -68,6 +68,11 @@ class DoneBody(BaseModel):
     base_version: int
 
 
+class PrintingBody(BaseModel):
+    id: int = Field(ge=1, description="The copy's `id` in `GET /hub`.")
+    printing: UUID
+
+
 class SwitchBody(BaseModel):
     from_deck: UUID | None = Field(default=None, alias="from")
     to: UUID | None = None
@@ -254,6 +259,27 @@ async def undo_hub_done(body: DoneBody, engine: _Engine = Depends(get_read_engin
     try:
         async with engine.begin() as conn:
             return await service.undo(conn, body.base_version)
+    except service.HubError as exc:
+        return _error(exc)
+
+
+@router.patch(
+    "/cards/{oracle_id}",
+    summary="Choose which owned printing a copy is",
+    description=(
+        "`printing` is one of the card's `printings` in `GET /hub`. It takes effect at once, "
+        "without a to-do. When every copy of it is in use, the two cards change places. 422 when "
+        "it is not owned. Returns the Hub. MCP tool `set_hub_printing`."
+    ),
+    responses=_ERRORS,
+)
+async def set_hub_printing(
+    oracle_id: UUID, body: PrintingBody, engine: _Engine = Depends(get_read_engine)
+) -> Any:
+    """Put another version of a card in the pool."""
+    try:
+        async with engine.begin() as conn:
+            return await service.set_printing(conn, str(oracle_id), body.id, str(body.printing))
     except service.HubError as exc:
         return _error(exc)
 

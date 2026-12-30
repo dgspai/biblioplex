@@ -432,7 +432,7 @@ def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> No
     action = {"oracle_id": "s", "name": "Sol Ring", "copy": 1, "of": 1, "new_sleeve": False,
               "ready_decks": [], "marks": []}
     got = _node(tmp_path, "const escapeHtml = String; const _hubTodoChips = () => '';"
-                + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
+                + _fn("_hubVersion") + _fn("_hubCopies") + _fn("_hubName") + _fn("_hubActionRow")
                 + f"console.log(JSON.stringify(_hubActionRow({json.dumps(action)}, 7, {{}})));")
     labels = re.findall(r"<label.*?</label>", got, re.S)
     assert labels and not any("<button" in label for label in labels)
@@ -446,7 +446,7 @@ def test_a_to_do_row_shows_every_mark_and_stresses_the_new_one(tmp_path: Path) -
               "ready_decks": [], "to": {"place": "shared"}, "result": ["t", "k", "n"], "marks": [decks["n"]]}
     away = {**action, "to": {"place": "collection"}, "result": ["t"], "marks": []}
     got, gone = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
-        "_hubHex", "_hubChip", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
+        "_hubHex", "_hubChip", "_hubVersion", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
         + f"console.log(JSON.stringify({json.dumps([action, away])}.map((a) => "
         f"_hubActionRow(a, 0, {{}}, {json.dumps(decks)}))));")
     assert [got.count(f">{n} |") for n in (1, 2, 3)] == [1, 1, 1]
@@ -469,6 +469,28 @@ def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> Non
 
 def test_the_card_view_says_it_needs_a_new_sleeve_first() -> None:
     assert "a.new_sleeve" in _fn("_hubPaintPick") and "New sleeve" in _fn("_hubPaintPick")
+
+
+def test_a_version_is_named_only_when_there_is_a_choice(tmp_path: Path) -> None:
+    def card(*printings: tuple[str, str]) -> dict[str, Any]:
+        return {"printings": [{"id": s + n, "set_name": s, "collector_number": n} for s, n in printings]}
+
+    rows = [(card(("Alpha", "1")), "Alpha1"), (card(("Alpha", "1"), ("Beta", "2")), "Beta2"),
+            (card(("Alpha", "1"), ("Alpha", "7"), ("Beta", "2")), "Alpha7"),
+            (card(("Alpha", "1"), ("Beta", "2")), None), (None, None)]
+    got = _node(tmp_path, _fn("_hubVersion")
+                + f"console.log(JSON.stringify({json.dumps(rows)}.map(([c, id]) => _hubVersion(c, id))));")
+    assert got == ["", "Beta", "Alpha #7", "", ""]
+
+
+def test_the_card_detail_offers_the_versions_owned(tmp_path: Path) -> None:
+    card = {"printings": [{"id": "a"}, {"id": "b"}]}
+    got = _node(tmp_path, "const _printingThumb = (p, on) => `[${p.id}${on ? '*' : ''}]`;" + _fn("_hubVersionsHtml")
+                + f"const card = {json.dumps(card)}, one = {{ printings: card.printings.slice(1) }};"
+                "console.log(JSON.stringify([[card, { id: 1, printing: 'b' }], [one, { id: 1, printing: 'b' }],"
+                " [card, { id: null }]].map(([c, v]) => _hubVersionsHtml(c, v))));")
+    assert "[a][b*]" in got[0] and got[1:] == ["", ""]
+    assert "_hubVersion(" in _fn("_hubSwapRow") and "_hubVersion(" in _fn("_hubActionRow")
 
 
 def test_an_old_mark_is_named_and_not_listed_as_a_retired_deck(tmp_path: Path) -> None:

@@ -43,6 +43,7 @@ class FakeStore:
         self.ready: dict[str, dict[str, Any]] = {}
         self.decks: dict[str, dict[str, Any]] = {}
         self.writes: list[str] = []
+        self.printings: dict[str, list[dict[str, Any]]] = {}
 
     def add_deck(self, deck_id: str, name: str, decklist: str, **meta: Any) -> None:
         self.decks[deck_id] = {
@@ -82,6 +83,12 @@ class FakeStore:
         self.writes.append("insert_version")
         self.versions[version] = copy.deepcopy(state)
         return True
+
+    async def update_state(self, conn: Any, pool_id: str, version: int, state: Any) -> None:
+        self.versions[version] = copy.deepcopy(state)
+
+    async def owned_printings(self, conn: Any, oracle_ids: list[str]) -> Any:
+        return {o: copy.deepcopy(self.printings[o]) for o in oracle_ids if o in self.printings}
 
     async def version_state(self, conn: Any, pool_id: str, version: int) -> Any:
         return copy.deepcopy(self.versions.get(version, {"decks": [], "copies": []}))
@@ -524,7 +531,7 @@ def test_hub_routes_are_mcp_tools(app: FastAPI) -> None:
     assert {
         "get_hub", "set_hub_colours", "get_hub_draft", "set_hub_draft", "discard_hub_draft",
         "tick_hub_draft", "complete_hub_draft", "get_hub_switch", "switch_hub_decks",
-        "undo_hub_done", "list_hub_candidates",
+        "undo_hub_done", "list_hub_candidates", "set_hub_printing",
     } <= names
 
 
@@ -1036,3 +1043,117 @@ async def test_finished_decks_are_offered_before_scraps(app: FastAPI, fake: Fake
     assert [d["name"] for d in found] == [
         "Whole", "Sixty", "Tivit", "Aminatou", "Spare", "Shopping",
     ]
+
+
+ISLAND = CATALOGUE["Snow-Covered Island"][0]
+OLD, NEWER, OTHER = (str(uuid.UUID(int=n)) for n in (501, 502, 503))
+
+
+def own_islands(fake: FakeStore, **owned: int) -> None:
+    """The store lists the version with most copies first."""
+    ids = {"old": OLD, "newer": NEWER, "other": OTHER}
+    fake.printings[ISLAND] = [
+        {"id": ids[k], "set": k, "owned": {"quantity": n}} for k, n in owned.items()
+    ]
+
+
+async def islands(app: FastAPI) -> list[str | None]:
+    return [c["printing"] for c in (await hub(app))["cards"][ISLAND]["copies"]]
+
+
+async def pick(app: FastAPI, card_id: int, printing: str) -> Any:
+    return await call(app, "PATCH", f"/hub/cards/{ISLAND}", {"id": card_id, "printing": printing})
+
+
+@pytest.mark.asyncio
+async def test_the_versions_with_most_copies_are_suggested_first(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    own_islands(fake, old=2, newer=1, other=1)
+    draft = await put_draft(app, A)
+    assert await islands(app) == [OLD, OLD, NEWER]
+    assert [a["printing"] for a in draft["actions"] if a["oracle_id"] == ISLAND] == [OLD, OLD, NEWER]
+    card = (await hub(app))["cards"][ISLAND]
+    assert [p["id"] for p in card["printings"]] == [OLD, NEWER, OTHER]
+
+
+@pytest.mark.asyncio
+async def test_a_version_picked_before_done_is_saved_with_the_card(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    own_islands(fake, old=3, newer=1)
+    draft = await put_draft(app, A)
+    body = (await pick(app, 2, NEWER)).json()
+    assert [c["printing"] for c in body["cards"][ISLAND]["copies"]] == [OLD, NEWER, OLD]
+    # Finishing the others first does not lose it.
+    await tick(app, *(a for a in draft["actions"] if a["oracle_id"] != ISLAND or a["copy"] != 2))
+    await finish(app, 0)
+    [left] = (await call(app, "GET", "/hub/draft")).json()["actions"]
+    assert left["printing"] == NEWER
+    await tick(app, left)
+    await finish(app, 1)
+    own_islands(fake, newer=9, old=3)  # what is suggested changes, what is in the sleeves does not
+    assert sorted(await islands(app)) == sorted([OLD, OLD, NEWER])
+
+
+@pytest.mark.asyncio
+async def test_a_version_changes_in_the_sleeve_without_a_to_do(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    own_islands(fake, old=3, newer=1)
+    version = (await done(app, A))["pool"]["version"]
+    body = (await pick(app, 1, NEWER)).json()
+    assert body["pending"] == 0 and body["draft"] is None and body["pool"]["version"] == version
+    assert await islands(app) == [NEWER, OLD, OLD]
+    # The only copy of a version moves: the two cards change places.
+    await pick(app, 3, NEWER)
+    assert await islands(app) == [OLD, OLD, NEWER]
+
+
+@pytest.mark.asyncio
+async def test_only_a_version_you_own_can_be_picked(app: FastAPI, fake: FakeStore) -> None:
+    own_islands(fake, old=3)
+    await done(app, A)
+    assert (await pick(app, 1, NEWER)).status_code == 422
+    assert (await pick(app, 99, OLD)).status_code == 404
+    assert (await call(app, "PATCH", f"/hub/cards/{B}", {"id": 1, "printing": OLD})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_sold_version_gets_another_suggestion(app: FastAPI, fake: FakeStore) -> None:
+    own_islands(fake, old=3, newer=1)
+    await done(app, A)
+    await pick(app, 1, NEWER)
+    own_islands(fake, old=3)
+    assert await islands(app) == [OLD, OLD, OLD]
+
+
+@pytest.mark.asyncio
+async def test_undo_keeps_the_versions(app: FastAPI, fake: FakeStore) -> None:
+    own_islands(fake, old=3, newer=1, other=1)
+    await done(app, A)
+    fake.decks[A]["lists"][2] = "Commander\n1 Tivit\n\nDeck\n1 Sol Ring\n4 Snow-Covered Island\n"
+    fake.decks[A]["version"] = 2
+    await put_draft(app, A)
+    await pick(app, 4, OTHER)
+    version = (await done(app, A))["pool"]["version"]
+    await pick(app, 2, NEWER)
+    await call(app, "POST", "/hub/undo", {"base_version": version})
+    assert await islands(app) == [OLD, NEWER, OLD, OTHER]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_names_the_version_to_look_for(app: FastAPI, fake: FakeStore) -> None:
+    own_islands(fake, old=2, newer=1)
+    await done(app, A)
+    items = (await call(app, "GET", f"/hub/switch?to={A}")).json()["items"]
+    assert [i["printing"] for i in items if i["oracle_id"] == ISLAND] == [OLD, OLD, NEWER]
+
+
+def test_draft_choices_share_the_ticks_column() -> None:
+    row = {"base_version": 1, "added": [], "retired": [],
+           "ticks": {"a:b": True, "printings": {ISLAND: {"1": OLD}}}}
+    draft = store.unpack_draft(row)
+    assert draft["ticks"] == {"a:b": True} and draft["printings"] == {ISLAND: {"1": OLD}}
+    assert store.pack_ticks(draft) == row["ticks"]
+    assert store.pack_ticks({"ticks": {"a:b": True}}) == {"a:b": True}

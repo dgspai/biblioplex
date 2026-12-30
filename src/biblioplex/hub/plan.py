@@ -312,6 +312,24 @@ def _can_use(copy: dict[str, Any], deck_id: str, old_marks: dict[str, str]) -> b
     return not copy["marks"] or deck_id in (old_marks.get(m, m) for m in copy["marks"])
 
 
+def choose_printings(copies: dict[int, str | None], owned: dict[str, int]) -> dict[int, str]:
+    """The printing of each copy. `owned` has the best one to suggest first.
+
+    A copy keeps the one it has while enough are owned; the others share what is left.
+    """
+    left = dict(owned)
+    out: dict[int, str] = {}
+    for card_id, printing in copies.items():
+        if printing and left.get(printing):
+            out[card_id] = printing
+            left[printing] -= 1
+    for card_id in [i for i in copies if i not in out]:
+        if printing := next((p for p, n in left.items() if n), None):
+            out[card_id] = printing
+            left[printing] -= 1
+    return out
+
+
 def _by_card(state: State) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {}
     for c in sorted(state["copies"], key=lambda c: c["copy"]):

@@ -16,6 +16,7 @@ from biblioplex.hub.plan import (
     Held,
     Plan,
     State,
+    choose_printings,
     leaving,
     placed,
     plan,
@@ -149,6 +150,41 @@ async def _load_draft(conn: _Connection, pool: dict[str, Any]) -> dict[str, Any]
     return {**draft, "added": await _renamed(conn, draft["added"])} if draft else None
 
 
+@dataclass(frozen=True)
+class _Printings:
+    owned: dict[str, list[dict[str, Any]]]
+    of: dict[tuple[str, int], str]  # (card, copy id) -> printing
+
+
+async def _printings(
+    conn: _Connection, state: State, after: State | None = None,
+    draft: dict[str, Any] | None = None,
+) -> _Printings:
+    """The printing of every copy, saved or planned: as picked, else the suggested one."""
+    copies: dict[str, dict[int, str | None]] = {}
+    for c in [*state["copies"], *(after or state)["copies"]]:
+        copies.setdefault(c["oracle_id"], {}).setdefault(c["id"], c.get("printing"))
+    for oracle_id, picked in (draft or {}).get("printings", {}).items():
+        for card_id, printing in picked.items():
+            if int(card_id) in copies.get(oracle_id, {}):
+                copies[oracle_id][int(card_id)] = printing
+    owned = await store.owned_printings(conn, sorted(copies)) if copies else {}
+    return _Printings(owned, {
+        (oracle_id, card_id): printing
+        for oracle_id, wanted in copies.items()
+        for card_id, printing in choose_printings(
+            wanted, {p["id"]: p["owned"]["quantity"] for p in owned.get(oracle_id, [])}
+        ).items()
+    })
+
+
+def _with_printings(state: State, of: dict[tuple[str, int], str]) -> State:
+    return {**state, "copies": [
+        {**c, "printing": printing} if (printing := of.get((c["oracle_id"], c["id"]))) else c
+        for c in state["copies"]
+    ]}
+
+
 def _boxed(state: State) -> list[dict[str, Any]]:
     """The copies in the pool's box: inked ones back in the collection are only remembered."""
     return [c for c in state["copies"] if c["place"] != "collection"]
@@ -230,12 +266,14 @@ def _draft_payload(
     result: Plan,
     ready: dict[str, dict[str, Any]],
     state: State,
+    printings: _Printings,
 ) -> dict[str, Any]:
     ticks = draft["ticks"]
     held = _held(state, ready)
     into = _into_ready(result.actions, held, ready, pool.wanted)
     actions = [
         {**a, "ready_decks": _holder(held, a, a["from"]), "to_ready": into.get(a["key"]),
+         "printing": printings.of.get((a["oracle_id"], a["id"])),
          "ticked": bool(ticks.get(a["key"]))}
         for a in result.actions
     ]
@@ -295,6 +333,7 @@ def _card_views(
     missing: list[dict[str, Any]],
     ready: dict[str, dict[str, Any]],
     into: dict[str, str],
+    printings: _Printings,
 ) -> dict[str, list[dict[str, Any]]]:
     """Every copy of each card as saved, or as the draft will leave it."""
     after = planned.state if planned else state
@@ -311,6 +350,8 @@ def _card_views(
         oracle_id = copy["oracle_id"]
         views.setdefault(oracle_id, []).append({
             "copy": copy["copy"],
+            "id": copy.get("id"),
+            "printing": printings.of.get((oracle_id, copy.get("id", 0))),
             "place": where["place"],
             "deck_id": where["deck_id"],
             "decks": decks,
@@ -436,6 +477,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
     planned: Plan | None = None
     missing = result.missing
     into: dict[str, str] = {}
+    printings = _Printings({}, {}) if draft else await _printings(conn, state)
     if draft:
         after = await _gather(conn, state, draft)
         names.update({o: c.name for o, c in after.info.items()})
@@ -453,7 +495,8 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             (e, "retired") for e in planned.state["decks"]
             if e.get("mark_of") and e["deck_id"] not in there
         ]
-        full = _draft_payload(version, draft, after, planned, ready, state)
+        printings = await _printings(conn, state, planned.state, draft)
+        full = _draft_payload(version, draft, after, planned, ready, state, printings)
         summary = {
             "base_version": draft["base_version"],
             "stale": full["stale"],
@@ -505,7 +548,7 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
             ],
         })
     deck_names = {d["deck_id"]: d["name"] for d in decks}
-    views = _card_views(state, planned, missing, ready, into)
+    views = _card_views(state, planned, missing, ready, into, printings)
     if q and q.strip() and views:
         views = await _narrow(conn, q.strip(), views, names)
     facts = await store.card_facts(conn, list(views)) if views else {}
@@ -517,7 +560,8 @@ async def overview(conn: _Connection, q: str | None = None) -> dict[str, Any]:
         "decks": decks,
         "counts": _counts(state),
         "cards": {
-            o: {"name": names.get(o, ""), **facts.get(o, unknown), "copies": copies}
+            o: {"name": names.get(o, ""), **facts.get(o, unknown),
+                "printings": printings.owned.get(o, []), "copies": copies}
             for o, copies in views.items()
         },
         "missing": result.missing,
@@ -568,7 +612,9 @@ async def read_draft(conn: _Connection) -> dict[str, Any]:
     version, state, _ = await _load_state(conn, pool)
     after = await _gather(conn, state, draft)
     ready = await store.get_ready(conn, pool["id"])
-    return _draft_payload(version, draft, after, _compare(state, after), ready, state)
+    planned = _compare(state, after)
+    printings = await _printings(conn, state, planned.state, draft)
+    return _draft_payload(version, draft, after, planned, ready, state, printings)
 
 
 def _still_drawn(
@@ -598,12 +644,13 @@ async def save_draft(
     version, state = 0, EMPTY_STATE
     before: dict[str, dict[str, Any]] = {}
     ticks: dict[str, bool] = {}
+    picked: dict[str, Any] = {}
     if pool:
         version, state, _ = await _load_state(conn, pool)
         old = await store.get_draft(conn, pool["id"])
         if old:
             before = {d["deck_id"]: d for d in old["added"]}
-            ticks = old["ticks"]
+            ticks, picked = old["ticks"], old.get("printings", {})
 
     known = {e["deck_id"]: e for e in state["decks"]}
     ids = [a["deck_id"] for a in added]
@@ -718,7 +765,8 @@ async def save_draft(
     ticks = _still_drawn(ticks, {**known, **before}, entries)
     if pool is None:
         pool = await store.create_pool(conn, POOL_NAME, colours)
-    draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks}
+    draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks,
+             "printings": picked}
     await store.save_draft(conn, pool["id"], draft)
     result = await read_draft(conn)
     for a, e in zip(asked, entries, strict=True):
@@ -776,11 +824,16 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     ready = await store.get_ready(conn, pool["id"])
     # `ready` is what each ready deck held before, for Undo.
     before = {d: r["cards"] for d, r in ready.items()}
-    saved = {**_compare(state, after, finished).state, "ready": before}
+    planned = _compare(state, after).state
+    printings = await _printings(conn, state, planned, draft)
+    saved = {
+        **_with_printings(_compare(state, after, finished).state, printings.of), "ready": before,
+    }
     if not await store.insert_version(conn, pool["id"], version + 1, saved):
         raise stale
     if len(finished) < len(actions):
-        await store.save_draft(conn, pool["id"], _rest(version + 1))
+        rest = {**_rest(version + 1), "printings": draft.get("printings", {})}
+        await store.save_draft(conn, pool["id"], rest)
     else:
         await store.delete_draft(conn, pool["id"])
     # Cards for a ready deck go straight into it; one that left it is no longer in it.
@@ -845,6 +898,16 @@ async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
         else:
             back["ticks"][action["key"]] = True
     back["ticks"].update(draft["ticks"] if draft else {})
+    # What is in the sleeves now, for the cards that were there before and those to do again.
+    now = {(c["oracle_id"], c["id"]): c["printing"] for c in state["copies"] if c.get("printing")}
+    kept = {(c["oracle_id"], c["id"]) for c in before["copies"]}
+    if kept:
+        await store.update_state(conn, pool["id"], version - 1, _with_printings(before, now))
+    picked = {**(draft.get("printings", {}) if draft else {})}
+    for (oracle_id, card_id), printing in now.items():
+        if (oracle_id, card_id) not in kept:
+            picked[oracle_id] = {**picked.get(oracle_id, {}), str(card_id): printing}
+    back["printings"] = picked
     await store.delete_version(conn, pool["id"], version)
     await store.save_draft(conn, pool["id"], back)
     for deck_id in ready.keys() & held.keys():
@@ -854,6 +917,41 @@ async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
 
 def _work(action: dict[str, Any]) -> str:
     return str(action["key"]).rsplit(":", 1)[0]
+
+
+async def set_printing(
+    conn: _Connection, oracle_id: str, card_id: int, printing: str
+) -> dict[str, Any]:
+    """Put another owned printing in a copy's sleeve. When all are in use, two copies swap."""
+    await store.lock(conn)
+    pool = await _require_pool(conn)
+    version, state, _ = await _load_state(conn, pool)
+    draft = await _load_draft(conn, pool)
+    planned = _compare(state, await _gather(conn, state, draft)).state if draft else None
+    printings = await _printings(conn, state, planned, draft)
+    known = [c["id"] for c in [*state["copies"], *(planned or state)["copies"]]
+             if c["oracle_id"] == oracle_id]
+    if card_id not in known:
+        raise HubError(404, "That card is not in the pool")
+    owned = {p["id"]: p["owned"]["quantity"] for p in printings.owned.get(oracle_id, [])}
+    if printing not in owned:
+        raise HubError(422, "You do not own that version")
+    chosen = {i: p for (o, i), p in printings.of.items() if o == oracle_id}
+    users = [i for i, p in chosen.items() if p == printing and i != card_id]
+    if len(users) >= owned[printing] and card_id in chosen:
+        chosen[users[-1]] = chosen[card_id]
+    chosen[card_id] = printing
+
+    # Every copy is written, so a later suggestion cannot change the others.
+    _, saved = await store.latest_version(conn, pool["id"])
+    of = {(oracle_id, i): p for i, p in chosen.items()}
+    in_pool = {c["id"] for c in saved["copies"] if c["oracle_id"] == oracle_id}
+    if in_pool:
+        await store.update_state(conn, pool["id"], version, _with_printings(saved, of))
+    if draft and (to_do := {str(i): p for i, p in chosen.items() if i not in in_pool}):
+        picked = {**draft.get("printings", {}), oracle_id: to_do}
+        await store.save_draft(conn, pool["id"], {**draft, "printings": picked})
+    return await overview(conn)
 
 
 async def switch_decks(
@@ -897,11 +995,14 @@ async def switch_decks(
             await store.delete_ready(conn, pool["id"], old)
         if new is not None:
             await store.set_ready(conn, pool["id"], new, result.held)
+    printings = await _printings(conn, state)
     return {
         "object": "hub_switch",
         "from": old,
         "to": new,
-        "items": result.items,
+        "items": [
+            {**i, "printing": printings.of.get((i["oracle_id"], i["id"]))} for i in result.items
+        ],
         "missing": [{**m, "to_do": m["oracle_id"] in to_mark} for m in result.missing],
         "applied": apply,
     }

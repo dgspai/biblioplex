@@ -102,6 +102,15 @@ function _hubCopies({ copy, of }) {
   return of > 1 ? `${copy} of ${of}` : "";
 }
 
+// The version to look for, when several are owned; its number only when the set has more of them.
+function _hubVersion(card, id) {
+  const owned = (card && card.printings) || [];
+  const p = owned.length > 1 && owned.find((o) => o.id === id);
+  if (!p) return "";
+  const alike = owned.filter((o) => o.set_name === p.set_name).length > 1;
+  return `${p.set_name}${alike ? ` #${p.collector_number}` : ""}`;
+}
+
 // One PATCH at a time, so quick ticks arrive in order; a failure reverts to the saved value.
 function _hubTickQueue(send, revert) {
   const saved = new Map();
@@ -796,6 +805,7 @@ function _hubTodoChips(a, decks) {
 function _hubActionRow(a, i, cards, decks) {
   const card = cards[a.oracle_id] || {};
   const notes = [
+    _hubVersion(card, a.printing),
     _hubCopies(a),
     a.new_sleeve ? "New sleeve" : "",
     card.type_line,
@@ -929,7 +939,7 @@ function _hubSwapRow(item, names, decks, stacked = false) {
   return `<li class="hub-swap-${item.kind}" data-card="${escapeHtml(item.oracle_id)}" data-copy="${item.copy}" tabindex="0">`
     + `<div class="name">${sign ? `<span class="inv-qty-badge">${sign}</span>` : ""}${escapeHtml(item.name)}`
     + `<span class="role-tags">${_hubCardChips({ marks: [], ...item }, decks)}</span></div>`
-    + `${_hubMeta([where, _hubCopies(item), card.type_line])}</li>`;
+    + `${_hubMeta([where, _hubVersion(card, item.printing), _hubCopies(item), card.type_line])}</li>`;
 }
 
 // A Solo stack moves as one, so it is one row that opens.
@@ -1187,7 +1197,7 @@ function _hubCardNote(pane, text) {
 }
 
 // The outline is drawn first and stays unless an image really loads.
-function _hubPaintFace(pane, name, marks) {
+function _hubPaintFace(pane, name, marks, printing) {
   const face = pane.querySelector(".hub-face");
   const paint = (href) => { face.innerHTML = _hubDrawing(marks, href); };
   paint("");
@@ -1195,7 +1205,7 @@ function _hubPaintFace(pane, name, marks) {
   if (_hubFace === "image") {
     const current = () => face.isConnected && _hubFace === "image";
     const fail = () => { if (current()) _hubCardNote(pane, "Image not available"); };
-    _hubLookup(name).then((card) => {
+    (printing ? Promise.resolve(printing) : _hubLookup(name)).then((card) => {
       const url = card.image_uris?.normal || card.card_faces?.[0]?.image_uris?.normal;
       if (!url) { fail(); return; }
       const img = new Image();
@@ -1248,8 +1258,33 @@ function _hubArrow(e) {
   if (onFace) _hubPickPane().querySelector("[name=hubFace]:checked").focus();
 }
 
+// The versions owned; the pressed one is in this sleeve.
+function _hubVersionsHtml(card, view) {
+  if (card.printings.length < 2 || !view.id) return "";
+  return `<div class="printings-strip" role="group" aria-label="Version">`
+    + `${card.printings.map((p) => _printingThumb(p, p.id === view.printing)).join("")}</div>`;
+}
+
+async function _hubPickVersion(btn) {
+  const { id, copy } = _hubPick;
+  const card = _hubData.cards[id];
+  const view = card.copies.find((c) => c.copy === copy);
+  const printing = card.printings[[...btn.parentElement.children].indexOf(btn)].id;
+  if (printing === view.printing) return;
+  try {
+    await _deckApiSend(`/hub/cards/${id}`, "PATCH", { id: view.id, printing });
+    await _hubLoad();
+    _hubPickPane().querySelector('.printing[aria-pressed="true"]')?.focus({ preventScroll: true });
+  } catch (err) {
+    _hubCardNote(_hubPickPane(), err.message || "failed");
+  }
+}
+
 function _hubPaintPick() {
   const pane = _hubPickPane();
+  const strip = pane.querySelector(".printings-strip");
+  const scrolled = strip && pane.dataset.card === _hubPick.id ? strip.scrollLeft : null;
+  pane.dataset.card = _hubPick.id;
   const at = _hubAt(_hubPick);
   const move = at >= 0 && _hubList[at].move;
   const card = _hubData.cards[_hubPick.id];
@@ -1270,9 +1305,11 @@ function _hubPaintPick() {
     + `<div class="hub-card"><div${marks.length ? "" : " hidden"}><div class="hub-face"></div><p class="state-error" role="status" hidden></p>`
     + `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
     + ["outline", "image"].map((v) => `<label><input type="radio" name="hubFace" value="${v}"${v === _hubFace ? " checked" : ""}><span>${v === "image" ? "Image" : "Outline"}</span></label>`).join("")
-    + `</fieldset></div><div>${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}`
+    + `</fieldset></div><div>${_hubVersionsHtml(card, view)}${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}`
     + `${_hubMarkList(marks)}</div></div>`;
-  _hubPaintFace(pane, card.name, marks);
+  _hubPaintFace(pane, card.name, marks, card.printings.find((p) => p.id === view.printing));
+  const now = pane.querySelector(".printings-strip");
+  if (now) now.scrollLeft = scrolled ?? Math.max(0, now.querySelector('[aria-pressed="true"]')?.offsetLeft - now.offsetLeft || 0);
 }
 
 function _hubSelect(id, copy) {
@@ -1460,6 +1497,8 @@ async function _hubClick(e) {
     else _hubSelect(card.dataset.card, copy);
     return;
   }
+  const version = e.target.closest(".printing");
+  if (version) { await _hubPickVersion(version); return; }
   const row = e.target.closest("[data-hub-deck]");
   if (row && !hubListEl.contains(row)) { await _hubGo("main", { deck: row.dataset.hubDeck }); return; }
   if (row) {
