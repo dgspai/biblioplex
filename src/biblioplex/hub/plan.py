@@ -168,7 +168,7 @@ def _transition(
 
     `live` marks bring the card to a deck, so one that does not use it has to be dropped, and
     that takes a new sleeve. A card in the collection keeps its ink, wrong or not, until
-    a deck needs it again.
+    a deck needs it again. A Solo card stays with its only deck, old marks or not.
     """
     old = record["marks"] if record else []
     if not ids:
@@ -177,7 +177,8 @@ def _transition(
     ink = [] if dropped else old
     draw = [i for i in ids if i not in ink]
     ends_with = ink + draw
-    if len(ids) == 1 and ends_with == ids and not commander:
+    solo = record is not None and record["place"] == "solo" and record["deck_id"] in ids
+    if len(ids) == 1 and (solo or ends_with == ids) and not commander:
         return "solo", ids[0], ends_with, draw, dropped
     return "shared", None, ends_with, draw, dropped
 

@@ -513,14 +513,13 @@ def test_a_changed_mark_is_drawn_beside_the_old_one() -> None:
     state = run(EMPTY_STATE, a, b).state
     out = run(state, replace(a, spot=9), b)
     assert moves(out) == [
-        ("sol", 1, "shared", "shared", "A", False), ("rift", 1, "solo:A", "shared", "A", False),
+        ("sol", 1, "shared", "shared", "A", False), ("rift", 1, "solo:A", "solo:A", "A", False),
     ]
     old = next(d for d in out.state["decks"] if d.get("mark_of"))
     assert (old["mark_of"], old["spot"], old["retired"]) == ("A", 1, True)
     assert run(out.state, replace(a, spot=9), b).actions == []
-    # Changing back finds the old ink again: nothing to draw.
-    back = run(out.state, a, b)
-    assert not any(x["marks"] for x in back.actions)
+    # Changing back finds the old ink again: nothing to draw or move.
+    assert run(out.state, a, b).actions == []
 
 
 def test_a_changed_mark_with_new_sleeves_leaves_no_old_ink() -> None:

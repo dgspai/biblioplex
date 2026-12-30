@@ -97,7 +97,7 @@ A single other deck keeps its mark, and the card stays in Shared, if the card is
 | Choice | To do |
 |---|---|
 | New sleeve | New inner sleeve with all its current marks. No old ink is left |
-| Draw beside | Add the new mark. The old one stays, so a Solo card now has two marks and moves to Shared |
+| Draw beside | Add the new mark. The old one stays, and a Solo card stays in Solo |
 
 3. The button shows the cost. The same stroke in another colour always takes new sleeves, because it would be drawn over
    the old one.
@@ -166,8 +166,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 **Ink**
 
 - Every card has ink, basic lands included, so a deck can be taken apart or built by eye, without the app.
-- A card with one mark lives in Solo, and one with more in Shared, retired marks included. A commander always lives in
-  Shared, and the Hub shows which deck it leads.
+- A card with one mark lives in Solo, and one with more in Shared, retired marks included. The one exception is a Solo
+  card whose deck changed its mark: it stays in Solo. A commander always lives in Shared, and the Hub shows which deck
+  it leads.
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
