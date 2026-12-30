@@ -918,6 +918,7 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   .hub-colours :is(input, button), .hub-colours + .btn { min-height: 44px; }
   :is(.hub-draft, .hub-colours, .hub-bar, #hubCardsForm, dialog[id^="hub"]) .icon-btn { min-width: 44px; }
   .hub-split ul.cards li { min-height: 48px; }
+  .hub-split .detail-actions button { min-width: 44px; min-height: 44px; }
   :is(.hub-tick, .hub-row, .hub-group h3) input[type="checkbox"] { width: 22px; height: 22px; }
   ul.cards li.hub-tick { padding-left: 46px; }
   .hub-tick .hub-name { margin: -12px 0; }
