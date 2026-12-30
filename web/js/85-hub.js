@@ -1327,8 +1327,8 @@ async function _hubPickVersion(btn) {
 function _hubPaintPick() {
   const pane = _hubPickPane();
   const strip = pane.querySelector(".printings-strip");
-  const scrolled = strip && pane.dataset.card === _hubPick.id ? strip.scrollLeft : null;
-  pane.dataset.card = _hubPick.id;
+  const scrolled = strip && pane.dataset.picked === _hubPick.id ? strip.scrollLeft : null;
+  pane.dataset.picked = _hubPick.id;
   const at = _hubAt(_hubPick);
   const move = at >= 0 && _hubList[at].move;
   const card = _hubData.cards[_hubPick.id];

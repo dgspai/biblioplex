@@ -569,6 +569,8 @@ def test_the_card_detail_offers_the_versions_owned(tmp_path: Path) -> None:
                 " [card, { id: null }]].map(([c, v]) => _hubVersionsHtml(c, v))));")
     assert "[a][b*]" in got[0] and got[1:] == ["", ""]
     assert "_hubVersion(" in _fn("_hubSwapRow") and "_hubVersion(" in _fn("_hubActionRow")
+    # A data-card on the pane itself would take every tap in it.
+    assert "dataset.card" not in _fn("_hubPaintPick") and "_hubPickVersion(" in _fn("_hubClick")
 
 
 def test_an_old_mark_is_named_and_not_listed_as_a_retired_deck(tmp_path: Path) -> None:
