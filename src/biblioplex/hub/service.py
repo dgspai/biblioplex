@@ -13,6 +13,7 @@ from biblioplex.hub.plan import (
     EMPTY_STATE,
     Card,
     Deck,
+    Held,
     Plan,
     State,
     leaving,
@@ -173,11 +174,18 @@ def _held(state: State, ready: dict[str, dict[str, Any]]) -> dict[tuple[str, int
     return placed(state, {d: r["cards"] for d, r in ready.items()})
 
 
+def _copies_in(held: dict[tuple[str, int], str], deck_id: str) -> Held:
+    out: dict[str, list[int]] = {}
+    for oracle_id, card_id in sorted(k for k, d in held.items() if d == deck_id):
+        out.setdefault(oracle_id, []).append(card_id)
+    return dict(out)
+
+
 def _holder(
     held: dict[tuple[str, int], str], copy: dict[str, Any], source: dict[str, Any] | None
 ) -> list[str]:
     """The ready deck a copy is in now, unless it is still in the collection."""
-    deck_id = held.get((copy["oracle_id"], copy["copy"]))
+    deck_id = held.get((copy["oracle_id"], copy.get("id", 0)))  # a missing copy has no id
     return [deck_id] if deck_id and (source or {}).get("place") != "collection" else []
 
 
@@ -188,8 +196,10 @@ def _into_ready(
     wanted: list[Deck],
 ) -> dict[str, str]:
     """Action key -> the ready deck its card stays in, or goes straight into because it lacks it."""
-    needs = {d.deck_id: Counter(d.cards) - Counter(ready[d.deck_id]["cards"])
-             for d in wanted if d.deck_id in ready}
+    needs = {
+        d.deck_id: Counter(d.cards) - Counter(o for (o, _), i in held.items() if i == d.deck_id)
+        for d in wanted if d.deck_id in ready
+    }
     out: dict[str, str] = {}
     for a in actions:
         if a["to"]["place"] == "collection":
@@ -321,7 +331,7 @@ def _card_views(
             c, c, c["marks"], users,
             a["from"] if a and a["from"] != a["to"] else None,
             [m["deck_id"] for m in a["marks"]] if a else [],
-            into.get(a["key"]) if a else held.get((c["oracle_id"], c["copy"])),
+            into.get(a["key"]) if a else held.get((c["oracle_id"], c["id"])),
         )
     for a in changes.values():  # what leaves the pool
         deck_id = a["from"]["deck_id"]
@@ -776,16 +786,15 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     # Cards for a ready deck go straight into it; one that left it is no longer in it.
     was = _held(state, ready)
     into = _into_ready(actions, was, ready, after.wanted)
-    holds = {d: Counter(cards) for d, cards in before.items()}
-    for a in actions:
-        if a["key"] in finished and a["key"] in into and not _holder(was, a, a["from"]):
-            holds[into[a["key"]]][a["oracle_id"]] += 1
-    now: dict[str, Counter[str]] = {d: Counter() for d in ready}
-    for (oracle_id, _), deck_id in placed(saved, {d: dict(h) for d, h in holds.items()}).items():
-        now[deck_id][oracle_id] += 1
-    for deck_id, held in now.items():
+    was |= {
+        (a["oracle_id"], a["id"]): into[a["key"]]
+        for a in actions if a["key"] in finished and a["key"] in into
+    }
+    holds = {d: _copies_in(was, d) for d in ready}
+    holds = {d: _copies_in(placed(saved, holds), d) for d in ready}
+    for deck_id, held in holds.items():
         if held != before[deck_id]:
-            await store.set_ready(conn, pool["id"], deck_id, dict(held))
+            await store.set_ready(conn, pool["id"], deck_id, held)
     return await overview(conn)
 
 
@@ -880,6 +889,10 @@ async def switch_decks(
         a["oracle_id"] for a in _compare(state, now).actions if new and new in a["result"]
     }
     if apply:
+        held = _held(state, ready)
+        for deck_id in ready.keys() - {old, new}:
+            if (copies := _copies_in(held, deck_id)) != ready[deck_id]["cards"]:
+                await store.set_ready(conn, pool["id"], deck_id, copies)
         if old is not None:
             await store.delete_ready(conn, pool["id"], old)
         if new is not None:

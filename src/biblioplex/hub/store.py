@@ -11,7 +11,7 @@ from sqlalchemy import text
 from biblioplex.decks import service as deck_service
 from biblioplex.dsl.card_list_filter import dsl_where
 from biblioplex.dsl.cards_table import CARDS
-from biblioplex.hub.plan import EMPTY_STATE, upgrade
+from biblioplex.hub.plan import EMPTY_STATE, Held, upgrade
 
 _Connection = Any
 
@@ -164,7 +164,7 @@ async def get_ready(conn: _Connection, pool_id: str) -> dict[str, dict[str, Any]
 
 
 async def set_ready(
-    conn: _Connection, pool_id: str, deck_id: str, cards: dict[str, int]
+    conn: _Connection, pool_id: str, deck_id: str, cards: Held
 ) -> None:
     await _run(
         conn,

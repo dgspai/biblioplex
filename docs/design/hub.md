@@ -199,7 +199,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - Going back makes a draft that leads to an earlier version, and **Done** saves it as a new one. Nothing in the history
   is lost. Ink cannot be erased: a deck that leaves this way is retired.
 - Getting rid of one deck is **Retire**, not going back, which would also undo later changes to other decks.
-- Which decks are ready is not part of a version. It can change several times a night.
+- Which decks are ready is not part of a version. It can change several times a night. The Hub knows exactly which copies
+  each one holds.
 
 **Ready decks**
 

@@ -292,7 +292,7 @@ def test_a_pool_saved_with_unmarked_basics_gets_them_to_do() -> None:
     assert "basics" not in state and upgrade(state) == state
     # Until they are marked, any deck can still be built with them.
     built = switch(state, None, a, CARDS, {})
-    assert built.held["island"] == 3 and built.missing == []
+    assert built.held["island"] == [1, 2, 3] and built.missing == []
     out = run(state, a, b)
     assert moves(out) == [
         ("island", 1, "shared", "collection", "", False),
@@ -344,7 +344,7 @@ def test_switch_between_two_decks() -> None:
         ("island", "keep", "shared", 3), ("island", "take_out", "solo", 2),
         ("rift", "take_out", "solo", 1), ("tivit", "add", "shared", 1),
     }
-    assert out.held == {"sol": 1, "bolt": 1, "tivit": 1, "island": 3}
+    assert out.held == {"sol": [1], "bolt": [1], "tivit": [1], "island": [1, 2, 3]}
 
 
 def test_switch_build_only_and_take_apart_only() -> None:
@@ -562,4 +562,36 @@ def test_a_ready_deck_keeps_its_cards_while_its_mark_changes() -> None:
     new = replace(a, spot=9)
     part = run(state, new, b, finished=set()).state
     assert placed(part, {"A": {"sol": 1, "rift": 1}}) == {("sol", 1): "A", ("rift", 1): "A"}
-    assert switch(part, None, new, CARDS, {}).held == {"sol": 1, "rift": 1}
+    assert switch(part, None, new, CARDS, {}).held == {"sol": [1], "rift": [1]}
+
+
+def test_a_ready_deck_knows_its_copies_after_the_other_one_is_taken_apart() -> None:
+    a, b = deck("A", {"island": 2}), deck("B", {"island": 5})
+    state = _built(a, b)
+    ready = {"A": switch(state, None, a, CARDS, {}).held}
+    ready["B"] = switch(state, None, b, CARDS, ready).held
+    assert ready == {"A": {"island": [1, 2]}, "B": {"island": [3, 4, 5]}}
+    del ready["A"]
+    completed = switch(state, "B", b, CARDS, ready)
+    assert [(i["action"], i["copy"]) for i in completed.items] == [
+        ("add", 1), ("add", 2), ("keep", 3), ("keep", 4), ("keep", 5),
+    ]
+    # The deck to build next needs its own two, which are not in B.
+    assert [i["action"] for i in switch(state, "B", a, CARDS, ready).items] == [
+        "take_out", "take_out", "take_out", "add", "add",
+    ]
+
+
+def test_copies_keep_their_id_when_another_one_is_sold() -> None:
+    a = deck("A", {"island": 3})
+    state = _built(a)
+    state["copies"][0]["marks"] = []  # the first to go
+    left = run(state, a, owned={**PLENTY, "island": 2}, finished=set()).state
+    assert [(c["copy"], c["id"]) for c in left["copies"]] == [(1, 2), (2, 3)]
+    assert placed(left, {"A": {"island": [3]}}) == {("island", 3): "A"}
+
+
+def test_copies_saved_without_an_id_get_one() -> None:
+    old = {"decks": [], "copies": [{"oracle_id": "island", "name": "Island", "copy": n,
+                                   "place": "shared", "deck_id": None, "marks": []} for n in (1, 2)]}
+    assert [c["id"] for c in upgrade(old)["copies"]] == [1, 2]

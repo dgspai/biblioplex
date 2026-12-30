@@ -675,7 +675,7 @@ CREATE TABLE IF NOT EXISTS pool_drafts (
     ticks        jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 
--- What each ready deck physically holds: {oracle_id: qty}.
+-- What each ready deck physically holds: {oracle_id: [copy id]}, once {oracle_id: qty}.
 CREATE TABLE IF NOT EXISTS pool_ready (
     pool_id   uuid        NOT NULL REFERENCES pools(id) ON DELETE CASCADE,
     deck_id   uuid        NOT NULL,

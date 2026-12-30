@@ -451,7 +451,7 @@ async def test_switch_builds_takes_apart_and_refuses_bad_requests(
     preview = (await call(app, "GET", f"/hub/switch?to={A}")).json()
     assert {i["action"] for i in preview["items"]} == {"add"} and fake.ready == {}
     assert (await call(app, "POST", "/hub/switch", {"to": A})).json()["applied"] is True
-    assert fake.ready[A]["cards"][SOL] == 1
+    assert fake.ready[A]["cards"][SOL] == [1]
     swap = (await call(app, "POST", "/hub/switch", {"from": A, "to": B})).json()
     assert ("Sol Ring", "keep") in {(i["name"], i["action"]) for i in swap["items"]}
     assert list(fake.ready) == [B]
@@ -840,6 +840,17 @@ async def test_a_ready_deck_says_what_it_holds_and_is_completed(
     more = (await call(app, "POST", "/hub/switch", {"to": B})).json()
     assert [i["name"] for i in more["items"] if i["action"] == "add"] == ["Sol Ring"]
     assert (await hub(app))["ready"][0]["cards"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_switch_pins_the_copies_of_decks_saved_with_counts(
+    app: FastAPI, fake: FakeStore
+) -> None:
+    await done(app, A, B)
+    island = CATALOGUE["Snow-Covered Island"][0]
+    await fake.set_ready(None, "", A, {SOL: 1, island: 3})  # as an older app saved it
+    await call(app, "POST", "/hub/switch", {"to": B})
+    assert fake.ready[A]["cards"] == {SOL: [1], island: [1, 2, 3]}
 
 
 def update_tivit(fake: FakeStore) -> None:
