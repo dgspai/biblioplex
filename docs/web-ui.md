@@ -48,7 +48,7 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 - **Add guard.** Every add path (rows, card detail, land swap) asks before adding an extra copy of a non-basic, a card outside the commander's colours, or one banned or not legal in Commander ("… Add anyway?"). It never hard-blocks, since any-number cards like Relentless Rats aren't known client-side.
 - **Decklist sidebar** (right): the current deck grouped by card type (Commander, Creatures, Planeswalkers, Instants, Sorceries, Artifacts, Enchantments, Battles, Lands), CMC-sorted within each group, each row showing qty · name · mana-cost glyphs, with hover previews. A row can carry one **health signal** on a small line under the name, on every step: a rule break in red (extra copies, off colour, not legal, no usable mana, finds no land, never dimmed), else, while the deck is over 100, the top cut reason in muted text for just enough top-ranked cards to cover what the free cuts leave (`/decks/cuts`, fetched alongside analyze).
 
-- **Hub labels**: a card the pool has says where it is, in the suggestions and the decklist: `Shared`, `Solo · Tivit` or `Ready · Karn`. The edited deck's own Solo cards have none. The totals line and Review count the deck's cards the Hub has. Saving a deck that is in the pool offers **Update the Hub**.
+- **Hub labels**: a card the pool has says where it is, in the suggestions and the decklist: `Shared`, `Solo · Tivit` or `Ready · Karn`. The edited deck's own Solo cards have none. The totals line and Review count the deck's cards the Hub has. Saving a deck that is in the pool offers **Update the Hub**, and saving a new one offers **Add to pool**. A card's detail in the other sections says where the Hub has it, and an import says how many Hub cards are missing.
 
 ### Hub (`?tab=hub`, `?tab=hubcards`)
 
@@ -75,7 +75,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 
 ### Decks tab detail pane
 
-Selecting a saved deck shows, at the top of its detail pane, the same **scoreboard** as Deck Building — slot counts vs the template with signed deltas (hover a chip for the class definition), the mana curve with the dashed guide-target line, the estimated **power bracket**, and the **combos present** in the deck — rendered from the deck's HEAD decklist. **Shares cards with** lists the decks that need the same single copies, worst clash first; each opens to the cards (`GET /decks/:id/shared-cards`).
+Selecting a saved deck shows, at the top of its detail pane, the same **scoreboard** as Deck Building — slot counts vs the template with signed deltas (hover a chip for the class definition), the mana curve with the dashed guide-target line, the estimated **power bracket**, and the **combos present** in the deck — rendered from the deck's HEAD decklist. **Also needed by** lists the decks that need the same single copies, worst clash first, without decks in the same Hub pool; each opens to the cards (`GET /decks/:id/shared-cards`).
 
 Below it, **"Evaluate against the EDH template"** calls [`GET /decks/:id/evaluate`](api.md#get-decksidevaluate) and renders the summary (cards / lands / curve peak / ownership / overlap), a slot table (have / target / Δ), and the improvement tips — `warn` tips (lands, functional slots) and `info` tips (curve shaping, plan headroom, overlap, ownership) distinguished by a coloured left-bar and text weight.
 

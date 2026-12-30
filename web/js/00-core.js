@@ -215,7 +215,7 @@ let _combosPreselectId = null;
 
 // Serialize the current form/state into `location` via replaceState so the URL
 // bar mirrors what the user sees. `urlStateToSearch` (D9.7) drops keys that
-// match the default, so a bare load renders as `/` not `/?q=&order=name&…`.
+// match the default, so a bare load renders as `/` not `/?q=&order=relevance&…`.
 // The compare/combos tabs carry only `?tab=…`; their state is too large to
 // round-trip via URL and isn't worth bookmarking.
 function _syncUrl() {
@@ -800,6 +800,7 @@ function renderDetail(card, faceIdx, target) {
   loadRelatedInto(card.id, pane.querySelector(".chips-related .chips"));
   loadPrintingsInto(card.id, pane);
   loadDecksInto(card.oracle_id, pane.querySelector(".detail-decks"));
+  _hubPlaceInto(card, pane.querySelector(".detail-decks"));
 }
 
 // Saved decks already holding this card: a few inline, a long list folded.
@@ -807,9 +808,11 @@ async function loadDecksInto(oracleId, el) {
   if (!oracleId) return;
   const decks = ((await api(`/decks?card=${encodeURIComponent(oracleId)}&sort=name&limit=200`).catch(() => null)) || {}).data || [];
   if (!decks.length || !el.isConnected) return;
+  const list = document.createElement("div");
   const links = decks.map((d) => `<a href="?tab=decks&amp;deck=${encodeURIComponent(d.id)}">${escapeHtml(d.name)}</a>`).join(", ");
-  el.innerHTML = decks.length > 3
+  list.innerHTML = decks.length > 3
     ? `<details><summary>In ${decks.length} decks</summary>${links}</details>` : `In ${links}`;
+  el.prepend(list);
 }
 
 function _printingThumb(p, selected) {

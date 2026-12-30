@@ -824,7 +824,15 @@ def test_the_builder_says_where_a_card_is(tmp_path: Path) -> None:
         [copy("missing")],
         [copy("collection")],
         [copy("solo", "mine")],  # the deck being edited already has it
-    ) == ["Shared", "Solo · Tivit", "Ready · Karn", "Ready · Karn", "Shared", "Solo · Tivit", "", "", ""]
+        [copy("shared", ready=["mine"]), copy("solo", "t")],
+    ) == ["Shared", "Solo · Tivit", "Ready · Karn", "Ready · Karn", "Shared", "Solo · Tivit", "", "", "", ""]
+
+
+def test_other_sections_point_at_the_hub() -> None:
+    core = (ROOT / "web" / "js" / "00-core.js").read_text()
+    assert "_hubPlaceInto(card, " in core and "_hubWhere(" in _fn("_hubPlaceInto")
+    assert "_hubMissingHtml()" in (ROOT / "web" / "js" / "50-inventory.js").read_text()
+    assert "_hubAddButton(deck.id)" in BUILD
 
 
 def test_builder_labels_use_the_commander_unless_two_decks_share_it(tmp_path: Path) -> None:

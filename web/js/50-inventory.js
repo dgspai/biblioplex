@@ -259,8 +259,9 @@ async function _runInventorySync(doFetch) {
         warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")
       }</ul></details>`);
     }
+    const gone = await _hubMissingHtml();
     invSyncStatusEl.innerHTML =
-      `<p class="inv-ok">Synced ${body.total_cards} card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique).</p>`
+      `<p class="inv-ok">Synced ${body.total_cards} card${body.total_cards === 1 ? "" : "s"} (${body.distinct_cards} unique).${gone}</p>`
       + notes.join("");
     _invPage = 1;
     await loadOwnedOracleIds();

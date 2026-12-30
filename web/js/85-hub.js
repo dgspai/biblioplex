@@ -222,6 +222,7 @@ function _hubToDraw(cards, actions, inkIds, deckId) {
 // Where to find a card for a new deck: a free Shared copy first, a ready deck's last.
 function _hubWhere(card, names, editing = null) {
   const copies = card.copies.filter(_hubInPool);
+  if (copies.some((c) => editing && c.ready_decks[0] === editing)) return "";
   const free = copies.filter((c) => !c.ready_decks.length);
   if (free.some((c) => c.place === "shared")) return "Shared";
   if (free.some((c) => c.deck_id === editing)) return "";
@@ -1461,6 +1462,29 @@ function _hubHasDecks() {
 function _hubPaintCount() {
   const el = $("#buildHubCount");
   if (el) el.textContent = _hubBuildCount();
+}
+
+// Where the Hub has a card, for its detail in the other sections.
+async function _hubPlaceInto({ oracle_id: id, name }, el) {
+  const pool = await api(`/hub?q=${encodeURIComponent(name)}`).catch(() => null);
+  const where = pool && pool.cards[id] && _hubWhere(pool.cards[id], _hubShortNames(pool.decks));
+  if (!where || !el.isConnected) return;
+  const line = document.createElement("div");
+  line.innerHTML = `In the Hub: <a href="?tab=hubcards&amp;q=${encodeURIComponent(name)}">${escapeHtml(where)}</a>`;
+  el.append(line);
+}
+
+// After an import: the pool's cards that are no longer owned.
+async function _hubMissingHtml() {
+  const pool = await api("/hub").catch(() => null);
+  const n = pool ? pool.missing.length : 0;
+  return n ? ` <a href="?tab=hubcards&amp;section=missing">${plural(n, "Hub card")} missing</a>.` : "";
+}
+
+// After a new deck is saved, once there is a pool to add it to.
+function _hubAddButton(deckId) {
+  return _hubHasDecks()
+    ? `<button type="button" class="btn btn--sm" data-hub-update="${escapeHtml(deckId)}">Add to pool</button>` : "";
 }
 
 // After a save: the way to bring the pool up to the version just saved.

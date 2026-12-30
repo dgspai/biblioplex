@@ -150,6 +150,31 @@ console.log(JSON.stringify([_deckSharedHtml([]), _deckSharedHtml([card('Two copi
     assert "Skullclamp, Opt" in some and "deck=b" in some
 
 
+def test_a_saved_build_can_be_replaced_without_asking() -> None:
+    js = _fn(BUILD, "_buildAsSaved") + """
+let _build = { deck: { Opt: 1, Sol: 1 }, sideboard: {}, bracket: null };
+const _buildCmdNames = () => ['Tivit'], _themes = () => [];
+const saved = _buildAsSaved();
+_build = { deck: { Sol: 1, Opt: 1, Gone: 0 } };
+const same = _buildAsSaved() === saved;
+_build.deck.Opt = 2;
+console.log(JSON.stringify([same, _buildAsSaved() === saved]));"""
+    assert _run(js) == [True, False]
+    load = _fn(BUILD, "_loadSavedDeck")
+    assert "_build.savedAs !== _buildAsSaved()" in load and BUILD.count("_build.savedAs = _buildAsSaved()") == 3
+
+
+def test_adding_basics_says_how_many_lands_it_leaves() -> None:
+    js = _fn(BUILD, "_fillBasicsHtml") + """
+let need = 17, have = 10;
+const _basicsNeed = () => need, _pipBasicAllocation = (n) => ({ Island: n });
+const _buildLandTarget = () => 36, _buildLandsHave = () => have, plural = (n, w) => `${n} ${w}s`;
+const first = _fillBasicsHtml(); need = 9; have = 27;
+console.log(JSON.stringify([first, _fillBasicsHtml()]));"""
+    first, second = _run(js)
+    assert "Add 17 Island · 9 lands left<" in first and "Add 9 Island<" in second
+
+
 @pytest.mark.parametrize(("yes", "kind", "sent"), [
     (True, "inventory", ["/api/uploads/7/download", "/api/inventory/sync/upload"]),
     (True, "wishlist", ["/api/uploads/7/download", "/api/wishlist/sync/upload"]),
