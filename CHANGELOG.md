@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.61.0 (2026-12-30)
+
+### Features
+
+- **hub**: Show a card's version even when you own only one
+  ([#98](https://github.com/dgspai/biblioplex/pull/98),
+  [`b468bef`](https://github.com/dgspai/biblioplex/commit/b468befa27cae67955541fa35936f1384d34c4d6))
+
+
 ## v0.60.0 (2026-12-30)
 
 ### Features
