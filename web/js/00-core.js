@@ -365,6 +365,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-goto-tab]");
   if (!b) return;
   const remembered = b.matches(".nav-item") && _lastTab(b.dataset.section);
+  if (b.dataset.section === "hub") _hubView = "main";  // not back into an old Switch list
   _setTab(remembered || b.dataset.gotoTab);
   const el = b.dataset.gotoFocus && document.querySelector(b.dataset.gotoFocus);
   if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }

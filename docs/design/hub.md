@@ -49,6 +49,7 @@ Two AFIING 200 boxes, for two decks each, are another place for ready decks when
 
 Every change to a pool is a draft. The to-do list is the difference between the draft and the current version, and
 **Done** saves the ticked cards as the new version. The others stay on the list, so a long job can be done in parts.
+A change that needs no work on any card is saved without a list.
 
 **Add a deck**
 
@@ -99,7 +100,8 @@ A single other deck keeps its mark, and the card stays in Shared, if the card is
 | New sleeve | New inner sleeve with all its current marks. No old ink is left |
 | Draw beside | Add the new mark. The old one stays, and a Solo card stays in Solo |
 
-3. The button shows the cost. The same stroke in another colour always takes new sleeves, because it would be drawn over
+3. **Draw beside** comes first, because it costs no sleeves. The button shows the cost, counting only the cards that do not
+   have that mark yet. The same stroke in another colour always takes new sleeves, because it would be drawn over
    the old one.
 4. An old mark that stays on cards is treated like a retired one: another deck can take it, and changing back finds it.
 

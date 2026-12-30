@@ -172,7 +172,7 @@ class _Parser:
     def _unary(self) -> Expr:
         tok = self._peek()
         if tok is None:
-            raise ParseError("expected predicate, got EOF")
+            raise ParseError("the search is not finished")
         if tok.kind is TokenKind.NOT:
             self._eat()
             return Not(self._unary())
@@ -181,7 +181,7 @@ class _Parser:
     def _primary(self) -> Expr:
         tok = self._peek()
         if tok is None:
-            raise ParseError("expected predicate, got EOF")
+            raise ParseError("the search is not finished")
         if tok.kind is TokenKind.LPAREN:
             self._eat()
             if self._peek_is_rparen():

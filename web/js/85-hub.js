@@ -212,6 +212,13 @@ function _hubSleeves(cards, actions, retiredId, deckId) {
     && (ink.get(id + c.copy) || c.marks).includes(retiredId) && !c.decks.includes(deckId))).length;
 }
 
+// The deck's cards without the ink of any of these decks, which all have the mark it would get.
+function _hubToDraw(cards, actions, inkIds, deckId) {
+  const ink = new Map(actions.map((a) => [a.oracle_id + a.copy, a.ink]));
+  return Object.entries(cards).flatMap(([id, card]) => card.copies.filter((c) => _hubInPool(c)
+    && c.decks.includes(deckId) && !(ink.get(id + c.copy) || c.marks).some((i) => inkIds.includes(i)))).length;
+}
+
 // Where to find a card for a new deck: a free Shared copy first, a ready deck's last.
 function _hubWhere(card, names, editing = null) {
   const copies = card.copies.filter(_hubInPool);
@@ -421,6 +428,7 @@ function _hubShowCards(filter = {}, todo = false, pick = null) {
 }
 
 // Serialised, so two quick changes don't overwrite each other.
+// Resolves to whether the change is saved already, because no card needs work.
 function _hubChangeDraft(change) {
   const run = async () => {
     await _hubTicks.idle();
@@ -428,9 +436,11 @@ function _hubChangeDraft(change) {
     const current = (await api("/hub")).draft ? await _hubFetchDraft() : null;
     const body = _hubDraftBody(current, change);
     const draft = await _deckApiSend("/hub/draft", "PUT", body);
-    if (!draft.added.length && !draft.retired.length && !draft.actions.length) {
-      await _deckApiSend("/hub/draft", "DELETE");
-    }
+    if (draft.actions.length) return false;
+    const changed = draft.added.length || draft.retired.length;
+    if (changed) await _deckApiSend("/hub/draft/done", "POST", { base_version: draft.base_version });
+    else await _deckApiSend("/hub/draft", "DELETE");
+    return !!changed;
   };
   const result = _hubChain.then(run);
   _hubChain = result.catch(() => {});
@@ -438,7 +448,11 @@ function _hubChangeDraft(change) {
 }
 
 // A new deck is asked for its mark, one after another. Closing keeps the suggested ones.
-async function _hubAdded(ids) {
+async function _hubAdd(ids) {
+  if (await _hubChangeDraft({ add: ids })) {
+    await _hubGo("main", { deck: ids.length === 1 ? ids[0] : "pool" });
+    return;
+  }
   await _hubShowCards({}, true);
   for (const id of ids) {
     const deck = _hubDraft && _hubData.decks.find((d) => d.deck_id === id);
@@ -448,10 +462,9 @@ async function _hubAdded(ids) {
 
 async function _hubEdit(change, todo = {}) {
   try {
-    await _hubChangeDraft(change);
-    if (change.add) await _hubAdded(change.add);
-    else if (todo) _hubShowCards(todo, true);
-    else await _hubLoad();
+    if (change.add) { await _hubAdd(change.add); return; }
+    if (await _hubChangeDraft(change) || !todo) await _hubLoad();
+    else _hubShowCards(todo, true);
   } catch (err) {
     _hubSay(err.message || "failed", true);
   }
@@ -463,9 +476,9 @@ function _hubNames() {
   return _hubShortNames(_hubData.decks);
 }
 
-// The copies in the box, a deck's or all, as they are once the to-do list is done.
+// The rows the Shared and Solo counts add up to, a deck's or all.
 function _hubBoxed(deck = "") {
-  return _hubFiltered(_hubData.cards, { deck }).filter(_hubInPool);
+  return _hubFiltered(_hubData.cards, { deck }).filter((c) => c.place !== "missing");
 }
 
 function _hubReady(d) {
@@ -573,9 +586,11 @@ function _hubTodoButton() {
 function _hubPoolHtml() {
   const { unresolved, pool } = _hubData;
   const boxed = _hubBoxed();
+  const current = new Set(_hubData.decks.filter((d) => d.state !== "retired").map((d) => d.deck_id));
+  const marks = boxed.reduce((n, c) => n + c.marks.filter((i) => current.has(i)).length, 0);
   const todo = _hubTodoButton();
   return `<div class="detail-header"><h2>${escapeHtml(_hubPoolName())}</h2></div>`
-    + `<p class="typeline">${plural(boxed.length, "card")} · ${plural(boxed.reduce((n, c) => n + c.marks.length, 0), "mark")}</p>`
+    + `<p class="typeline">${plural(boxed.length, "card")} · ${plural(marks, "mark")}</p>`
     + `<div class="hub-actions">${todo}${_hubButton("add", "Add decks", todo ? "" : "btn--primary")}`
     + `${_hubData.can_undo ? _hubButton("undo", "Undo last Done", "btn--ghost") : ""}</div>`
     + _hubCounts()
@@ -615,18 +630,21 @@ function _hubDeckHtml(d) {
   const add = (action, label, kind = "") => buttons.push(_hubButton(action, label, buttons.length ? kind : "btn--primary"));
   if (d.update) add("readd", `Update · ${plural(d.update.cards, "change")}`);
   if (d.to_do || !["marked", "retired"].includes(d.state)) add("todo", `To do ${d.to_do || ""}`.trim());
-  if (d.state === "marked" && d.ready) {
-    const others = _hubData.decks.filter((o) => o.state === "marked" && !o.ready).map((o) => o.deck_id);
+  // Until Done a planned change leaves the deck as it is, so it can still be built or taken apart.
+  const inPool = (o) => o.state === "marked" || o.state === "updating";
+  if (inPool(d) && d.ready) {
+    const others = _hubData.decks.filter((o) => inPool(o) && !o.ready).map((o) => o.deck_id);
     const more = _hubReady(d).can_add;
     if (more) add("build", `Complete · ${plural(more, "card")}`);
     add("apart", "Take apart");
     buttons.push(_hubSwitchPick("to", others, names));
-  } else if (d.state === "marked") {
+  } else if (inPool(d)) {
     add("build", "Build");
     buttons.push(_hubSwitchPick("from", readyIds, names));
-    add("retire", "Retire", "btn--ghost");
-  } else if (d.state === "retired") add("readd", "Add again");
-  else add("remove", { not_marked: "Remove", updating: "Discard change", retiring: "Keep in pool" }[d.state], "btn--ghost");
+  }
+  if (d.state === "marked" && !d.ready) add("retire", "Retire", "btn--ghost");
+  else if (d.state === "retired") add("readd", "Add again");
+  else if (d.state !== "marked") add("remove", { not_marked: "Remove", updating: "Discard change", retiring: "Keep in pool" }[d.state], "btn--ghost");
   const unresolved = _hubData.unresolved.filter((u) => u.deck_id === d.deck_id);
   const commanders = d.commanders.map((c) => c.name).filter(Boolean).join(" · ");
   return `<div class="detail-header"><h2>${escapeHtml(d.name)}</h2></div>`
@@ -673,10 +691,20 @@ function _hubMeta(parts) {
   return `<div class="meta">${parts.filter(Boolean).map((p) => `<span>${escapeHtml(p)}</span>`).join("")}</div>`;
 }
 
+// Marks no current deck has come last, faded.
+function _hubOldLast(marks, decks) {
+  const old = (i) => decks[i].state === "retired";
+  return marks.filter((i) => decks[i]).sort((a, b) => old(a) - old(b));
+}
+
+function _hubFade(deck) {
+  return deck.state === "retired" ? " hub-old" : "";
+}
+
 // A deck whose mark is not on the card yet has its tag without the fill.
 function _hubCardChips(c, decks) {
   const bare = (c.decks || []).filter((i) => decks[i] && !c.marks.includes(i));
-  return c.marks.filter((i) => decks[i]).map((i) => _hubChip(decks[i])).join("")
+  return _hubOldLast(c.marks, decks).map((i) => _hubChip(decks[i], false, true, _hubFade(decks[i]))).join("")
     + bare.map((i) => _hubChip(decks[i], false, false)).join("");
 }
 
@@ -698,7 +726,9 @@ function _hubCardRow(c, names, decks, own = null) {
 }
 
 function _hubActiveFilter() {
-  return { q: hubQEl.value, match: _HUB_SYNTAX.test(hubQEl.value) ? _hubMatch : null, ..._hubFilter };
+  // Until the server has matched it, search syntax hides nothing.
+  const syntax = _HUB_SYNTAX.test(hubQEl.value);
+  return { q: syntax ? "" : hubQEl.value, match: syntax ? _hubMatch : null, ..._hubFilter };
 }
 
 function _hubSortedList(items) {
@@ -738,7 +768,7 @@ function _hubRenderCards() {
   const rows = _hubSortedList(_hubFiltered(_hubData.cards, _hubActiveFilter()));
   $("#hubSummary").textContent = `${plural(rows.length, "card")} · ${formatInt(new Set(rows.map((r) => r.oracle_id)).size)} unique`;
   _hubList = rows.map((c) => ({ id: c.oracle_id, copy: c.copy }));
-  const shownFor = JSON.stringify([_hubActiveFilter().q, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
+  const shownFor = JSON.stringify([hubQEl.value, _hubFilter, hubSortEl.value, hubSortDirEl.value]);
   const opened = !_hubPageFor && _hubAt(_hubPick) >= 0;
   if (opened) _hubPage = Math.floor(_hubAt(_hubPick) / HUB_PAGE_SIZE) + 1;
   else if (shownFor !== _hubPageFor) _hubPage = 1;
@@ -799,7 +829,8 @@ function _hubTodoChips(a, decks) {
   if (a.to.place === "collection") return "";
   const draw = new Set(a.marks.map((m) => m.deck_id));
   return a.marks.map((m) => _hubChip(m, true, true, " hub-to-draw")).join("")
-    + a.result.filter((id) => decks[id] && !draw.has(id)).map((id) => _hubChip(decks[id], false, true, " hub-drawn")).join("");
+    + _hubOldLast(a.result.filter((id) => !draw.has(id)), decks)
+      .map((id) => _hubChip(decks[id], false, true, ` hub-drawn${_hubFade(decks[id])}`)).join("");
 }
 
 function _hubActionRow(a, i, cards, decks) {
@@ -1044,7 +1075,10 @@ async function _hubOpenAdd() {
     listEl.innerHTML = decks.map((d) => `<label class="hub-row" data-name="${escapeHtml(`${d.name} ${d.commander || ""}`.toLowerCase())}">`
       + `<input type="checkbox" value="${escapeHtml(d.deck_id)}"><span class="hub-row-name">${escapeHtml(d.name)}`
       + `${_hubMeta([d.commander, d.in_pool ? `${d.in_pool} of ${d.cards} in the pool` : ""])}</span>`
-      + `${known[d.deck_id] ? _hubChip(known[d.deck_id]) : ""}</label>`).join("") || `<p class="empty">No decks to add.</p>`;
+      + `${known[d.deck_id] ? _hubChip(known[d.deck_id]) : ""}</label>`).join("")
+      || `<div class="state-empty"><h3>No decks to add</h3><button type="button" class="btn btn--primary" data-hub-new="build">Build</button>`
+        + ` <button type="button" class="btn" data-hub-new="decks">Import</button></div>`;
+    filter.hidden = form.querySelector(".dialog-actions").hidden = !decks.length;
   } catch (err) {
     listEl.innerHTML = `<p class="state-error" role="alert">Error: ${escapeHtml(err.message || "network")}</p>`;
   }
@@ -1053,6 +1087,13 @@ async function _hubOpenAdd() {
 $("#hubAddFilter").addEventListener("input", (e) => {
   const q = e.target.value.trim().toLowerCase();
   for (const row of $("#hubAddList").querySelectorAll("label")) row.hidden = !row.dataset.name.includes(q);
+});
+$("#hubAddList").addEventListener("click", (e) => {
+  const to = e.target.closest("[data-hub-new]");
+  if (!to) return;
+  hubAddDialogEl.close();
+  _setTab(to.dataset.hubNew);
+  if (to.dataset.hubNew === "decks") $("#deckImportDialog").showModal();
 });
 $("#hubAddList").addEventListener("change", () => {
   const n = $("#hubAddList").querySelectorAll("input:checked").length;
@@ -1088,7 +1129,7 @@ function _hubOpenMark(deckId) {
   const actions = _hubDraft ? _hubDraft.actions : [];
   const saved = deck.saved_mark;
   // What was chosen for the cards with the old mark, when a change is already planned.
-  const chosen = saved && !_hubSameMark(deck, saved) && !deck.new_sleeves ? "keep" : "sleeve";
+  const chosen = saved && !_hubSameMark(deck, saved) && deck.new_sleeves ? "sleeve" : "keep";
   const ticked = actions.filter((a) => a.ticked && (a.dropped.includes(deckId) || a.marks.some((m) => m.deck_id === deckId))).length;
   const colours = [..._hubData.pool.colours];
   if (!colours.some((c) => c.name === deck.colour.name && c.hex === deck.colour.hex)) colours.push(deck.colour);
@@ -1101,7 +1142,7 @@ function _hubOpenMark(deckId) {
     + `<fieldset class="hub-choices"><legend>Pen</legend>${colours.map((c, i) => `<label><input type="radio" name="colour" value="${i}"${c.name === deck.colour.name && c.hex === deck.colour.hex ? " checked" : ""}>`
       + `<span><i class="hub-swatch" style="background:${_hubHex(c.hex)}"></i>${escapeHtml(c.name)}</span></label>`).join("")}</fieldset>`
     + `<fieldset id="hubOldInk" class="hub-choices" hidden><legend>Marked cards</legend>`
-    + [["sleeve", "New sleeve"], ["keep", "Draw beside"]].map(([v, label]) =>
+    + [["keep", "Draw beside"], ["sleeve", "New sleeve"]].map(([v, label]) =>
       `<label><input type="radio" name="old_ink" value="${v}"${v === chosen ? " checked" : ""}><span>${label}</span></label>`).join("")
     + `</fieldset><p id="hubReuse" role="status" hidden></p>`
     + `<p class="state-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit">Save</button></div>`;
@@ -1140,9 +1181,11 @@ function _hubOpenMark(deckId) {
     form.querySelector("[name=colour]").closest("fieldset").hidden = !!old;
     $("#hubReuse").hidden = !old;
     $("#hubReuse").textContent = old ? (old.mark_of ? `Old mark of ${old.name}` : `Used by ${old.name}, retired`) : "";
-    const cost = sleeves ? plural(sleeves, "new sleeve") : mark.old_ink ? plural(deck.inked, "mark") : "";
+    const same = _hubData.decks.filter((d) => _hubSameMark(d, mark)).map((d) => d.deck_id);
+    const cost = saved && _hubSameMark(mark, saved) ? ""
+      : sleeves ? plural(sleeves, "new sleeve") : plural(_hubToDraw(_hubData.cards, actions, same, deckId), "mark");
     save.disabled = !free;
-    save.textContent = [cost ? `${old ? "Reuse" : "Change"} · ${cost}` : "Save",
+    save.textContent = [old ? "Reuse" : mark.old_ink ? "Change" : "Save", cost,
       ticked && !unchanged(mark) && `clears ${plural(ticked, "tick")}`].filter(Boolean).join(" · ");
     $("#hubMarkPreview").innerHTML = _hubDrawing([...others.filter((d) => d !== old), mark], "");
   };
@@ -1292,7 +1335,7 @@ function _hubPaintPick() {
   const sleeve = _hubDraft && _hubDraft.actions.some((a) => a.new_sleeve && a.oracle_id === _hubPick.id && a.copy === view.copy);
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
-  const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i) }));
+  const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i), other: decks[i].state === "retired" }));
   const lines = [
     [_hubPlaceText(view, names), _hubCopies(view)].filter(Boolean).join(" · "),
     view.place === "missing" ? `For ${view.decks.map((i) => names[i]).join(", ")}` : "",
@@ -1470,8 +1513,7 @@ async function _hubFromLibrary(btn) {
   }
   btn.disabled = true;
   try {
-    await _hubChangeDraft({ add: [deckId] });
-    await _hubAdded([deckId]);
+    await _hubAdd([deckId]);
   } catch (err) {
     btn.disabled = false;
     _deckStatus(deckLibStatusEl, err.message || "failed", true);
@@ -1590,5 +1632,5 @@ for (const [id, step] of [["#hubPrev", -1], ["#hubNext", 1]]) {
 }
 $("#hubCardsForm").addEventListener("submit", (e) => { e.preventDefault(); _hubFind(0); });
 _wireListSort("hub", hubSortEl, hubSortDirEl, () => { if (_hubData) _hubRender(); });
-$("#tabHub").addEventListener("click", () => _setTab("hub"));
+$("#tabHub").addEventListener("click", () => { _hubView = "main"; _setTab("hub"); });
 $("#tabHubCards").addEventListener("click", () => _setTab("hubcards"));

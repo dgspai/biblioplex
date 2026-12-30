@@ -446,7 +446,7 @@ def test_a_to_do_row_shows_every_mark_and_stresses_the_new_one(tmp_path: Path) -
               "ready_decks": [], "to": {"place": "shared"}, "result": ["t", "k", "n"], "marks": [decks["n"]]}
     away = {**action, "to": {"place": "collection"}, "result": ["t"], "marks": []}
     got, gone = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
-        "_hubHex", "_hubChip", "_hubVersion", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
+        "_hubHex", "_hubChip", "_hubOldLast", "_hubFade", "_hubVersion", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
         + f"console.log(JSON.stringify({json.dumps([action, away])}.map((a) => "
         f"_hubActionRow(a, 0, {{}}, {json.dumps(decks)}))));")
     assert [got.count(f">{n} |") for n in (1, 2, 3)] == [1, 1, 1]
@@ -465,6 +465,84 @@ def test_a_retired_mark_says_how_many_cards_need_a_sleeve(tmp_path: Path) -> Non
     got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubSleeves")
                 + f"console.log(JSON.stringify(_hubSleeves({json.dumps(cards)}, {json.dumps(actions)}, 'old', 'n')));")
     assert got == 2
+
+
+def test_the_cost_of_a_mark_counts_the_cards_without_its_ink(tmp_path: Path) -> None:
+    cards = {
+        "old": {"name": "Old", "copies": [_copy("solo", ["k"], marks=["was", "k"])]},
+        "new": {"name": "New", "copies": [_copy("shared", ["k", "t"], marks=["k", "t"])]},
+        "due": {"name": "Due", "copies": [_copy("shared", ["k"], marks=["k"])]},
+        "other": {"name": "Other", "copies": [_copy("solo", ["t"], marks=["t"])]},
+        "gone": {"name": "Gone", "copies": [_copy("missing", ["k"], marks=[])]},
+    }
+    actions = [{"oracle_id": "due", "copy": 1, "ink": []}]  # the draft still has to draw it
+    got = _node(tmp_path, _fn("_hubInPool") + _fn("_hubToDraw")
+                + f"const n = (ids) => _hubToDraw({json.dumps(cards)}, {json.dumps(actions)}, ids, 'k');"
+                "console.log(JSON.stringify([n([]), n(['was']), n(['k'])]));")
+    assert got == [3, 2, 1]
+
+
+def test_a_mark_change_draws_beside_the_old_one_unless_told_otherwise() -> None:
+    dialog = _fn("_hubOpenMark")
+    assert 'deck.new_sleeves ? "sleeve" : "keep"' in dialog
+    assert dialog.index('"Draw beside"') < dialog.index('"New sleeve"')
+
+
+def test_old_marks_are_faded_and_last(tmp_path: Path) -> None:
+    red = {"name": "red", "hex": "#ff0000"}
+    decks = {i: {"deck_id": i, "spot": n, "stroke": "|", "colour": red, "state": s}
+             for n, (i, s) in enumerate((("o", "retired"), ("k", "marked")), 1)}
+    html = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
+        "_hubHex", "_hubChip", "_hubOldLast", "_hubFade", "_hubCardChips")))
+        + f"console.log(JSON.stringify(_hubCardChips({{ marks: ['o', 'k'], decks: ['k'] }}, {json.dumps(decks)})));")
+    assert html.index(">2 |") < html.index("hub-old") < html.index(">1 |") and html.count("hub-old") == 1
+    assert ".hub-tag.hub-old" in CSS
+
+
+def test_a_change_without_work_is_saved_right_away(tmp_path: Path) -> None:
+    def sent(draft: dict[str, Any]) -> Any:
+        return _node(tmp_path, f"const draft = {json.dumps(draft)}, calls = [];"
+                     "const _hubTicks = { idle: async () => {} }, api = async () => ({ draft: null });"
+                     "const _hubFetchDraft = async () => null, _hubDraftBody = () => ({});"
+                     "const _deckApiSend = async (path, how) => { calls.push(`${how} ${path}`); return draft; };"
+                     "let _hubChain = Promise.resolve();" + _fn("_hubChangeDraft")
+                     + "_hubChangeDraft({}).then((done) => console.log(JSON.stringify([done, calls.slice(1)])));")
+
+    draft: dict[str, Any] = {"base_version": 3, "added": [{}], "retired": [], "actions": [{}]}
+    assert sent(draft) == [False, []]
+    assert sent({**draft, "actions": []}) == [True, ["POST /hub/draft/done"]]
+    assert sent({**draft, "actions": [], "added": []}) == [False, ["DELETE /hub/draft"]]
+
+
+def test_the_pool_and_its_sections_count_the_same_rows(tmp_path: Path) -> None:
+    leaves = _copy("collection", ["k"], **{"from": {"place": "solo", "deck_id": "k"}})
+    cards = {"a": {"name": "A", "copies": [_copy("shared", ["k"]), _copy("missing", ["k"], 2)]},
+             "b": {"name": "B", "copies": [leaves]}}
+    got = _node(tmp_path, f"const _hubData = {{ cards: {json.dumps(cards)} }};"
+                + "".join(map(_fn, ("_hubSection", "_hubFiltered", "_hubBoxed")))
+                + "const n = (section) => _hubFiltered(_hubData.cards, { section }).length;"
+                "console.log(JSON.stringify([_hubBoxed().length, n('shared') + n('solo')]));")
+    assert got == [2, 2]
+    assert "current.has(i)" in _fn("_hubPoolHtml")
+
+
+def test_search_syntax_hides_nothing_until_it_is_matched(tmp_path: Path) -> None:
+    got = _node(tmp_path, "const _HUB_SYNTAX = /[:<>=]/, _hubFilter = {}; let _hubMatch = null;"
+                "const hubQEl = { value: '' };" + _fn("_hubActiveFilter")
+                + "console.log(JSON.stringify(['sol', 't:(('].map((q) => { hubQEl.value = q; return _hubActiveFilter().q; })));")
+    assert got == ["sol", ""]
+
+
+def test_the_pools_menu_leaves_the_switch_screen() -> None:
+    assert re.search(r'#tabHub"\)\.addEventListener\("click", \(\) => \{ _hubView = "main";', HUB)
+    core = (ROOT / "web" / "js" / "00-core.js").read_text()
+    assert 'b.dataset.section === "hub") _hubView = "main"' in core
+    # On a phone an open card has its own Back.
+    assert '#hubPane:has(#hubSwitch.detail-open) #hubSwapBar [data-hub="back"] { display: none; }' in CSS
+
+
+def test_add_decks_without_any_offers_a_way_to_get_one() -> None:
+    assert 'data-hub-new="build"' in _fn("_hubOpenAdd") and 'data-hub-new="decks"' in _fn("_hubOpenAdd")
 
 
 def test_the_card_view_says_it_needs_a_new_sleeve_first() -> None:
@@ -520,8 +598,8 @@ def test_a_changed_mark_of_a_deck_outside_the_draft_joins_it(tmp_path: Path) -> 
 
 def test_adding_decks_asks_for_their_marks() -> None:
     for path in ("_hubEdit", "_hubFromLibrary"):
-        assert "_hubAdded(" in _fn(path)
-    assert "_hubOpenMark(" in _fn("_hubAdded")
+        assert "_hubAdd(" in _fn(path)
+    assert "_hubOpenMark(" in _fn("_hubAdd")
 
 
 def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
@@ -545,6 +623,15 @@ def test_a_ready_deck_says_what_it_holds_and_can_take_the_rest(tmp_path: Path) -
     assert "83 of 100 cards" in html and "Complete · 17 cards" in html and "Take apart" in html
     full = _deck_page(tmp_path, {}, [{"deck_id": "k", "cards": 100, "of": 100, "can_add": 0}])
     assert "Complete" not in full and " of " not in full
+
+
+def test_a_planned_change_leaves_a_ready_deck_playable(tmp_path: Path) -> None:
+    ready = [{"deck_id": "k", "cards": 83, "of": 100, "can_add": 17}]
+    html = _deck_page(tmp_path, {"state": "updating", "to_do": 2}, ready)
+    for label in ("To do 2", "Complete · 17 cards", "Take apart", "Discard change"):
+        assert f"{label}<" in html
+    assert "Build<" in _deck_page(tmp_path, {"state": "updating", "to_do": 2}, [])
+    assert "Retire<" not in _deck_page(tmp_path, {"state": "updating"}, [])
 
 
 def test_a_deck_with_work_left_leads_with_it(tmp_path: Path) -> None:
@@ -586,7 +673,7 @@ def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:
     bare, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
                          + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubMove", "_hubPlaceText", "_hubCopies",
-                                             "_hubMeta", "_hubSame", "_hubCardChips", "_hubCardRow")))
+                                             "_hubMeta", "_hubSame", "_hubOldLast", "_hubFade", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}))));")
     assert bare.count("9 |") == 1 and "no-ink" in bare

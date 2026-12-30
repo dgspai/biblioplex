@@ -52,11 +52,11 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 
 ### Hub (`?tab=hub`, `?tab=hubcards`)
 
-Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour.
+Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour; marks no current deck has are faded.
 
 **Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has, and its card list by type, commander first. A deck with work left leads with **To do**. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
 
-- **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. Each deck shows how many of its cards the pool has. A returning deck keeps its old mark.
+- **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. Each deck shows how many of its cards the pool has. A returning deck keeps its old mark. The mark dialog's button shows the cost: "Save · 100 marks", or "Reuse · 0 marks" for a retired mark its cards already have. A change that needs no work on any card is saved right away.
 - **Update** appears on a pool deck with a newer version, and lists only the cards that differ. **Complete** appears on a ready deck that can take more of its cards ("83 of 100").
 - **Undo last Done** brings the last list back with its ticks.
 - **Build**, **Take apart**, **Switch from** and **Switch to** (`?tab=hub&view=switch&from=&to=`) show one card list: red rows come out, then green rows go in, Shared before Solo (one row that opens), and each says where the card goes or comes from. Cards in another ready deck and missing ones follow, uncoloured. Nothing is recorded until **Done**. The deck choices show how many cards differ, counting a swap as one change and including cards another ready deck holds.
