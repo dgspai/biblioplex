@@ -376,6 +376,7 @@ def switch(
     for oracle_id in {*pool, *(new.cards if new else {})}:
         copies = pool.get(oracle_id, [])
         need = new.cards.get(oracle_id, 0) if new else 0
+        boxed = sum(c["place"] != "collection" for c in copies)
 
         def nearest(c: dict[str, Any], oracle_id: str = oracle_id) -> tuple[int, int]:
             holder = where.get((oracle_id, c["id"]))
@@ -385,7 +386,7 @@ def switch(
         chosen = {c["id"] for c in sorted(usable, key=nearest)[:need]}
         if new:
             missing += [
-                _missing(oracle_id, cards[oracle_id].name, len(copies) + n, [new.deck_id])
+                _missing(oracle_id, cards[oracle_id].name, boxed + n, [new.deck_id])
                 for n in range(1, need - len(chosen) + 1)
             ]
         for c in copies:
@@ -408,7 +409,7 @@ def switch(
                 "deck_id": c["deck_id"],
                 "copy": c["copy"],
                 "id": c["id"],
-                "of": len(copies) + need - len(chosen),
+                "of": boxed + need - len(chosen),
                 "marks": c["marks"],
                 "ready_decks": [holder] if action == "in_ready_deck" else [],
             })

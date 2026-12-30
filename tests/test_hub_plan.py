@@ -594,3 +594,10 @@ def test_copies_saved_without_an_id_get_one() -> None:
     old = {"decks": [], "copies": [{"oracle_id": "island", "name": "Island", "copy": n,
                                    "place": "shared", "deck_id": None, "marks": []} for n in (1, 2)]}
     assert [c["id"] for c in upgrade(old)["copies"]] == [1, 2]
+
+
+def test_a_switch_numbers_only_the_copies_in_the_box() -> None:
+    a = deck("A", {"island": 2})
+    state = run(_built(deck("A", {"island": 5})), a).state  # three went back with their ink
+    items = switch(state, None, a, CARDS, {}).items
+    assert [(i["copy"], i["of"]) for i in items] == [(1, 2), (2, 2)]
