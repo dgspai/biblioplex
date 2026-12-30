@@ -71,7 +71,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 - **Sort** (Name, Colour, Type, Mana value, Marks, either way) also applies to the to-do list and Switch, and is remembered.
 - **←** and **→** in the card detail, or the arrow keys, step through the list, in Cards, the to-do list and Switch. In Switch the detail also says what to do with the card.
 - **Every row is one real card**, in Cards, the to-do list and Switch. Copies are numbered ("2 of 5") and each has its own marks: with 3 Islands in one deck and 5 in another, three rows have both marks and two have one. Basic lands work the same way.
-- The **card detail** draws all its marks on one card, as an **Outline** (works offline) or over the card **Image** (the choice is remembered), with the stencil's spot numbers around it and each mark's deck. A dashed ring and "To draw" mark what the draft still adds. When you own several versions of the card, they are shown and the one in this sleeve is pressed: the version you own most of, then the newest. Tap another to change it. To-do and Switch rows name that version.
+- The **card detail** draws all its marks on one card, as an **Outline** (works offline) or over the card **Image** (the choice is remembered), with the stencil's spot numbers around it and each mark's deck. A dashed ring and "To draw" mark what the draft still adds. The versions you own are shown, and the one in this sleeve is pressed: the version you own most of, then the newest. Tap another to change it. To-do and Switch rows name the version when you own several.
 
 ### Decks tab detail pane
 

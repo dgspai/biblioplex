@@ -1304,7 +1304,7 @@ function _hubArrow(e) {
 
 // The versions owned; the pressed one is in this sleeve.
 function _hubVersionsHtml(card, view) {
-  if (card.printings.length < 2 || !view.id) return "";
+  if (!card.printings.length || !view.id) return "";
   return `<div class="printings-strip" role="group" aria-label="Version">`
     + `${card.printings.map((p) => _printingThumb(p, p.id === view.printing)).join("")}</div>`;
 }

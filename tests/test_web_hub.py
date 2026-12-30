@@ -567,7 +567,8 @@ def test_the_card_detail_offers_the_versions_owned(tmp_path: Path) -> None:
                 + f"const card = {json.dumps(card)}, one = {{ printings: card.printings.slice(1) }};"
                 "console.log(JSON.stringify([[card, { id: 1, printing: 'b' }], [one, { id: 1, printing: 'b' }],"
                 " [card, { id: null }]].map(([c, v]) => _hubVersionsHtml(c, v))));")
-    assert "[a][b*]" in got[0] and got[1:] == ["", ""]
+    assert "[a][b*]" in got[0] and "[b*]" in got[1]  # one version too, so every card looks the same
+    assert got[2] == ""  # a missing card has no copy to put in the sleeve
     assert "_hubVersion(" in _fn("_hubSwapRow") and "_hubVersion(" in _fn("_hubActionRow")
     # A data-card on the pane itself would take every tap in it.
     assert "dataset.card" not in _fn("_hubPaintPick") and "_hubPickVersion(" in _fn("_hubClick")
