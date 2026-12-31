@@ -739,6 +739,14 @@ function _hubDeckCards(d, names) {
     + `<ul class="cards">${list.map((c) => _hubCardRow({ ...c, type_line: "" }, names, decks, d.deck_id)).join("")}</ul></section>`).join("");
 }
 
+// Of a deck's cards: how many no ready deck has, and the ready deck that has most of them, if one does.
+function _hubFree(rows) {
+  const held = new Map();
+  for (const { ready_decks: [id] } of rows) if (id) held.set(id, (held.get(id) || 0) + 1);
+  const [holder] = [...held].find(([, n]) => n > rows.length / 2) || [];
+  return { free: rows.filter((c) => _hubInPool(c) && !c.ready_decks.length).length, of: rows.length, holder };
+}
+
 function _hubDeckHtml(d) {
   const names = _hubNames();
   const readyIds = _hubData.ready.map((r) => r.deck_id);
@@ -756,8 +764,13 @@ function _hubDeckHtml(d) {
     add("apart", "Take apart");
     buttons.push(_hubSwitchPick("to", others, names));
   } else if (inPool(d)) {
-    add("build", "Build");
-    buttons.push(_hubSwitchPick("from", readyIds, names));
+    const { free, of, holder } = _hubFree(_hubFiltered(_hubData.cards, { deck: d.deck_id }));
+    if (holder) {
+      buttons.push(_hubButton("switch", `Switch from ${names[holder]}`, buttons.length ? "" : "btn--primary",
+        ` data-way="from" data-switch="${escapeHtml(holder)}"`));
+    }
+    add("build", free < of ? `Build · ${free} of ${of}` : "Build");
+    buttons.push(_hubSwitchPick("from", readyIds.filter((id) => id !== holder), names));
   }
   if (d.state === "marked" && !d.ready) add("retire", "Retire", "btn--ghost");
   else if (d.state === "retired") add("readd", "Add again");

@@ -687,14 +687,16 @@ def test_done_lives_in_the_cards_bar_and_only_for_the_to_do_list() -> None:
     assert "hubTodoActions" in _fn("_hubRenderCards")
 
 
-def _deck_page(tmp_path: Path, deck: dict[str, Any], ready: list[dict[str, Any]]) -> str:
+def _deck_page(tmp_path: Path, deck: dict[str, Any], ready: list[dict[str, Any]],
+               cards: list[dict[str, Any]] | None = None) -> str:
     base = {"deck_id": "k", "name": "Karn", "state": "marked", "ready": bool(ready), "cards": 83, "update": None,
             "commanders": [], "spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}, "deleted": False, "to_do": 0}
     data = {"decks": [{**base, **deck}], "ready": ready, "unresolved": []}
     return _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;"
-                 f"const _hubData = {json.dumps(data)}, _hubNames = () => ({{}});"
+                 f"const _hubData = {json.dumps(data)}, _hubNames = () => ({{ u: 'Urza', t: 'Tivit' }});"
+                 f"const _hubFiltered = () => {json.dumps(cards or [])};"
                  "const _hubBoxed = () => [], _hubOthers = () => [], _hubUnresolved = () => '', _hubDrawing = () => '', _hubCounts = () => '', _hubDeckCards = () => '';"
-                 + "".join(map(_fn, ("_hubButton", "_hubSwitchPick", "_hubReady", "_hubDeckSize", "_hubFold", "_hubDeckHtml")))
+                 + "".join(map(_fn, ("_hubButton", "_hubSwitchPick", "_hubInPool", "_hubFree", "_hubReady", "_hubDeckSize", "_hubFold", "_hubDeckHtml")))
                  + "console.log(JSON.stringify(_hubDeckHtml(_hubData.decks[0])));")
 
 
@@ -719,6 +721,21 @@ def test_a_deck_with_work_left_leads_with_it(tmp_path: Path) -> None:
     assert "To do 80<" in html and "Build<" in html and html.count("btn--primary") == 1
     assert html.index("btn--primary") < html.index("To do 80") < html.index("Build<")
     assert "To do" not in _deck_page(tmp_path, {}, [])
+
+
+def test_switch_leads_when_a_ready_deck_has_most_of_the_cards(tmp_path: Path) -> None:
+    ready = [{"deck_id": i, "cards": 100, "of": 100, "can_add": 0} for i in ("t", "u")]
+
+    def page(**held: int) -> str:
+        cards = [{"place": "shared", "ready_decks": [i]} for i, n in held.items() for _ in range(n)]
+        cards += [{"place": "solo", "ready_decks": []}] * (9 - len(cards)) + [{"place": "missing", "ready_decks": []}]
+        return _deck_page(tmp_path, {"ready": False}, ready, cards)
+
+    html = page(u=6, t=1)
+    assert html.index("btn--primary") < html.index("Switch from Urza<") < html.index("Build · 2 of 10<")
+    assert "Switch from Tivit<" in html and html.count("btn--primary") == 1
+    html = page(u=5)
+    assert html.index("btn--primary") < html.index("Build · 4 of 10<") and "Switch from…" in html
 
 
 def test_a_deleted_deck_only_offers_its_cards_to_put_away(tmp_path: Path) -> None:
