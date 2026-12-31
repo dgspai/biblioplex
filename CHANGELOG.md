@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.62.0 (2026-12-31)
+
+### Features
+
+- **hub**: Save only what the screen shows, keep unsent ticks, and make Back work
+  ([#99](https://github.com/dgspai/biblioplex/pull/99),
+  [`ce55c6b`](https://github.com/dgspai/biblioplex/commit/ce55c6b9b7f2c8219536d372ca8f2d44ed263089))
+
+### Additional Release Information
+
+- **hub**: Before upgrading, run `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS language text;
+  ALTER TABLE inventory ADD COLUMN IF NOT EXISTS condition text;` and after upgrading import your
+  collection again, to fill in the language and condition of your cards.
+
+
 ## v0.61.0 (2026-12-30)
 
 ### Features
