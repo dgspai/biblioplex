@@ -245,8 +245,8 @@ async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_eng
     summary="Save the ticked cards as the pool's new version",
     description=(
         "Cards without a tick stay in the draft; 422 when none is ticked. A ticked card with a "
-        "`to_ready` is then in that ready deck. Send the `list_id` and the ticked keys you have: 409 "
-        "when either differs from what is stored, or when `base_version` is no longer current, "
+        "`to_ready` is then in that ready deck. Send the `list_id` and the ticked keys you have: "
+        "409 when either differs from what is stored, or when `base_version` is no longer current, "
         "and nothing is saved. Returns the Hub. "
         "MCP tool `complete_hub_draft`."
     ),
