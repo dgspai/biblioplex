@@ -52,7 +52,19 @@ def test_library_messages_do_not_go_to_a_closed_dialog() -> None:
     assert js.count("_deckStatus(deckLibStatusEl") >= 4
     handler = js[js.index('deckImportFormEl.addEventListener("submit"'):]
     handler = handler[: handler.index("\n  });\n")]
-    assert "deckLibStatusEl" not in handler
+    # The import closes its dialog, so only its success is said here.
+    failure = handler[handler.index("} catch"):]
+    assert "deckLibStatusEl" not in failure and "deckImportStatusEl" in failure
+
+
+def test_an_import_closes_its_dialog_and_shows_the_deck() -> None:
+    js = app_js()
+    handler = js[js.index('deckImportFormEl.addEventListener("submit"'):]
+    handler = handler[: handler.index("} catch")]
+    shown = handler.index("_loadDeck(created.id)")
+    assert shown < handler.index("_deckStatus(deckLibStatusEl, said") < handler.index('$("#deckImportDialog").close()')
+    # A comparison with the list imported before is read in the dialog.
+    assert "!deckImportDiffEl.innerHTML" in handler
 
 
 def test_no_helper_paragraphs_in_the_library() -> None:
