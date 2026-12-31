@@ -832,6 +832,8 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
 #hubAddList .hub-row { padding: var(--sp-1) 0; }
 #hubSwapList li.hub-swap-add, .hub-stack.hub-swap-add > summary { background: var(--diff-add-bg); }
 #hubSwapList li.hub-swap-out, .hub-stack.hub-swap-out > summary { background: var(--diff-del-bg); }
+.hub-todo-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; }
+.hub-todo-head p { margin: 0; }
 .hub-steps { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .hub-move { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--bg-elev); }
 .hub-move.hub-swap-add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
@@ -935,6 +937,8 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   .hub-bar h2 { flex-basis: calc(100% - 60px); }
   .hub-bar .inv-summary { margin: 0 auto 0 0; }
   .hub-deck-card > :last-child { order: -1; }
+  .hub-todo-head > .btn { flex: 1 1 100%; }
+  .hub-todo-head + .hub-card .hub-face { max-width: 180px; }
   /* visibility, not display, so the list keeps its scroll position. */
   :is(.cards-split, .decks-split):not(.detail-open) > :is(.detail-pane, .decks-detail-col),
   .detail-open > :is(.split-pane:not(.detail-pane), .decks-list-col) { visibility: hidden; }

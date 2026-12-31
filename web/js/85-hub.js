@@ -1028,6 +1028,7 @@ function _hubPaintTicks() {
   $("#hubSummary").textContent = [left.length < _hubLeft() && plural(left.length, "card"), draw && plural(draw, "mark"), move && plural(move, "move")]
     .filter(Boolean).join(" · ");
   $("#hubTodoBtn").textContent = _hubTodoLabel();
+  _hubPaintTickButton();
   const ticked = actions.filter((a) => a.ticked).length;
   const done = $('#hubTodoActions [data-hub="done"]');
   done.textContent = ticked ? `Done · ${ticked}` : "Done";
@@ -1476,6 +1477,41 @@ async function _hubPickVersion(btn) {
   }
 }
 
+// The to-do of the card shown, while its page belongs to the to-do list.
+function _hubPickAction() {
+  return (_currentTab === "hubcards" && _hubTodoOn && _hubPick && _hubDraft
+    && _hubDraft.actions.find((a) => _hubSame({ id: a.oracle_id, copy: a.copy }, _hubPick))) || null;
+}
+
+// What to do with the card, above its drawing.
+function _hubTodoHead(a, names) {
+  return `<div class="hub-todo-head"><p class="hub-move">${escapeHtml(_hubMove(a.from, a.to, a, names))}</p>`
+    + (a.marks.length ? `<p>Draw <span class="role-tags">${a.marks.map((m) => _hubChip(m, true, true, " hub-to-draw")).join("")}</span></p>` : "")
+    + `${_hubButton("tick", "")}</div>`;
+}
+
+function _hubPaintTickButton() {
+  const btn = $('#hubCardDetail [data-hub="tick"]');
+  const a = btn && _hubPickAction();
+  if (!a) return;
+  btn.textContent = a.ticked ? "✓ Ticked" : "Tick";
+  btn.setAttribute("aria-pressed", String(a.ticked));
+  btn.classList.toggle("btn--primary", !a.ticked);
+}
+
+// Ticks the card shown and goes on to the next one without a tick, from the top again at the end.
+function _hubTickPick() {
+  const a = _hubPickAction();
+  if (!a) return;
+  _hubTick([_hubDraft.actions.indexOf(a)], !a.ticked);
+  const at = _hubAt(_hubPick);
+  const left = [..._hubList.keys()].filter((i) => _hubDraft.actions.some((x) => !x.ticked && _hubSame({ id: x.oracle_id, copy: x.copy }, _hubList[i])));
+  const next = left.find((i) => i > at) ?? left[0];
+  if (!a.ticked || next === undefined) return;
+  _hubStep(next - at, false);
+  $('#hubCardDetail [data-hub="tick"]')?.focus();
+}
+
 function _hubPaintPick() {
   const pane = _hubPickPane();
   const strip = pane.querySelector(".printings-strip");
@@ -1489,20 +1525,23 @@ function _hubPaintPick() {
   const names = _hubNames();
   const decks = Object.fromEntries(_hubData.decks.map((d) => [d.deck_id, d]));
   const marks = view.marks.filter((i) => decks[i]).map((i) => ({ ...decks[i], draw: view.draw.includes(i), other: decks[i].state === "retired" }));
+  const todo = _hubPickAction();
   const lines = [
-    [_hubPlaceText(view, names), _hubCopies(view)].filter(Boolean).join(" · "),
+    [todo ? "" : _hubPlaceText(view, names), _hubCopies(view)].filter(Boolean).join(" · "),
     view.place === "missing" ? `For ${view.decks.map((i) => names[i]).join(", ")}` : "",
     view.commander_of.length ? `Commander of ${view.commander_of.map((i) => names[i]).join(", ")}` : "",
   ].filter(Boolean);
   pane.innerHTML = `<div class="detail-header"><h2>${escapeHtml(card.name)}</h2>`
     + `<div class="detail-actions">${_hubStepsHtml(at)}<button type="button" data-hub="details">Card details</button></div></div>`
     + `<p class="typeline">${sleeve ? `<strong>New sleeve</strong> · ` : ""}${escapeHtml(card.type_line || "")}</p>`
+    + (todo ? _hubTodoHead(todo, names) : "")
     + (move ? `<p class="hub-move hub-swap-${move.kind}">${escapeHtml(move.text)}</p>` : "")
     + `<div class="hub-card"><div${marks.length ? "" : " hidden"}><div class="hub-face"></div><p class="state-error" role="status" hidden></p>`
     + `<fieldset class="hub-choices"><legend class="visually-hidden">Show</legend>`
     + ["outline", "image"].map((v) => `<label><input type="radio" name="hubFace" value="${v}"${v === _hubFace ? " checked" : ""}><span>${v === "image" ? "Image" : "Outline"}</span></label>`).join("")
     + `</fieldset></div><div>${_hubVersionsHtml(card, view)}${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}`
     + `${_hubMarkList(marks)}</div></div>`;
+  _hubPaintTickButton();
   _hubPaintFace(pane, card.name, marks, card.printings.find((p) => p.id === view.printing));
   const now = pane.querySelector(".printings-strip");
   if (now) now.scrollLeft = scrolled ?? Math.max(0, now.querySelector('[aria-pressed="true"]')?.offsetLeft - now.offsetLeft || 0);
@@ -1745,6 +1784,7 @@ async function _hubClick(e) {
     _urlPlace = null;
     await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
   } else if (action === "step") _hubStep(Number(btn.dataset.step));
+  else if (action === "tick") _hubTickPick();
   else if (action === "build") await _hubGo("switch", { to: id });
   else if (action === "apart") await _hubGo("switch", { from: id });
   else if (action === "switch") await _hubSwitchWith(btn.dataset.way, btn.dataset.switch);

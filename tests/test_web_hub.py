@@ -860,6 +860,23 @@ def test_card_steps_follow_the_list_and_stop_at_its_ends(tmp_path: Path) -> None
     assert "1 / 2" in html
 
 
+def test_a_tick_on_the_cards_page_goes_to_the_next_card_without_one(tmp_path: Path) -> None:
+    actions = [{"oracle_id": i, "copy": 1, "ticked": i == "b"} for i in "abc"]
+    got = _node(tmp_path, f"const _hubDraft = {{ actions: {json.dumps(actions)} }}, _currentTab = 'hubcards', _hubTodoOn = true;"
+                "const _hubList = _hubDraft.actions.map((a) => ({ id: a.oracle_id, copy: 1 })), $ = () => null, seen = [];"
+                "let _hubPick = _hubList[0];"
+                "const _hubTick = ([i], value) => { _hubDraft.actions[i].ticked = value; };"
+                "const _hubStep = (n) => { _hubPick = _hubList[_hubAt(_hubPick) + n]; };"
+                + "".join(map(_fn, ("_hubSame", "_hubAt", "_hubPickAction", "_hubTickPick"))) + """
+const tap = () => { _hubTickPick(); seen.push(_hubPick.id); };
+tap(); tap(); tap(); _hubPick = _hubList[0]; tap(); _hubPick = _hubList[2]; tap();
+console.log(JSON.stringify([seen, _hubDraft.actions.map((a) => a.ticked)]));""")
+    # Over the ticked "b", stays on the last one, unticks without moving, and from the end back to the top.
+    assert got == [["c", "c", "c", "a", "a"], [False, True, True]]
+    head = _fn("_hubPaintPick")
+    assert head.index("_hubTodoHead(") < head.index('class="hub-face"')
+
+
 def test_cards_page_like_collection() -> None:
     for el in ("hubPager", "hubPageInfo", "hubPrev", "hubNext"):
         assert f'id="{el}"' in INDEX
