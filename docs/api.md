@@ -484,11 +484,11 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
 | `DELETE /hub/draft` | Discard it. |
 | `PATCH /hub/draft/ticks` | `{"ticks":{key:true}}`. |
-| `POST /hub/draft/done` | `{"base_version":n}` saves the ticked cards; the rest stay as the draft. 422 with nothing ticked, 409 when the pool moved on. |
+| `POST /hub/draft/done` | `{"base_version":n,"list_id":"…","ticks":[key]}` saves the ticked cards; the rest stay as the draft. `list_id` comes from `GET /hub/draft`, and `ticks` are all the keys ticked in it. 409, and nothing saved, when either differs from what is stored or the pool moved on. 422 with nothing ticked. |
 | `POST /hub/undo` | `{"base_version":n}` takes back the last Done: its draft returns with its ticks. 409 while other changes are planned. |
 | `GET /hub/candidates` | Decks that could be added, with `cards` and how many of them are `in_pool`. |
 | `PATCH /hub/cards/{oracle_id}` | `{"id":n,"printing":uuid}` changes which owned version a copy is, at once and without a to-do. 422 when it is not owned. |
-| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. `to` a deck that is already ready adds what it still lacks. |
+| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record with the preview's `list_id`; 409 when the cards to move have changed since. `to` a deck that is already ready adds what it still lacks. |
 
 In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position), `printings` (the versions owned, most copies first, then the newest) and `copies`, one entry per real card: `copy` (its number), `id` (stays the same when copies are renumbered), `printing` (its version: as picked, else suggested in that order), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of`, `ready_decks` and `to_ready` (the ready deck it is in once the draft is done). A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; the first two also have its `printing`; an action's `result` is the marks it ends with, and `dropped` the ones that need a new sleeve.
 

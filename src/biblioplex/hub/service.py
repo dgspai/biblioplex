@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -259,6 +261,11 @@ def _work_for(action: dict[str, Any]) -> set[str]:
     return decks - {None}
 
 
+def _list_id(*shown: Any) -> str:
+    """Names what a screen shows, so that a save can say which list it was made from."""
+    return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _draft_payload(
     version: int,
     draft: dict[str, Any],
@@ -278,9 +285,11 @@ def _draft_payload(
         for a in result.actions
     ]
     names = {oid: card.name for oid, card in pool.info.items()}
+    rows = [{k: v for k, v in a.items() if k != "ticked"} for a in actions]
     return {
         "object": "hub_draft",
         "base_version": draft["base_version"],
+        "list_id": _list_id(draft["base_version"], draft["added"], draft["retired"], rows),
         "stale": draft["base_version"] != version,
         "added": [
             {**d, "commanders": [
@@ -803,8 +812,13 @@ async def tick(conn: _Connection, ticks: dict[str, bool]) -> list[str]:
     return sorted(merged)
 
 
-async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
-    """Save the ticked cards as the next version. The others stay as the draft."""
+async def done(
+    conn: _Connection, base_version: int, shown: str, ticks: list[str]
+) -> dict[str, Any]:
+    """Save the ticked cards as the next version. The others stay as the draft.
+
+    `shown` and `ticks` are the caller's list and its ticks: anything else is refused.
+    """
     await store.lock(conn)
     pool = await _require_pool(conn)
     version, state, _ = await _load_state(conn, pool)
@@ -817,15 +831,18 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     if draft["base_version"] != version:
         raise stale
     after = await _gather(conn, state, draft)
-    actions = _compare(state, after).actions
-    finished = {a["key"] for a in actions if draft["ticks"].get(a["key"])}
+    result = _compare(state, after)
+    actions = result.actions
+    ready = await store.get_ready(conn, pool["id"])
+    printings = await _printings(conn, state, result.state, draft)
+    current = _draft_payload(version, draft, after, result, ready, state, printings)
+    finished = {a["key"] for a in current["actions"] if a["ticked"]}
+    if shown != current["list_id"] or set(ticks) != finished:
+        raise HubError(409, "This is not the list you had. Reload it and check the ticks.")
     if actions and not finished:
         raise HubError(422, "Tick the cards that are finished first")
-    ready = await store.get_ready(conn, pool["id"])
     # `ready` is what each ready deck held before, for Undo.
     before = {d: r["cards"] for d, r in ready.items()}
-    planned = _compare(state, after).state
-    printings = await _printings(conn, state, planned, draft)
     saved = {
         **_with_printings(_compare(state, after, finished).state, printings.of), "ready": before,
     }
@@ -955,7 +972,7 @@ async def set_printing(
 
 
 async def switch_decks(
-    conn: _Connection, old: str | None, new: str | None, *, apply: bool
+    conn: _Connection, old: str | None, new: str | None, *, apply: bool, shown: str = ""
 ) -> dict[str, Any]:
     if old is None and new is None:
         raise HubError(422, "Give a deck to take apart, to build, or both")
@@ -986,6 +1003,12 @@ async def switch_decks(
     to_mark = {
         a["oracle_id"] for a in _compare(state, now).actions if new and new in a["result"]
     }
+    printings = await _printings(conn, state)
+    items = [{**i, "printing": printings.of.get((i["oracle_id"], i["id"]))} for i in result.items]
+    missing = [{**m, "to_do": m["oracle_id"] in to_mark} for m in result.missing]
+    current = _list_id(old, new, items, missing)
+    if apply and shown != current:
+        raise HubError(409, "The cards to move have changed. Check the list again.")
     if apply:
         held = _held(state, ready)
         for deck_id in ready.keys() - {old, new}:
@@ -995,15 +1018,13 @@ async def switch_decks(
             await store.delete_ready(conn, pool["id"], old)
         if new is not None:
             await store.set_ready(conn, pool["id"], new, result.held)
-    printings = await _printings(conn, state)
     return {
         "object": "hub_switch",
         "from": old,
         "to": new,
-        "items": [
-            {**i, "printing": printings.of.get((i["oracle_id"], i["id"]))} for i in result.items
-        ],
-        "missing": [{**m, "to_do": m["oracle_id"] in to_mark} for m in result.missing],
+        "list_id": current,
+        "items": items,
+        "missing": missing,
         "applied": apply,
     }
 

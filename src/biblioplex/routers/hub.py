@@ -64,8 +64,17 @@ class TicksBody(BaseModel):
     ticks: dict[str, bool] = Field(max_length=5000)
 
 
+class UndoBody(BaseModel):
+    base_version: int
+
+
 class DoneBody(BaseModel):
     base_version: int
+    list_id: str = Field(description="The `list_id` of the draft you looked at.")
+    ticks: Annotated[
+        list[str],
+        Field(max_length=5000, description="The `key` of every action that is ticked in it."),
+    ]
 
 
 class PrintingBody(BaseModel):
@@ -76,6 +85,7 @@ class PrintingBody(BaseModel):
 class SwitchBody(BaseModel):
     from_deck: UUID | None = Field(default=None, alias="from")
     to: UUID | None = None
+    list_id: str = Field(description="The `list_id` of the preview you looked at.")
 
 
 def _error(exc: service.HubError) -> Any:
@@ -228,8 +238,9 @@ async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_eng
     summary="Save the ticked cards as the pool's new version",
     description=(
         "Cards without a tick stay in the draft; 422 when none is ticked. A ticked card with a "
-        "`to_ready` is then in that ready deck. 409 when "
-        "`base_version` is no longer current. Returns the Hub. "
+        "`to_ready` is then in that ready deck. Send the `list_id` and the ticked keys you have: 409 "
+        "when either differs from what is stored, or when `base_version` is no longer current, "
+        "and nothing is saved. Returns the Hub. "
         "MCP tool `complete_hub_draft`."
     ),
     responses=_ERRORS,
@@ -238,7 +249,7 @@ async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_
     """Record that the ticked cards are marked and in their place."""
     try:
         async with engine.begin() as conn:
-            return await service.done(conn, body.base_version)
+            return await service.done(conn, body.base_version, body.list_id, body.ticks)
     except service.HubError as exc:
         return _error(exc)
 
@@ -254,7 +265,7 @@ async def complete_hub_draft(body: DoneBody, engine: _Engine = Depends(get_read_
     ),
     responses=_ERRORS,
 )
-async def undo_hub_done(body: DoneBody, engine: _Engine = Depends(get_read_engine)) -> Any:
+async def undo_hub_done(body: UndoBody, engine: _Engine = Depends(get_read_engine)) -> Any:
     """Go back to the to-do list as it was before Done."""
     try:
         async with engine.begin() as conn:
@@ -309,7 +320,10 @@ async def get_hub_switch(
 @router.post(
     "/switch",
     summary="Record a finished switch",
-    description="Same body as the preview; updates the ready decks. MCP tool `switch_hub_decks`.",
+    description=(
+        "Updates the ready decks. Send the preview's `list_id`: 409 when the cards to move have "
+        "changed since. MCP tool `switch_hub_decks`."
+    ),
     responses=_ERRORS,
 )
 async def switch_hub_decks(body: SwitchBody, engine: _Engine = Depends(get_read_engine)) -> Any:
@@ -317,7 +331,7 @@ async def switch_hub_decks(body: SwitchBody, engine: _Engine = Depends(get_read_
     try:
         async with engine.begin() as conn:
             return await service.switch_decks(
-                conn, _str(body.from_deck), _str(body.to), apply=True
+                conn, _str(body.from_deck), _str(body.to), apply=True, shown=body.list_id
             )
     except service.HubError as exc:
         return _error(exc)

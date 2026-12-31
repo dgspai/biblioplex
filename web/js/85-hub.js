@@ -439,7 +439,7 @@ function _hubChangeDraft(change) {
     const draft = await _deckApiSend("/hub/draft", "PUT", body);
     if (draft.actions.length) return false;
     const changed = draft.added.length || draft.retired.length;
-    if (changed) await _deckApiSend("/hub/draft/done", "POST", { base_version: draft.base_version });
+    if (changed) await _deckApiSend("/hub/draft/done", "POST", _hubShown(draft));
     else await _deckApiSend("/hub/draft", "DELETE");
     return !!changed;
   };
@@ -913,11 +913,21 @@ function _hubTick(indices, value) {
   if (Object.keys(changes).length) _hubTicks.set(changes);
 }
 
+// What Done was pressed on. The server refuses anything else.
+function _hubShown(draft) {
+  return {
+    base_version: draft.base_version,
+    list_id: draft.list_id,
+    ticks: draft.actions.filter((a) => a.ticked).map((a) => a.key),
+  };
+}
+
 async function _hubDone(btn) {
   btn.disabled = true;
+  const shown = _hubShown(_hubDraft);
   await _hubTicks.idle();
   try {
-    const { draft } = await _deckApiSend("/hub/draft/done", "POST", { base_version: _hubDraft.base_version });
+    const { draft } = await _deckApiSend("/hub/draft/done", "POST", shown);
     if (draft) await _hubLoad();
     else await _hubGo("main", { deck: "pool" });
   } catch (err) {
@@ -926,7 +936,7 @@ async function _hubDone(btn) {
     // A stale draft only gets a current base_version by being saved again.
     if (await _hubFetchDraft().then((d) => d && d.stale)) await _hubChangeDraft({}).catch(() => {});
     await _hubLoad();
-    _hubSay("The pool changed. The list was reloaded.", true);
+    _hubSay("Nothing was saved: this list changed on another device. Check it and press Done again.", true);
   }
 }
 
@@ -1038,10 +1048,11 @@ function _hubFillSwitchCounts(deckId) {
 async function _hubSwitched(btn) {
   btn.disabled = true;
   try {
-    await _deckApiSend("/hub/switch", "POST", _hubArgs);
+    await _deckApiSend("/hub/switch", "POST", { ..._hubArgs, list_id: _hubSwap.list_id });
     await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
   } catch (err) {
     btn.disabled = false;
+    if (err.status === 409) await _hubLoad();
     _hubSay(err.message || "failed", true);
   }
 }

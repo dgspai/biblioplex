@@ -210,10 +210,19 @@ def test_both_colour_lists_use_one_editor() -> None:
 def test_done_waits_for_ticks_and_handles_a_stale_list() -> None:
     body = _fn("_hubDone")
     assert body.index(".idle()") < body.index('"/hub/draft/done"')
-    assert "409" in body and "base_version" in body and "confirm(" not in body
+    assert body.index("_hubShown(_hubDraft)") < body.index(".idle()")  # what was on screen when pressed
+    assert "409" in body and "confirm(" not in body
     paint = _fn("_hubPaintTicks")
     assert "done.disabled = actions.length > 0 && !ticked" in paint and "Done · ${ticked}" in paint
     assert "confirm(" in _fn("_hubDiscard")
+
+
+def test_done_sends_what_the_screen_shows(tmp_path: Path) -> None:
+    draft = {"base_version": 3, "list_id": "abc", "added": [],
+             "actions": [{"key": "a", "ticked": True}, {"key": "b", "ticked": False}]}
+    got = _node(tmp_path, _fn("_hubShown") + f"console.log(JSON.stringify(_hubShown({json.dumps(draft)})));")
+    assert got == {"base_version": 3, "list_id": "abc", "ticks": ["a"]}
+    assert "list_id: _hubSwap.list_id" in _fn("_hubSwitched")
 
 
 def test_deck_screen_offers_the_pool_and_warns_before_retiring_a_mark() -> None:
@@ -505,7 +514,7 @@ def test_a_change_without_work_is_saved_right_away(tmp_path: Path) -> None:
                      "const _hubTicks = { idle: async () => {} }, api = async () => ({ draft: null });"
                      "const _hubFetchDraft = async () => null, _hubDraftBody = () => ({});"
                      "const _deckApiSend = async (path, how) => { calls.push(`${how} ${path}`); return draft; };"
-                     "let _hubChain = Promise.resolve();" + _fn("_hubChangeDraft")
+                     "let _hubChain = Promise.resolve();" + _fn("_hubShown") + _fn("_hubChangeDraft")
                      + "_hubChangeDraft({}).then((done) => console.log(JSON.stringify([done, calls.slice(1)])));")
 
     draft: dict[str, Any] = {"base_version": 3, "added": [{}], "retired": [], "actions": [{}]}

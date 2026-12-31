@@ -218,6 +218,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - They compare with the last **Done**, so several deck versions in a row give one list with the final difference.
 - Cards can be ticked while working. Ticks only keep the place; **Done** is what saves them.
+- **Done** saves exactly the list and the ticks on the screen it was pressed on, also in Build, Switch and Take apart. When
+  another device changed them, nothing is saved, and the list is shown again to check.
 - A card of a ready deck is listed under that deck, because that is where it is.
 - Missing cards do not block **Done**. They stay on the list until a copy is owned.
 - A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then a
