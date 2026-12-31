@@ -41,7 +41,7 @@ def test_share_url_encodes_the_id() -> None:
 
 
 def test_url_bar_mirrors_selected_deck() -> None:
-    assert "_deckSelectedId" in _fn("_syncUrl")
+    assert "_deckSelectedId" in _fn("_tabUrl")
     assert "_syncUrl()" in _fn("_loadDeck")
 
 

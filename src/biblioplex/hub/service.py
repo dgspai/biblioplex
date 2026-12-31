@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -259,6 +263,25 @@ def _work_for(action: dict[str, Any]) -> set[str]:
     return decks - {None}
 
 
+def _list_id(*shown: Any) -> str:
+    """Names what a screen shows, so that a save can say which list it was made from."""
+    return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _log(draft: dict[str, Any] | None = None) -> dict[str, Any]:
+    """When the draft was made and its ticks last changed: `at` has row keys and deck ids."""
+    return (draft or {}).get("log") or {"rev": 0, "born": 0, "at": {}}
+
+
+def _next_rev(log: dict[str, Any]) -> int:
+    """Later than any before it, also those of a draft that is gone."""
+    return max(int(log["rev"]) + 1, time.time_ns() // 1_000_000)
+
+
+def _logged(log: dict[str, Any], rev: int, changed: Iterable[str]) -> dict[str, Any]:
+    return {**log, "rev": rev, "at": {**log["at"], **dict.fromkeys(changed, rev)}}
+
+
 def _draft_payload(
     version: int,
     draft: dict[str, Any],
@@ -278,9 +301,12 @@ def _draft_payload(
         for a in result.actions
     ]
     names = {oid: card.name for oid, card in pool.info.items()}
+    rows = [{k: v for k, v in a.items() if k != "ticked"} for a in actions]
     return {
         "object": "hub_draft",
         "base_version": draft["base_version"],
+        "rev": _log(draft)["rev"],
+        "list_id": _list_id(draft["base_version"], draft["added"], draft["retired"], rows),
         "stale": draft["base_version"] != version,
         "added": [
             {**d, "commanders": [
@@ -617,21 +643,20 @@ async def read_draft(conn: _Connection) -> dict[str, Any]:
     return _draft_payload(version, draft, after, planned, ready, state, printings)
 
 
-def _still_drawn(
-    ticks: dict[str, bool], before: dict[str, dict[str, Any]], entries: list[dict[str, Any]]
-) -> dict[str, bool]:
-    """Drop the ticks of rows that draw a mark which has since changed."""
-    changed = {
+def _remarked(
+    before: dict[str, dict[str, Any]], entries: list[dict[str, Any]]
+) -> set[str]:
+    return {
         e["deck_id"] for e in entries
         if (prior := before.get(e["deck_id"]))
         and any(prior[k] != e[k] for k in ("spot", "stroke", "colour"))
     }
 
-    def drawn(key: str) -> set[str]:
-        parts = key.split(":")
-        return set(parts[5].split(",")) if len(parts) > 5 else set()
 
-    return {k: v for k, v in ticks.items() if not changed & drawn(k)}
+def _drawn(key: str) -> set[str]:
+    """The decks whose mark this row draws."""
+    parts = key.split(":")
+    return set(parts[5].split(",")) if len(parts) > 5 else set()
 
 
 async def save_draft(
@@ -645,6 +670,7 @@ async def save_draft(
     before: dict[str, dict[str, Any]] = {}
     ticks: dict[str, bool] = {}
     picked: dict[str, Any] = {}
+    old = None
     if pool:
         version, state, _ = await _load_state(conn, pool)
         old = await store.get_draft(conn, pool["id"])
@@ -762,11 +788,15 @@ async def save_draft(
             **({"new_sleeves": True} if new_sleeves else {}),
         })
 
-    ticks = _still_drawn(ticks, {**known, **before}, entries)
+    changed = _remarked({**known, **before}, entries)
+    ticks = {k: v for k, v in ticks.items() if not changed & _drawn(k)}
+    log = _log(old)
+    rev = _next_rev(log)
+    log = _logged(log if old else {**log, "born": rev}, rev, changed)
     if pool is None:
         pool = await store.create_pool(conn, POOL_NAME, colours)
     draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks,
-             "printings": picked}
+             "printings": picked, "log": log}
     await store.save_draft(conn, pool["id"], draft)
     result = await read_draft(conn)
     for a, e in zip(asked, entries, strict=True):
@@ -792,19 +822,38 @@ async def discard_draft(conn: _Connection) -> None:
         await store.delete_draft(conn, pool["id"])
 
 
-async def tick(conn: _Connection, ticks: dict[str, bool]) -> list[str]:
+async def tick(
+    conn: _Connection, ticks: dict[str, bool], seen: int | None = None
+) -> dict[str, Any]:
+    """Save ticks, except those that would undo a change made after revision `seen`."""
     await store.lock(conn)
     pool = await store.get_pool(conn)
     draft = await store.get_draft(conn, pool["id"]) if pool else None
     if pool is None or draft is None:
         raise HubError(404, "There is no draft")
-    merged = {k: v for k, v in {**draft["ticks"], **ticks}.items() if v}
-    await store.save_draft(conn, pool["id"], {**draft, "ticks": merged})
-    return sorted(merged)
+    log = _log(draft)
+    changes = {k: v for k, v in ticks.items() if v != bool(draft["ticks"].get(k))}
+    refused = [
+        k for k in changes
+        if seen is not None
+        and max(log["born"], *(log["at"].get(i, 0) for i in {k, *_drawn(k)})) > seen
+    ]
+    for k in refused:
+        del changes[k]
+    merged = {k: v for k, v in {**draft["ticks"], **changes}.items() if v}
+    if changes:
+        log = _logged(log, _next_rev(log), changes)
+        await store.save_draft(conn, pool["id"], {**draft, "ticks": merged, "log": log})
+    return {"ticks": sorted(merged), "rev": log["rev"], "refused": refused}
 
 
-async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
-    """Save the ticked cards as the next version. The others stay as the draft."""
+async def done(
+    conn: _Connection, base_version: int, shown: str, ticks: list[str]
+) -> dict[str, Any]:
+    """Save the ticked cards as the next version. The others stay as the draft.
+
+    `shown` and `ticks` are the caller's list and its ticks: anything else is refused.
+    """
     await store.lock(conn)
     pool = await _require_pool(conn)
     version, state, _ = await _load_state(conn, pool)
@@ -817,22 +866,27 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     if draft["base_version"] != version:
         raise stale
     after = await _gather(conn, state, draft)
-    actions = _compare(state, after).actions
-    finished = {a["key"] for a in actions if draft["ticks"].get(a["key"])}
+    result = _compare(state, after)
+    actions = result.actions
+    ready = await store.get_ready(conn, pool["id"])
+    printings = await _printings(conn, state, result.state, draft)
+    current = _draft_payload(version, draft, after, result, ready, state, printings)
+    finished = {a["key"] for a in current["actions"] if a["ticked"]}
+    if shown != current["list_id"] or set(ticks) != finished:
+        raise HubError(409, "This is not the list you had. Reload it and check the ticks.")
     if actions and not finished:
         raise HubError(422, "Tick the cards that are finished first")
-    ready = await store.get_ready(conn, pool["id"])
     # `ready` is what each ready deck held before, for Undo.
     before = {d: r["cards"] for d, r in ready.items()}
-    planned = _compare(state, after).state
-    printings = await _printings(conn, state, planned, draft)
     saved = {
         **_with_printings(_compare(state, after, finished).state, printings.of), "ready": before,
     }
     if not await store.insert_version(conn, pool["id"], version + 1, saved):
         raise stale
     if len(finished) < len(actions):
-        rest = {**_rest(version + 1), "printings": draft.get("printings", {})}
+        log = _log(draft)
+        rest = {**_rest(version + 1), "printings": draft.get("printings", {}),
+                "log": _logged(log, _next_rev(log), finished)}
         await store.save_draft(conn, pool["id"], rest)
     else:
         await store.delete_draft(conn, pool["id"])
@@ -851,9 +905,11 @@ async def done(conn: _Connection, base_version: int) -> dict[str, Any]:
     return await overview(conn)
 
 
-def _rest(version: int, ticks: dict[str, bool] | None = None) -> dict[str, Any]:
-    """A draft that changes no deck: only what is still to do."""
-    return {"base_version": version, "added": [], "retired": [], "ticks": ticks or {}}
+def _rest(version: int) -> dict[str, Any]:
+    """A new draft that changes no deck: only what is still to do."""
+    rev = _next_rev(_log())
+    return {"base_version": version, "added": [], "retired": [], "ticks": {},
+            "log": {"rev": rev, "born": rev, "at": {}}}
 
 
 async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:
@@ -955,7 +1011,7 @@ async def set_printing(
 
 
 async def switch_decks(
-    conn: _Connection, old: str | None, new: str | None, *, apply: bool
+    conn: _Connection, old: str | None, new: str | None, *, apply: bool, shown: str = ""
 ) -> dict[str, Any]:
     if old is None and new is None:
         raise HubError(422, "Give a deck to take apart, to build, or both")
@@ -986,6 +1042,12 @@ async def switch_decks(
     to_mark = {
         a["oracle_id"] for a in _compare(state, now).actions if new and new in a["result"]
     }
+    printings = await _printings(conn, state)
+    items = [{**i, "printing": printings.of.get((i["oracle_id"], i["id"]))} for i in result.items]
+    missing = [{**m, "to_do": m["oracle_id"] in to_mark} for m in result.missing]
+    current = _list_id(old, new, items, missing)
+    if apply and shown != current:
+        raise HubError(409, "The cards to move have changed. Check the list again.")
     if apply:
         held = _held(state, ready)
         for deck_id in ready.keys() - {old, new}:
@@ -995,15 +1057,13 @@ async def switch_decks(
             await store.delete_ready(conn, pool["id"], old)
         if new is not None:
             await store.set_ready(conn, pool["id"], new, result.held)
-    printings = await _printings(conn, state)
     return {
         "object": "hub_switch",
         "from": old,
         "to": new,
-        "items": [
-            {**i, "printing": printings.of.get((i["oracle_id"], i["id"]))} for i in result.items
-        ],
-        "missing": [{**m, "to_do": m["oracle_id"] in to_mark} for m in result.missing],
+        "list_id": current,
+        "items": items,
+        "missing": missing,
         "applied": apply,
     }
 

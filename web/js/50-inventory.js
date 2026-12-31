@@ -113,6 +113,14 @@ function _renderInvSummary(sum) {
   invSummaryEl.innerHTML = parts.filter(Boolean).join(" · ") + src;
 }
 
+// "Good (Lightly Played)" is Deckbox's name for "Lightly Played". English is what a card is unless it says so.
+function _copyCondition(c) {
+  return (c.condition || "").replace(/^.*\((.+)\)$/, "$1");
+}
+function _copyLanguage(c) {
+  return c.language && c.language !== "English" ? c.language : "";
+}
+
 function _renderInvList(list) {
   const items = (list.data || []).map((r) => {
     // card_raw is the full Scryfall payload the row joined to; its `id` is
@@ -120,6 +128,7 @@ function _renderInvList(list) {
     const cardId = (r.card_raw && r.card_raw.id) || "";
     const meta = [];
     if (r.set_name) meta.push(`<span>${escapeHtml(r.set_name)}${r.collector_number ? ` #${escapeHtml(r.collector_number)}` : ""}</span>`);
+    for (const said of [_copyLanguage(r), _copyCondition(r)]) if (said) meta.push(`<span>${escapeHtml(said)}</span>`);
     if (r.type_line) meta.push(`<span>${escapeHtml(r.type_line)}</span>`);
     if (r.price_usd != null) meta.push(`<span>${escapeHtml(formatUsd(r.price_usd))}</span>`);
     if (r.foil_quantity) meta.push(`<span class="foil">${r.foil_quantity} foil</span>`);

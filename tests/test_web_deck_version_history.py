@@ -55,7 +55,7 @@ def test_branch_filter_hidden_with_a_single_branch(js: str) -> None:
 
 
 def test_open_version_is_deep_linkable(js: str) -> None:
-    assert "&v=" in _fn(js, "_syncUrl")
+    assert "&v=" in _fn(js, "_tabUrl")
     assert "_deckOpenVersion = openVersion" in _fn(js, "_loadDeck")
     assert 'params.get("v")' in js
 

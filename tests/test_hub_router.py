@@ -206,10 +206,26 @@ async def tick(app: FastAPI, *actions: Any) -> None:
     assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": ticks})).status_code == 200
 
 
+async def finish(app: FastAPI, base_version: int, draft: Any = None) -> Any:
+    """Done, from a screen that shows `draft` or else what the server has now."""
+    draft = draft or (await call(app, "GET", "/hub/draft")).json()
+    return await call(app, "POST", "/hub/draft/done", {
+        "base_version": base_version, "list_id": draft["list_id"],
+        "ticks": [a["key"] for a in draft["actions"] if a["ticked"]],
+    })
+
+
+async def switch(app: FastAPI, body: Any, preview: Any = None) -> Any:
+    if preview is None:
+        query = "&".join(f"{k}={v}" for k, v in body.items())
+        preview = (await call(app, "GET", f"/hub/switch?{query}")).json()
+    return await call(app, "POST", "/hub/switch", {**body, "list_id": preview.get("list_id", "")})
+
+
 async def done(app: FastAPI, *added: str, retired: tuple[str, ...] = ()) -> Any:
     draft = await put_draft(app, *added, retired=retired)
     await tick(app, *draft["actions"])
-    resp = await call(app, "POST", "/hub/draft/done", {"base_version": draft["base_version"]})
+    resp = await finish(app, draft["base_version"])
     assert resp.status_code == 200, resp.text
     return resp.json()
 
@@ -230,7 +246,7 @@ async def test_draft_creates_the_pool_and_several_decks_get_distinct_marks(
 ) -> None:
     draft = await put_draft(app, A, B)
     assert fake.writes == ["create_pool", "save_draft"]
-    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (9, "—")]
+    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (10, "|")]
     assert len({d["colour"]["name"] for d in draft["added"]}) == 2
     sol = next(a for a in draft["actions"] if a["name"] == "Sol Ring")
     assert sol["to"]["place"] == "shared" and len(sol["marks"]) == 2
@@ -274,9 +290,48 @@ async def test_draft_keeps_the_version_it_pinned(app: FastAPI, fake: FakeStore) 
 async def test_stale_done_is_a_409(app: FastAPI, fake: FakeStore) -> None:
     await done(app, A)
     await put_draft(app, B)
-    resp = await call(app, "POST", "/hub/draft/done", {"base_version": 0})
+    resp = await finish(app, 0)
     assert resp.status_code == 409 and resp.json()["code"] == "conflict"
     assert list(fake.versions) == [1]
+
+
+@pytest.mark.asyncio
+async def test_done_saves_only_the_ticks_its_screen_shows(app: FastAPI, fake: FakeStore) -> None:
+    await put_draft(app, A, B)
+    first = (await call(app, "GET", "/hub/draft")).json()["actions"][0]
+    await tick(app, first)
+    phone = (await call(app, "GET", "/hub/draft")).json()
+    await tick(app, *phone["actions"])  # the desktop finishes the rest
+    desktop = (await call(app, "GET", "/hub/draft")).json()
+    refused = await finish(app, 0, phone)
+    assert refused.status_code == 409 and "Reload it" in refused.json()["details"]
+    ticks = {a["key"]: False for a in phone["actions"] if a["key"] != first["key"]}
+    await call(app, "PATCH", "/hub/draft/ticks", {"ticks": ticks})
+    assert (await finish(app, 0, desktop)).status_code == 409
+    assert fake.versions == {} and fake.draft is not None
+    await finish(app, 0, phone)
+    assert [c["oracle_id"] for c in fake.versions[1]["copies"]] == [first["oracle_id"]]
+
+
+@pytest.mark.asyncio
+async def test_done_refuses_a_list_that_reads_differently_now(app: FastAPI, fake: FakeStore) -> None:
+    draft = await put_draft(app, A)
+    await tick(app, next(a for a in draft["actions"] if a["oracle_id"] == SOL))
+    seen = (await call(app, "GET", "/hub/draft")).json()
+    colour = {**seen["added"][0]["colour"]}
+    moved = {"deck_id": A, "spot": 30, "stroke": "(", "colour": colour}
+    await call(app, "PUT", "/hub/draft", {"added": [moved]})
+    await tick(app, next(a for a in draft["actions"] if a["oracle_id"] == SOL))
+    assert (await finish(app, 0, seen)).status_code == 409 and fake.versions == {}
+
+
+@pytest.mark.asyncio
+async def test_a_switch_saves_only_the_cards_its_screen_shows(app: FastAPI, fake: FakeStore) -> None:
+    await done(app, A, B)
+    build = (await call(app, "GET", f"/hub/switch?to={B}")).json()
+    assert (await switch(app, {"to": A})).status_code == 200  # another device takes Sol Ring
+    assert (await switch(app, {"to": B}, build)).status_code == 409
+    assert list(fake.ready) == [A]
 
 
 @pytest.mark.asyncio
@@ -285,7 +340,7 @@ async def test_version_key_stops_a_second_simultaneous_save(
 ) -> None:
     await tick(app, *(await put_draft(app, A))["actions"])
     monkeypatch.setattr(store, "insert_version", AsyncMock(return_value=False))
-    resp = await call(app, "POST", "/hub/draft/done", {"base_version": 0})
+    resp = await finish(app, 0)
     assert resp.status_code == 409 and fake.draft is not None
 
 
@@ -355,7 +410,7 @@ async def test_a_retired_mark_is_reused_only_after_a_yes(app: FastAPI, fake: Fak
     assert (await ask(app, C, tivit, colour=tivit["colour"])).status_code == 200
 
     await tick(app, *draft["actions"])
-    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 2})).json()
+    body = (await finish(app, 2)).json()
     assert [d["deck_id"] for d in body["decks"]] == [B, C] and body["pending"] == 0
     # Tivit has no mark any more, so it gets another one.
     [again] = (await put_draft(app, A))["added"]
@@ -385,7 +440,7 @@ async def test_a_retired_mark_waits_until_its_cards_are_put_away(
     draft = await put_draft(app, retired=(A,))
     [leader] = [a for a in draft["actions"] if a["name"] == "Tivit"]
     await tick(app, leader)
-    await call(app, "POST", "/hub/draft/done", {"base_version": 1})
+    await finish(app, 1)
     body = await hub(app)
     assert body["decks"][0]["state"] == "retired" and body["decks"][0]["to_do"] == 3
     refused = await ask(app, C, tivit, reuse=True)
@@ -406,14 +461,59 @@ async def test_an_unused_commander_is_work_for_the_retired_deck(
 @pytest.mark.asyncio
 async def test_ticks_and_discard(app: FastAPI, fake: FakeStore) -> None:
     key = (await put_draft(app, A))["actions"][0]["key"]
-    assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {key: True}})).json() == {
-        "object": "hub_ticks", "ticks": [key],
-    }
+    saved = (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {key: True}})).json()
+    assert saved["ticks"] == [key] and saved["refused"] == []
     draft = (await call(app, "GET", "/hub/draft")).json()
     assert draft["actions"][0]["ticked"] and draft["summary"]["ticked"] == 1
     assert (await call(app, "DELETE", "/hub/draft")).status_code == 200
     assert (await call(app, "GET", "/hub/draft")).status_code == 404
     assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {}})).status_code == 404
+
+
+async def late(app: FastAPI, rev: int, **ticks: bool) -> Any:
+    keys = {KEYS[k]: v for k, v in ticks.items()}
+    body = (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": keys, "rev": rev})).json()
+    return [k for k in ticks if KEYS[k] in body["refused"]], body
+
+
+KEYS: dict[str, str] = {}
+
+
+async def seen_draft(app: FastAPI) -> int:
+    draft = (await call(app, "GET", "/hub/draft")).json()
+    KEYS.update(zip("abcd", (a["key"] for a in draft["actions"]), strict=False))
+    return int(draft["rev"])
+
+
+@pytest.mark.asyncio
+async def test_a_late_tick_does_not_undo_a_newer_change(app: FastAPI, fake: FakeStore) -> None:
+    await put_draft(app, A, B)
+    phone = await seen_draft(app)
+    # Meanwhile the desktop ticks two cards and takes one back.
+    _, body = await late(app, phone, a=True, b=True)
+    await late(app, body["rev"], a=False)
+    refused, body = await late(app, phone, a=True, b=True, c=True)
+    assert refused == ["a"] and set(body["ticks"]) == {KEYS["b"], KEYS["c"]}
+    assert (await late(app, body["rev"], a=True))[0] == []  # now it has seen that change
+
+
+@pytest.mark.asyncio
+async def test_a_late_tick_is_not_for_a_newer_list(app: FastAPI, fake: FakeStore) -> None:
+    draft = await put_draft(app, A)
+    phone = await seen_draft(app)
+    await call(app, "DELETE", "/hub/draft")
+    await put_draft(app, A)
+    assert (await late(app, phone, a=True))[0] == ["a"]
+    # A card finished with Done elsewhere, or with another mark to draw.
+    phone = await seen_draft(app)
+    await tick(app, draft["actions"][0])
+    await finish(app, 0)
+    assert (await late(app, phone, a=True, b=True))[0] == ["a"]
+    await call(app, "POST", "/hub/undo", {"base_version": 1})
+    phone = await seen_draft(app)
+    mark = {"spot": 30, "stroke": "(", "colour": draft["added"][0]["colour"]}
+    await call(app, "PUT", "/hub/draft", {"added": [{"deck_id": A, **mark}]})
+    assert (await late(app, phone, c=True))[0] == ["c"]
 
 
 @pytest.mark.asyncio
@@ -457,16 +557,16 @@ async def test_switch_builds_takes_apart_and_refuses_bad_requests(
     await done(app, A, B)
     preview = (await call(app, "GET", f"/hub/switch?to={A}")).json()
     assert {i["action"] for i in preview["items"]} == {"add"} and fake.ready == {}
-    assert (await call(app, "POST", "/hub/switch", {"to": A})).json()["applied"] is True
+    assert (await switch(app, {"to": A})).json()["applied"] is True
     assert fake.ready[A]["cards"][SOL] == [1]
-    swap = (await call(app, "POST", "/hub/switch", {"from": A, "to": B})).json()
+    swap = (await switch(app, {"from": A, "to": B})).json()
     assert ("Sol Ring", "keep") in {(i["name"], i["action"]) for i in swap["items"]}
     assert list(fake.ready) == [B]
     for bad, status in (
         ({}, 422), ({"from": B, "to": B}, 422), ({"from": A}, 409), ({"to": C}, 404),
     ):
-        assert (await call(app, "POST", "/hub/switch", bad)).status_code == status, bad
-    idle = await call(app, "POST", "/hub/switch", {"from": A})
+        assert (await switch(app, bad)).status_code == status, bad
+    idle = await switch(app, {"from": A})
     assert idle.json()["details"] == "Tivit is not ready"
 
 
@@ -475,14 +575,14 @@ async def test_a_ready_deck_is_taken_apart_before_it_is_retired(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    assert (await call(app, "POST", "/hub/switch", {"to": A})).status_code == 200
+    assert (await switch(app, {"to": A})).status_code == 200
     refused = await call(app, "PUT", "/hub/draft", {"added": [], "retired": [A]})
     assert refused.status_code == 409
     assert "Tivit" in refused.json()["details"]
 
-    assert (await call(app, "POST", "/hub/switch", {"from": A})).status_code == 200
+    assert (await switch(app, {"from": A})).status_code == 200
     await put_draft(app, retired=(A,))
-    assert (await call(app, "POST", "/hub/switch", {"to": A})).status_code == 409
+    assert (await switch(app, {"to": A})).status_code == 409
 
 
 async def delete_deck(app: FastAPI, fake: FakeStore, deck_id: str) -> Any:
@@ -518,11 +618,11 @@ async def test_a_ready_deck_is_taken_apart_before_it_is_deleted(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     refused = await delete_deck(app, fake, A)
     assert refused.status_code == 409 and "Take Tivit apart" in refused.json()["details"]
     assert list(fake.versions) == [1] and A in fake.ready
-    await call(app, "POST", "/hub/switch", {"from": A})
+    await switch(app, {"from": A})
     assert (await delete_deck(app, fake, A)).status_code == 200
 
 
@@ -576,15 +676,15 @@ async def test_a_changed_mark_is_saved_and_undone(
     app: FastAPI, fake: FakeStore, old_ink: str
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     draft = (await change(app, **NEW, old_ink=old_ink)).json()
     await tick(app, *draft["actions"][:2])
-    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 1})).json()
+    body = (await finish(app, 1)).json()
     assert body["ready"][0]["cards"] == 5
     left = (await call(app, "GET", "/hub/draft")).json()["actions"]
     assert len(left) == 3 and all(a["new_sleeve"] == (old_ink == "sleeve") for a in left)
     await tick(app, *left)
-    body = (await call(app, "POST", "/hub/draft/done", {"base_version": 2})).json()
+    body = (await finish(app, 2)).json()
     assert body["pending"] == 0 and body["decks"][0]["inked"] == 5
     assert body["ready"][0]["cards"] == 5
     assert [d["mark_of"] for d in body["decks"] if d["mark_of"]] == (
@@ -749,10 +849,6 @@ async def test_cards_can_be_narrowed_by_search_syntax_or_name(
     assert syntax["counts"] == everything["counts"]
 
 
-async def finish(app: FastAPI, base_version: int) -> Any:
-    return await call(app, "POST", "/hub/draft/done", {"base_version": base_version})
-
-
 @pytest.mark.asyncio
 async def test_done_saves_the_ticked_cards_and_keeps_the_rest_to_do(
     app: FastAPI, fake: FakeStore
@@ -807,7 +903,7 @@ async def test_undo_of_a_retire_and_what_it_refuses(app: FastAPI, fake: FakeStor
     assert (await call(app, "POST", "/hub/undo", {"base_version": 2})).status_code == 200
     assert fake.draft and fake.draft["retired"] == [A] and list(fake.versions) == [1]
     await call(app, "DELETE", "/hub/draft")
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     refused = await call(app, "POST", "/hub/undo", {"base_version": 1})
     assert refused.status_code == 409 and "Tivit" in refused.json()["details"]
 
@@ -837,14 +933,14 @@ async def test_a_ready_deck_says_what_it_holds_and_is_completed(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
-    await call(app, "POST", "/hub/switch", {"to": B})
+    await switch(app, {"to": A})
+    await switch(app, {"to": B})
     ready = {r["deck_id"]: (r["cards"], r["of"], r["can_add"]) for r in (await hub(app))["ready"]}
     assert ready == {A: (5, 5, 0), B: (1, 2, 0)}  # Sol Ring is in A
-    await call(app, "POST", "/hub/switch", {"from": A})
+    await switch(app, {"from": A})
     [only] = (await hub(app))["ready"]
     assert (only["cards"], only["of"], only["can_add"]) == (1, 2, 1)
-    more = (await call(app, "POST", "/hub/switch", {"to": B})).json()
+    more = (await switch(app, {"to": B})).json()
     assert [i["name"] for i in more["items"] if i["action"] == "add"] == ["Sol Ring"]
     assert (await hub(app))["ready"][0]["cards"] == 2
 
@@ -856,7 +952,7 @@ async def test_a_switch_pins_the_copies_of_decks_saved_with_counts(
     await done(app, A, B)
     island = CATALOGUE["Snow-Covered Island"][0]
     await fake.set_ready(None, "", A, {SOL: 1, island: 3})  # as an older app saved it
-    await call(app, "POST", "/hub/switch", {"to": B})
+    await switch(app, {"to": B})
     assert fake.ready[A]["cards"] == {SOL: [1], island: [1, 2, 3]}
 
 
@@ -870,7 +966,7 @@ async def test_a_ready_decks_new_cards_go_straight_into_it(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     held = dict(fake.ready[A]["cards"])
     update_tivit(fake)
     draft = await put_draft(app, A)
@@ -894,10 +990,10 @@ async def test_undo_leaves_a_deck_apart_that_was_taken_apart_since(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     update_tivit(fake)
     version = (await done(app, A))["pool"]["version"]
-    await call(app, "POST", "/hub/switch", {"from": A})
+    await switch(app, {"from": A})
     assert (await call(app, "POST", "/hub/undo", {"base_version": version})).status_code == 200
     assert fake.ready == {}
 
@@ -907,7 +1003,7 @@ async def test_only_the_ticked_new_cards_are_in_the_ready_deck(
     app: FastAPI, fake: FakeStore
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     update_tivit(fake)
     draft = await put_draft(app, A)
     await tick(app, *(a for a in draft["actions"] if a["name"] == "Sol Ring"))
@@ -920,7 +1016,7 @@ async def test_a_sold_card_is_missing_everywhere(
     app: FastAPI, fake: FakeStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await done(app, A, B)
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     monkeypatch.setitem(CATALOGUE, "Sol Ring", (SOL, "Artifact", [], 0))
     body = await hub(app)
     assert [m["name"] for m in body["missing"]] == ["Sol Ring"] and body["pending"] == 0
@@ -954,12 +1050,12 @@ async def test_a_renamed_deck_has_its_new_name_everywhere(
     await done(app, A, B)
     fake.decks[A]["name"] = "Sphinx"
     assert [d["name"] for d in (await hub(app))["decks"]] == ["Sphinx", "Aminatou"]
-    await call(app, "POST", "/hub/switch", {"to": A})
+    await switch(app, {"to": A})
     refused = await call(app, "PUT", "/hub/draft", {"retired": [A]})
     assert refused.json()["details"] == "Take Sphinx apart first"
     await call(app, "POST", "/hub/undo", {"base_version": 1})
     assert fake.versions == {1: fake.versions[1]}  # refused: it is ready
-    await call(app, "POST", "/hub/switch", {"from": A})
+    await switch(app, {"from": A})
     await done(app, retired=(B,))
     await call(app, "POST", "/hub/undo", {"base_version": 2})
     assert fake.draft and fake.draft["added"] == []  # a new name is not a new version
@@ -1152,8 +1248,9 @@ async def test_a_switch_names_the_version_to_look_for(app: FastAPI, fake: FakeSt
 
 def test_draft_choices_share_the_ticks_column() -> None:
     row = {"base_version": 1, "added": [], "retired": [],
-           "ticks": {"a:b": True, "printings": {ISLAND: {"1": OLD}}}}
+           "ticks": {"a:b": True, "printings": {ISLAND: {"1": OLD}}, "log": {"rev": 4}}}
     draft = store.unpack_draft(row)
     assert draft["ticks"] == {"a:b": True} and draft["printings"] == {ISLAND: {"1": OLD}}
+    assert draft["log"] == {"rev": 4}
     assert store.pack_ticks(draft) == row["ticks"]
     assert store.pack_ticks({"ticks": {"a:b": True}}) == {"a:b": True}

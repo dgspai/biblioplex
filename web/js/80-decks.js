@@ -1443,7 +1443,9 @@ if (deckImportFormEl) {
         if (deckNameEl && deckNameEl.value.trim()) payload.name = deckNameEl.value.trim();
         created = await _deckApiSend("/decks", "POST", payload);
       }
-      _deckStatus(deckImportStatusEl, `Imported "${created.name}" — ${created.total_cards} cards, ${created.unresolved_count} unresolved.`, false);
+      const unresolved = created.unresolved_count;
+      const said = `Imported "${created.name}": ${plural(created.total_cards, "card")}${unresolved ? `, ${unresolved} unresolved` : ""}.`;
+      _deckStatus(deckImportStatusEl, said, false);
       await _showImportDiff(created.id, created);
       if (deckFileEl) deckFileEl.value = "";
       if (deckPasteTextEl) deckPasteTextEl.value = "";
@@ -1458,6 +1460,12 @@ if (deckImportFormEl) {
       }
       await refreshDecksList();
       await _loadDeck(created.id);
+      _deckStatus(deckLibStatusEl, said, unresolved > 0);
+      // The deck's page lists its unresolved cards; only a comparison with an older list stays open.
+      if (!deckImportDiffEl || !deckImportDiffEl.innerHTML) {
+        _deckStatus(deckImportStatusEl, "");
+        $("#deckImportDialog").close();
+      }
     } catch (err) {
       _deckStatus(deckImportStatusEl, err.message || "import failed", true);
     }

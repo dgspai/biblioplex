@@ -393,6 +393,9 @@ CREATE TABLE IF NOT EXISTS inventory (
     collector_number   text,
     -- Exact printing from Deckbox's `Scryfall ID`; joins printings.id.
     scryfall_id        uuid,
+    -- As the export writes them; NULL when it does not say.
+    language           text,
+    condition          text,
     source             text        NOT NULL DEFAULT 'deckbox',
     -- D18.13: price of the printing the user actually owns, as reported by
     -- the export. `cards.price_usd` is the CHEAPEST printing across the

@@ -20,6 +20,7 @@ from biblioplex.inventory.deckbox import (
     parse_deckbox_csv,
 )
 from biblioplex.inventory.service import (
+    CardsNotReadyError,
     ImportShrinkError,
     WrongListError,
     clear_inventory,
@@ -54,8 +55,11 @@ ALLOW_SHRINK_HELP = (
 )
 
 
-def guard_response(exc: ImportShrinkError | WrongListError) -> Any:
-    """409 saying what looks wrong, so a client can ask before repeating the import."""
+def guard_response(exc: ImportShrinkError | WrongListError | CardsNotReadyError) -> Any:
+    """409 saying what looks wrong, so a client can ask before repeating the import.
+    503 while there are no cards to import into."""
+    if isinstance(exc, CardsNotReadyError):
+        return _scryfall_error(503, "not_ready", exc.details)
     if isinstance(exc, WrongListError):
         return _scryfall_error(409, "wrong_list", exc.details, kind=exc.kind)
     return _scryfall_error(409, "would_shrink", exc.details, before=exc.before, after=exc.after)
@@ -147,6 +151,7 @@ class SyncDeckboxRequest(BaseModel):
         "A `replace` that would leave less than half of the stored cards answers 409 `wo"
         "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
         "A wishlist export answers 409 `wrong_list` the same way. "
+        "503 `not_ready`, and nothing saved, while the first card download is running. "
         "Auto-registered as MCP tool `sync_deckbox_inventory`."
     ),
 )
@@ -193,7 +198,7 @@ async def sync_deckbox_inventory(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", exc.details)
-        except (ImportShrinkError, WrongListError) as exc:
+        except (ImportShrinkError, WrongListError, CardsNotReadyError) as exc:
             return guard_response(exc)
 
 
@@ -209,6 +214,7 @@ async def sync_deckbox_inventory(
         "A `replace` that would leave less than half of the stored cards answers 409 `wo"
         "uld_shrink` with `before` and `after`; repeat it with `allow_shrink`. "
         "A wishlist export answers 409 `wrong_list` the same way. "
+        "503 `not_ready`, and nothing saved, while the first card download is running. "
         "Auto-registered as MCP tool `upload_deckbox_inventory`."
     ),
 )
@@ -237,7 +243,7 @@ async def upload_deckbox_inventory(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", exc.details)
-        except (ImportShrinkError, WrongListError) as exc:
+        except (ImportShrinkError, WrongListError, CardsNotReadyError) as exc:
             return guard_response(exc)
 
 

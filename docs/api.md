@@ -348,6 +348,8 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Errors: no URL / set id / CSV text and no saved URL → `422 bad_request`; a fetched body that is not CSV → `422 bad_request`; an unparseable CSV (no header, no `Name` column) → `422 bad_request` **before** any write; Deckbox unreachable → `502 bad_gateway`.
 
+While the first card download is running there is nothing to match names against: every inventory and wishlist import answers `503 not_ready` and changes nothing.
+
 ### `POST /inventory/sync/upload`
 
 Multipart upload of a Deckbox CSV export. Same parser, same name resolution, same `replace` / `merge` semantics as `/inventory/sync/deckbox` — only the transport differs. **This is the automation path**, because Deckbox requires a logged-in session to export a set by URL (see the note above).
@@ -366,7 +368,7 @@ curl -fsS -X POST -F 'file=@collection.csv' -F 'mode=replace' \
 
 ### `GET /inventory?q=<name>&page=<n>&limit=<n>`
 
-Paginated listing of owned cards, joined to `cards` for `price_usd` / `type_line` / the full Scryfall payload. `q` is a case-insensitive substring filter on the stored card name, or [search syntax](search-syntax.md) when it uses at least one known key (`t:artifact usd<2`); a query that does not compile falls back to the name filter. `limit` is capped at 200.
+Paginated listing of owned cards, joined to `cards` for `price_usd` / `type_line` / the full Scryfall payload. `q` is a case-insensitive substring filter on the stored card name, or [search syntax](search-syntax.md) when it uses at least one known key (`t:artifact usd<2`); a query that does not compile falls back to the name filter. `limit` is capped at 200. Each row is one printing in one `language` and `condition`, as the export names them; both are null for cards added by hand, and until the next import after upgrading.
 
 ### `GET /inventory/summary`
 
@@ -483,14 +485,14 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `GET /hub/draft` | The draft and its to-do list; 404 without one. |
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
 | `DELETE /hub/draft` | Discard it. |
-| `PATCH /hub/draft/ticks` | `{"ticks":{key:true}}`. |
-| `POST /hub/draft/done` | `{"base_version":n}` saves the ticked cards; the rest stay as the draft. 422 with nothing ticked, 409 when the pool moved on. |
+| `PATCH /hub/draft/ticks` | `{"ticks":{key:true},"rev?":n}`. `rev` is the last one you saw, in the draft or in an answer from here: a tick that would undo a later change is in `refused`. Returns all `ticks` and the new `rev`. |
+| `POST /hub/draft/done` | `{"base_version":n,"list_id":"…","ticks":[key]}` saves the ticked cards; the rest stay as the draft. `list_id` comes from `GET /hub/draft`, and `ticks` are all the keys ticked in it. 409, and nothing saved, when either differs from what is stored or the pool moved on. 422 with nothing ticked. |
 | `POST /hub/undo` | `{"base_version":n}` takes back the last Done: its draft returns with its ticks. 409 while other changes are planned. |
 | `GET /hub/candidates` | Decks that could be added, with `cards` and how many of them are `in_pool`. |
 | `PATCH /hub/cards/{oracle_id}` | `{"id":n,"printing":uuid}` changes which owned version a copy is, at once and without a to-do. 422 when it is not owned. |
-| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record. `to` a deck that is already ready adds what it still lacks. |
+| `GET` / `POST /hub/switch` | `from`, `to` or both: preview, then record with the preview's `list_id`; 409 when the cards to move have changed since. `to` a deck that is already ready adds what it still lacks. |
 
-In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position), `printings` (the versions owned, most copies first, then the newest) and `copies`, one entry per real card: `copy` (its number), `id` (stays the same when copies are renumbered), `printing` (its version: as picked, else suggested in that order), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of`, `ready_decks` and `to_ready` (the ready deck it is in once the draft is done). A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; the first two also have its `printing`; an action's `result` is the marks it ends with, and `dropped` the ones that need a new sleeve.
+In `GET /hub`, `cards` maps each oracle id of the pool, saved and draft, to `name`, `type_line`, `cmc`, `colour` (WUBRG sort position), `printings` (the versions owned, most copies first, then the newest; `owned.copies` splits each by `language` and `condition`) and `copies`, one entry per real card: `copy` (its number), `id` (stays the same when copies are renumbered), `printing` (its version: as picked, else suggested in that order), `place` (`shared`, `solo`, `collection` or `missing`), `deck_id` (its Solo deck), `decks` (the decks that use it), `marks` (deck ids, retired ones included), `draw` (marks the draft still adds), `from` (where the draft moves it from), `commander_of`, `ready_decks` and `to_ready` (the ready deck it is in once the draft is done). A to-do action, a Switch item and a missing entry are each one copy too, with `copy`; the first two also have its `printing`; an action's `result` is the marks it ends with, and `dropped` the ones that need a new sleeve.
 
 A deck's `to_do` counts the cards it still has to be marked for or has to give up. Its `deleted` says a retired mark's deck no longer exists. In a draft, an added deck's `fixed` says its mark cannot change. Changing a mark unticks the rows that draw it. A deck's `update` is `{"version","cards"}` when its newer version changes cards: put the deck in the draft's `added` to take it. Each `ready` deck says how many of its cards it holds (`cards`, `of`) and `can_add` now.
 

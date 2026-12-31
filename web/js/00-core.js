@@ -213,24 +213,23 @@ let _wlLoaded = false;
 let _combosCurrent = [];
 let _combosPreselectId = null;
 
-// Serialize the current form/state into `location` via replaceState so the URL
-// bar mirrors what the user sees. `urlStateToSearch` (D9.7) drops keys that
+// The address of a tab as it is now. `urlStateToSearch` (D9.7) drops keys that
 // match the default, so a bare load renders as `/` not `/?q=&order=relevance&…`.
 // The compare/combos tabs carry only `?tab=…`; their state is too large to
 // round-trip via URL and isn't worth bookmarking.
-function _syncUrl() {
+function _tabUrl(tab) {
   let search;
-  if (_currentTab === "compare") {
+  if (tab === "compare") {
     search = "?tab=compare";
-  } else if (_currentTab === "combos") {
+  } else if (tab === "combos") {
     search = "?tab=combos" + _combosUrlSuffix();
-  } else if (_currentTab === "hub" || _currentTab === "hubcards") {
-    search = `?tab=${_currentTab}` + _hubUrlSuffix();
-  } else if (_currentTab === "decks" && _deckSelectedId) {
+  } else if (tab === "hub" || tab === "hubcards") {
+    search = `?tab=${tab}` + _hubUrlSuffix(tab);
+  } else if (tab === "decks" && _deckSelectedId) {
     search = "?tab=decks&deck=" + encodeURIComponent(_deckSelectedId)
       + (_deckOpenVersion ? "&v=" + _deckOpenVersion : "");
-  } else if (_currentTab !== "search") {
-    search = "?tab=" + _currentTab;
+  } else if (tab !== "search") {
+    search = "?tab=" + tab;
   } else {
     search = window.bibliohelpers.urlStateToSearch({
       q: qInput.value.trim(),
@@ -240,10 +239,19 @@ function _syncUrl() {
       id: selectedId,
     });
   }
-  const target = location.pathname + search + location.hash;
-  if (target !== location.pathname + location.search + location.hash) {
-    history.replaceState(null, "", target);
-  }
+  return location.pathname + search;
+}
+
+// Keeps the address on what the user sees. Another tab or Hub screen is a step for Back;
+// anything else replaces the address. Null: the next one replaces too.
+let _urlPlace = null;
+function _syncUrl() {
+  const place = _currentTab + (_currentTab === "hub" ? _hubScreen() : "");
+  const step = _urlPlace !== null && place !== _urlPlace;
+  _urlPlace = place;
+  const target = _tabUrl(_currentTab) + location.hash;
+  if (step) history.pushState(null, "", target);
+  else if (target !== location.pathname + location.search + location.hash) history.replaceState(history.state, "", target);
 }
 
 // Tab switch: show one pane, mark its tab and section active. URL is

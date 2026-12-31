@@ -32,6 +32,22 @@ def _squash_ws(name: str) -> str:
     return "".join(name.split())
 
 
+class CardsNotReadyError(UserError):
+    """There is no card data yet, so an import could only save nothing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The card data is still being downloaded, so nothing was imported. "
+            "Try again when it is ready."
+        )
+
+
+async def refuse_without_cards(conn: _Connection) -> None:
+    found = await conn.execute(text("SELECT 1 AS known FROM cards LIMIT 1"))
+    if not found.mappings().all():
+        raise CardsNotReadyError
+
+
 async def resolve_card_names(
     conn: _Connection,
     items: Sequence[ParsedDeckboxItem],
@@ -103,6 +119,8 @@ async def resolve_card_names(
             if orig is not None:
                 name_to_oracle[orig] = (r["oracle_id"], r["name"])
 
+    if not name_to_oracle:
+        await refuse_without_cards(conn)
     return name_to_oracle
 
 
@@ -199,6 +217,8 @@ async def resolve_and_sync_inventory(
                     "set_code": item.set_code,
                     "collector_number": item.collector_number,
                     "scryfall_id": item.scryfall_id,
+                    "language": item.language,
+                    "condition": item.condition,
                     "source": source,
                     "source_price_usd": item.price_usd,
                 }
@@ -239,11 +259,11 @@ async def resolve_and_sync_inventory(
         insert_sql = text(
             "INSERT INTO inventory "
             "(oracle_id, quantity, foil_quantity, card_name, set_code, set_name, "
-            " collector_number, scryfall_id, source, source_price_usd) "
+            " collector_number, scryfall_id, language, condition, source, source_price_usd) "
             "VALUES "
             "(CAST(:oracle_id AS uuid), :quantity, :foil_quantity, "
             ":card_name, :set_code, :set_name, :collector_number, "
-            "CAST(:scryfall_id AS uuid), :source, :source_price_usd)"
+            "CAST(:scryfall_id AS uuid), :language, :condition, :source, :source_price_usd)"
         )
         await conn.execute(insert_sql, resolved_records)
 
@@ -336,7 +356,8 @@ async def list_inventory(
 
     select_sql = (
         "SELECT i.id, i.oracle_id, i.card_name, i.quantity, i.foil_quantity, "  # noqa: S608
-        "       i.set_name, i.collector_number, i.updated_at, c.raw, c.type_line, "
+        "       i.set_name, i.collector_number, i.language, i.condition, i.updated_at, "
+        "       c.raw, c.type_line, "
         "       COALESCE(i.source_price_usd, c.price_usd) AS price_usd, "
         "       p.id AS printing_id, p.image_normal AS printing_image, "
         "       c.predicted_labels "
@@ -360,6 +381,8 @@ async def list_inventory(
             "foil_quantity": r["foil_quantity"],
             "set_name": r["set_name"],
             "collector_number": r["collector_number"],
+            "language": r["language"],
+            "condition": r["condition"],
             "price_usd": float(r["price_usd"]) if r["price_usd"] is not None else None,
             "type_line": r["type_line"],
             "predicted_labels": list(r["predicted_labels"] or []),

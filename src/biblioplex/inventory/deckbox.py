@@ -34,13 +34,15 @@ class ParsedDeckboxItem:
 
     foil_quantity: int = 0
     """How many of ``quantity`` are foil. Deckbox lists foil and non-foil as
-    separate rows sharing a (Name, Edition); they fold into one item here, so
+    separate rows of one printing; they fold into one item here, so
     ``foil_quantity <= quantity`` always."""
 
     set_name: str | None = None
     set_code: str | None = None
     collector_number: str | None = None
     scryfall_id: str | None = None
+    language: str | None = None
+    condition: str | None = None
 
     price_usd: float | None = None
     """Deckbox's price for THIS printing, in USD. Preferred over
@@ -189,13 +191,15 @@ def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]
     )
     number_key = header_map.get("card number")
     scryfall_key = header_map.get("scryfall id")
+    language_key = header_map.get("language")
+    condition_key = header_map.get("condition")
     foil_key = header_map.get("foil")
     price_key = header_map.get("price")
 
     if not name_key:
         return [], [_FATAL + "CSV missing required 'Name' column"]
 
-    items_map: dict[tuple[str, str | None, str | None], ParsedDeckboxItem] = {}
+    items_map: dict[tuple[str | None, ...], ParsedDeckboxItem] = {}
 
     for row_idx, row in enumerate(reader, start=2):
         raw_name = row.get(name_key, "") if name_key else ""
@@ -237,15 +241,20 @@ def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]
         collector_number = (row.get(number_key) or "").strip() or None if number_key else None
         scryfall_id = (row.get(scryfall_key) or "").strip() or None if scryfall_key else None
 
-        # Scryfall ID tells same-set variants apart; condition/language/foil
-        # rows of one printing still share it and fold.
-        key = (card_name.lower(), set_name.lower() if set_name else None, scryfall_id)
+        language = (row.get(language_key) or "").strip() or None if language_key else None
+        condition = (row.get(condition_key) or "").strip() or None if condition_key else None
+
+        # Scryfall ID tells same-set variants apart; foil rows share all of these and fold.
+        key = (
+            card_name.lower(), set_name.lower() if set_name else None, scryfall_id,
+            language, condition,
+        )
         if key in items_map:
             existing = items_map[key]
             existing.quantity += qty
             existing.foil_quantity += foil_qty
-            # Unit price, not a running total — folded rows differ only by
-            # condition, so keep the best copy's price rather than summing.
+            # Unit price, not a running total: keep the best copy's price
+            # rather than summing.
             if price is not None:
                 existing.price_usd = max(existing.price_usd or 0.0, price)
         else:
@@ -257,6 +266,8 @@ def parse_deckbox_csv(csv_text: str) -> tuple[list[ParsedDeckboxItem], list[str]
                 set_code=set_code,
                 collector_number=collector_number,
                 scryfall_id=scryfall_id,
+                language=language,
+                condition=condition,
                 price_usd=price,
             )
 

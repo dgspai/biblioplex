@@ -16,7 +16,12 @@ from sqlalchemy import text
 from biblioplex.dsl.card_list_filter import ListDirection, ListSort
 from biblioplex.errors import scryfall_error as _scryfall_error
 from biblioplex.inventory.deckbox import is_fatal_warning, parse_deckbox_csv
-from biblioplex.inventory.service import ImportShrinkError, WrongListError, refuse_wrong_list
+from biblioplex.inventory.service import (
+    CardsNotReadyError,
+    ImportShrinkError,
+    WrongListError,
+    refuse_wrong_list,
+)
 from biblioplex.inventory.uploads import record_upload
 from biblioplex.inventory.wishlist import (
     clear_wishlist,
@@ -107,7 +112,7 @@ async def sync_wishlist_csv(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", exc.details)
-        except (ImportShrinkError, WrongListError) as exc:
+        except (ImportShrinkError, WrongListError, CardsNotReadyError) as exc:
             return guard_response(exc)
 
 
@@ -117,8 +122,8 @@ async def sync_wishlist_csv(
     description=(
         "Multipart upload of a Deckbox wishlist CSV export "
         "(`file=@wishlist.csv`). The automation path — Deckbox requires a "
-        "logged-in session to export by URL. `replace`/`merge`, `would_shrink` "
-        "and `wrong_list` work as in the inventory upload. "
+        "logged-in session to export by URL. `replace`/`merge`, `would_shrink`, "
+        "`wrong_list` and `not_ready` work as in the inventory upload. "
         "Auto-registered as MCP tool `upload_wishlist_csv`."
     ),
 )
@@ -141,7 +146,7 @@ async def upload_wishlist_csv(
             )
         except _UnusableCsvError as exc:
             return _scryfall_error(422, "bad_request", exc.details)
-        except (ImportShrinkError, WrongListError) as exc:
+        except (ImportShrinkError, WrongListError, CardsNotReadyError) as exc:
             return guard_response(exc)
 
 

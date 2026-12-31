@@ -61,10 +61,12 @@ def test_stencil_order_matches_the_printed_frame() -> None:
     assert (marks.RING[8], marks.RING[23], marks.RING[39]) == ("WUB", "C", "URG")
 
 
-def test_suggestion_fills_a_spot_then_the_next_then_neighbours() -> None:
+def test_suggestion_takes_unused_spots_then_second_strokes_then_neighbours() -> None:
     assert marks.suggest("WUB", set()) == (9, "|")
-    assert marks.suggest("WUB", {(9, "|")}) == (9, "—")
-    assert marks.suggest("WUB", {(9, s) for s in marks.STROKES}) == (10, "|")
+    assert marks.suggest("WUB", {(9, "|")}) == (10, "|")
+    assert marks.suggest("WUB", {(9, "—")}) == (10, "|")
+    assert marks.suggest("WUB", {(9, "|"), (10, "|")}) == (9, "—")
+    assert marks.suggest("WUB", {(9, "|"), (9, "—"), (10, "|")}) == (10, "—")
     full = {(spot, s) for spot in (9, 10) for s in marks.STROKES}
     assert marks.suggest("WUB", full) == (8, "|")
     assert marks.suggest("C", {(s, t) for s in range(1, 57) for t in marks.STROKES}) is None

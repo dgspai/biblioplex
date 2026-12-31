@@ -48,21 +48,24 @@ wireSplitter(invSplitterEl, invSplitEl);
 wireSplitter(wlSplitterEl, wlSplitEl);
 for (const grid of _hubSplits) wireSplitter(grid.querySelector(".splitter"), grid);
 
-// Back/forward should re-paint to match the URL the browser navigated to.
+// Back and forward. On a phone, Back from a detail only shows its list again.
 window.addEventListener("popstate", () => {
   const params = new URLSearchParams(location.search);
-  const tabParam = params.get("tab");
-  const tab = tabParam === "compare" ? "compare"
-    : tabParam === "combos" ? "combos"
-    : "search";
-  _setTab(tab);
-  if (tab === "combos") {
-    _combosStateFromUrl(params);
-    runCombosSearch();
-    return;
-  }
-  if (tab === "compare") return;
+  const tab = _TAB_NAMES.includes(params.get("tab")) ? params.get("tab") : "search";
+  const open = !history.state?.detail && tab === _currentTab
+    && (tab !== "hub" || _hubScreen() === _hubScreen(params)) && _openSplit();
+  if (open) { _closeSplit(open); _syncUrl(); return; }
+  // What the tab still shows is not loaded again.
+  const kept = _tabUrl(tab) === location.pathname + location.search;
   const state = window.bibliohelpers.urlStateFromSearch(location.search);
+  _urlPlace = null;
+  if (tab === "combos" && !kept) _combosStateFromUrl(params);
+  if (tab.startsWith("hub")) _hubStateFromUrl(params, tab);
+  _setTab(tab);
+  if (kept) return;
+  if (tab === "combos") runCombosSearch();
+  if (tab === "decks" && params.get("deck")) _loadDeck(params.get("deck"), Number(params.get("v")) || null);
+  if (tab !== "search") return;
   qInput.value = state.q || "";
   orderSel.value = state.order;
   dirSel.value = state.dir;
@@ -132,12 +135,25 @@ document.addEventListener("click", (e) => {
 
 // Phones show list or detail, not both (style.css): a fresh render of a
 // detail pane opens it, Back returns to the list.
+const _isPhone = () => matchMedia("(max-width: 768px)").matches;
+
+function _openSplit() {
+  return _isPhone() && [...document.querySelectorAll(".detail-open")].find((s) => s.offsetParent);
+}
+
+function _closeSplit(split) {
+  split.classList.remove("detail-open");
+  split.dispatchEvent(new CustomEvent("detailclose", { bubbles: true }));
+}
+
 for (const pane of document.querySelectorAll(".cards-split > .detail-pane, #deckDetail")) {
   const split = pane.closest(".cards-split, .decks-split");
   const back = Object.assign(document.createElement("button"), { type: "button", className: "split-back", textContent: "← Back" });
-  back.addEventListener("click", () => split.classList.remove("detail-open"));
+  back.addEventListener("click", () => { if (history.state?.detail) history.back(); else _closeSplit(split); });
   split.append(back);
   new MutationObserver(() => {
-    split.classList.toggle("detail-open", !pane.querySelector(":scope > .empty:only-child"));
+    const open = !pane.querySelector(":scope > .empty:only-child");
+    split.classList.toggle("detail-open", open);
+    if (open && !history.state?.detail && split === _openSplit()) history.pushState({ ...history.state, detail: true }, "");
   }).observe(pane, { childList: true });
 }

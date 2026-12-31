@@ -8,9 +8,11 @@ import pytest
 
 from biblioplex.inventory.deckbox import ParsedDeckboxItem
 from biblioplex.inventory.service import (
+    CardsNotReadyError,
     resolve_and_sync_inventory,
     update_card_quantity,
 )
+from biblioplex.inventory.wishlist import sync_wishlist
 
 _SOL = "11111111-1111-1111-1111-111111111111"
 
@@ -44,6 +46,7 @@ class _FakeConn:
         self.name_rows = name_rows if name_rows is not None else []
         self.squash_rows: list[dict[str, Any]] = []
         self.calls: list[tuple[str, Any]] = []
+        self.known = False
 
     async def execute(self, statement: Any, parameters: Any = None) -> _Result:
         sql = " ".join(str(statement).split())
@@ -54,6 +57,8 @@ class _FakeConn:
             return _Result(self.squash_rows)
         if sql.startswith("SELECT oracle_id, name"):
             return _Result(self.name_rows)
+        if sql.startswith("SELECT 1 AS known FROM cards"):
+            return _Result([{"known": 1}] if self.known else [])
         if sql.startswith("SELECT name FROM cards"):
             return _Result(self.name_rows)
         return _Result([])
@@ -113,6 +118,20 @@ async def test_insert_is_a_single_executemany_call() -> None:
     assert len(inserts) == 1
     assert isinstance(inserts[0][1], list)
     assert len(inserts[0][1]) == 2
+    assert {"language", "condition"} <= inserts[0][1][0].keys() and ":language, :condition" in inserts[0][0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync", [resolve_and_sync_inventory, sync_wishlist])
+async def test_an_import_before_the_card_data_is_there_changes_nothing(sync: Any) -> None:
+    conn = _FakeConn([])
+    item = ParsedDeckboxItem(card_name="Sol Ring", quantity=1)
+    for mode in ("replace", "merge"):
+        with pytest.raises(CardsNotReadyError, match="nothing was imported"):
+            await sync(conn, [item], mode=mode)
+    assert all(sql.startswith("SELECT") for sql, _ in conn.calls)
+    conn.known = True  # there are cards, only not this one
+    assert (await sync(conn, [item]))["unmatched"] == ["Sol Ring"]
 
 
 @pytest.mark.asyncio

@@ -36,6 +36,7 @@ def app() -> FastAPI:
 def _small_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """These canned connections answer in order; the shrink check has its own tests."""
     monkeypatch.setattr("biblioplex.inventory.service.refuse_shrink", AsyncMock())
+    monkeypatch.setattr("biblioplex.inventory.service.refuse_without_cards", AsyncMock())
 
 
 def _make_mock_engine(conn: AsyncMock) -> MagicMock:
@@ -273,6 +274,8 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
                 "foil_quantity": 0,
                 "set_name": "Commander 2021",
                 "collector_number": "263",
+                "language": "Portuguese",
+                "condition": "Near Mint",
                 "price_usd": "1.50",
                 "type_line": "Artifact",
                 "raw": {"name": "Sol Ring"},
@@ -288,6 +291,8 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
                 "foil_quantity": 0,
                 "set_name": None,
                 "collector_number": None,
+                "language": None,
+                "condition": None,
                 "price_usd": None,
                 "type_line": "Artifact",
                 "raw": {"name": "Sol Ring"},
@@ -313,6 +318,7 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
         "image_uris": {"normal": "https://img/normal.jpg"},
     }
     assert body["data"][1]["printing"] is None
+    assert [(d["language"], d["condition"]) for d in body["data"]] == [("Portuguese", "Near Mint"), (None, None)]
     assert body["has_more"] is False
     # Role labels drive the colour tags; an unmatched card has none.
     assert body["data"][0]["predicted_labels"] == ["ramp"]
@@ -601,3 +607,11 @@ async def test_list_inventory_sorts_by_requested_key(app: FastAPI) -> None:
     assert resp.status_code == 200
     assert "ORDER BY price_usd DESC NULLS LAST" in str(fake_conn.execute.call_args_list[1].args[0])
     assert bad.status_code == 422
+
+
+def test_an_import_without_card_data_is_a_503_that_says_so() -> None:
+    from biblioplex.inventory.service import CardsNotReadyError
+    from biblioplex.routers.inventory import guard_response
+
+    resp = guard_response(CardsNotReadyError())
+    assert resp.status_code == 503 and b"still being downloaded" in resp.body

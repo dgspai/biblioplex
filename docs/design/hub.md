@@ -163,7 +163,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - Each pool needs its own copies. Missing and spare are counted across all pools. Decks outside pools are not
   counted.
-- Any printing counts. The Hub suggests which version goes in each sleeve: the one with most copies owned, then the
+- Any printing counts, in any language and condition. The Hub says which ones are owned of a version, but not which of them is
+  in a sleeve. The Hub suggests which version goes in each sleeve: the one with most copies owned, then the
   newest. The user can pick another owned one at any time. The marks are on the inner sleeve, so nothing is drawn.
 - **Done** saves the version with the copy. It changes only when the user picks another, or when that one is sold.
 
@@ -176,7 +177,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
-  forgets one when no copy is owned any more, or when a card gets a new inner sleeve.
+  forgets them when the card gets a new inner sleeve, and at the next **Done** for a card that is no longer owned. Until
+  that **Done**, a card that comes back in a later import still has its marks, so an incomplete import costs nothing. The
+  Hub cannot tell a card that was sold and bought again from the same card: a new one then needs its marks by hand.
 - A card in the collection may have a mark that is wrong for a current deck. It gets its new inner sleeve when a deck
   brings it back.
 - A pool saved when basic lands were only counted shows them as to do. Until then any deck can use them.
@@ -184,8 +187,10 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 **Marks and colours**
 
 - No two current decks in a pool have the same mark. A retired deck's mark is never suggested, only picked.
-- The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
-  A deck without a commander uses the colours of its cards. When all of them are taken, it is the nearest free spot.
+- The suggested mark is on a spot for the deck's colour identity: first the spots nobody uses, in the order of the stencil,
+  because one mark on a spot is easier to read than two. Only when all of them are used does a spot get a second stroke, then a
+  third. A retired deck's mark counts as used. A deck without a commander uses the colours of its cards. When every
+  mark of the identity is taken, it is the nearest free spot.
 - The pen colours, how many and which, are set in Settings. A new pool starts with those, and can then change its own.
   They start as red, orange, yellow and violet. Changing the list does not change decks that are already marked.
 - Later, the suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
@@ -218,10 +223,14 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 
 - They compare with the last **Done**, so several deck versions in a row give one list with the final difference.
 - Cards can be ticked while working. Ticks only keep the place; **Done** is what saves them.
+- **Done** saves exactly the list and the ticks on the screen it was pressed on, also in Build, Switch and Take apart. When
+  another device changed them, nothing is saved, and the list is shown again to check.
+- A tick made without a connection stays on that device, which says so until it is sent. It never undoes a newer change
+  from another device: that card keeps the newer change, and the page says it.
 - A card of a ready deck is listed under that deck, because that is where it is.
 - Missing cards do not block **Done**. They stay on the list until a copy is owned.
-- A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then a
-  wrong import can be corrected.
+- A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then an
+  import that has the card again brings it back as it was.
 
 **While building a deck**
 
@@ -244,7 +253,7 @@ now, so there is no pool picker.
 - **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
   can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
-- **Switch** is one list without ticks: red cards come out, then green cards go in, and each row has its sign and says
+- **Switch** is one list without ticks. Rows can be crossed out while moving the cards, only on that screen. In the list, red cards come out, then green cards go in, and each row has its sign and says
   where the card goes or comes from. A Solo stack is one row that opens. The deck choices show how many cards differ, with a swap as one change. The card
   detail repeats the move and steps to the previous and next card.
 
