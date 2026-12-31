@@ -215,6 +215,36 @@ console.log(JSON.stringify(out));""")
     assert got == ["2 ticks not sent yet. Kept on this device.", "Other", ""]
 
 
+def _load(tmp_path: Path, script: str, tab: str = "hubcards") -> Any:
+    return _node(tmp_path, f"""
+let _hubSeq = 0, _hubRead = "", _hubView = "main", _hubTodoOn = true, _hubData, _hubDraft, _hubSwap, _hubSwitchCounts;
+const _currentTab = "{tab}", hubQEl = {{ value: "" }}, _HUB_SYNTAX = /:/, log = [];
+let server = {{ pending: 2, draft: null }}, down = false;
+const api = async () => {{ if (down) throw new Error("Bad Gateway"); return {{ ...server }}; }};
+const _hubFetchDraft = async () => ({{ rev: 1, actions: [] }});
+const _hubChangeDraft = async () => {{ log.push("draft made"); server.draft = {{}}; }};
+const _hubTicks = {{ idle: async () => {{}}, answers: () => 0, see() {{}}, start() {{}} }};
+const _hubSetTicks = () => {{}}, _hubRender = () => log.push(`shown ${{_hubData.pending}} ${{_hubTodoOn}}`), _hubSay = (m) => log.push(m);
+""" + "async " + _fn("_hubLoad") + "(async () => {" + script + "console.log(JSON.stringify(log)); })();")
+
+
+def test_the_to_do_address_opens_the_list_when_work_is_left(tmp_path: Path) -> None:
+    assert _load(tmp_path, "await _hubLoad();") == ["draft made", "shown 2 true"]
+    assert _load(tmp_path, "server.pending = 0; await _hubLoad();") == ["shown 0 false"]
+    # Looking at the pools never makes a draft.
+    assert _load(tmp_path, "await _hubLoad();", tab="hub") == ["shown 2 false"]
+
+
+def test_coming_back_shows_only_what_changed_and_is_silent_offline(tmp_path: Path) -> None:
+    got = _load(tmp_path, "await _hubLoad(); await _hubLoad(true); server.pending = 1; await _hubLoad(true);"
+                "down = true; await _hubLoad(true); await _hubLoad();")
+    assert got == ["draft made", "shown 2 true", "shown 1 true", "Error: Bad Gateway"]
+    body = _fn("_hubReturn")
+    assert "dialog[open]" in body and "_hubLoad(true)" in body
+    for event in ('"visibilitychange", _hubReturn', '"focus", _hubReturn', '"pageshow"'):
+        assert event in HUB
+
+
 def test_draft_changes_merge_with_what_is_there(tmp_path: Path) -> None:
     mark = {"spot": 9, "stroke": "|", "colour": {"name": "red", "hex": "#ff0000"}}
     draft = {"added": [{"deck_id": "a", "name": "A", **mark}], "retired": ["r", "s"]}

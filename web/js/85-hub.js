@@ -33,6 +33,8 @@ let _hubPageFor = ""; // the filter and sort that page belongs to
 let _hubSwitchCounts = new Map(); // "from>to" -> cards that move
 const _hubGroupTicked = new Map(); // group id -> keys its checkbox ticked
 let _hubSeq = 0;
+let _hubRead = ""; // the answers on screen, to leave it alone when nothing changed
+let _hubReturned = 0;
 let _hubMatchSeq = 0;
 let _hubMatchTimer = 0;
 let _hubChain = Promise.resolve();
@@ -452,7 +454,7 @@ function _hubSwitchQuery() {
   return new URLSearchParams(Object.entries(_hubArgs).filter(([, v]) => v)).toString();
 }
 
-async function _hubLoad() {
+async function _hubLoad(quiet = false) {
   const seq = ++_hubSeq;
   try {
     let data, draft, answers;
@@ -460,6 +462,10 @@ async function _hubLoad() {
       await _hubTicks.idle();
       answers = _hubTicks.answers();
       data = await api("/hub");
+      if (_currentTab === "hubcards" && _hubTodoOn && !data.draft && data.pending) {
+        await _hubChangeDraft({});
+        data = await api("/hub");
+      }
       draft = data.draft ? await _hubFetchDraft() : null;
     } while (answers !== _hubTicks.answers());
     let swap = null;
@@ -468,11 +474,14 @@ async function _hubLoad() {
         swap = await api(`/hub/switch?${_hubSwitchQuery()}`);
       } catch (err) {
         if (seq !== _hubSeq) return;
+        if (!(err.status < 500)) throw err;
         _hubView = "main";
         _hubSay(err.message, true);
       }
     }
-    if (seq !== _hubSeq) return;
+    const read = JSON.stringify([data, draft, swap]);
+    if (seq !== _hubSeq || (quiet && read === _hubRead)) return;
+    _hubRead = read;
     _hubData = data;
     _hubSwitchCounts = new Map();
     _hubDraft = draft;
@@ -486,10 +495,22 @@ async function _hubLoad() {
     _hubTicks.start();
     if (_HUB_SYNTAX.test(hubQEl.value)) _hubFindSyntax();
   } catch (err) {
-    if (seq !== _hubSeq) return;
+    if (seq !== _hubSeq || quiet) return;
     _hubSay(`Error: ${err.message || "network"}`, true);
   }
 }
+
+// Back on the page, another device may have changed the pool. An open dialog keeps what it shows.
+function _hubReturn() {
+  if (document.visibilityState !== "visible" || !_currentTab.startsWith("hub")) return;
+  if (document.querySelector("dialog[open]") || Date.now() - _hubReturned < 1000) return;
+  _hubReturned = Date.now();
+  _hubTicks.start();
+  _hubLoad(true);
+}
+document.addEventListener("visibilitychange", _hubReturn);
+window.addEventListener("focus", _hubReturn);
+window.addEventListener("pageshow", (e) => { if (e.persisted) _hubReturn(); });
 
 async function _hubGo(view, { deck = null, from = null, to = null } = {}) {
   _hubView = view;
