@@ -927,7 +927,8 @@ ul.cards li.hub-tick { position: relative; padding-left: 40px; }
   .hub-split .detail-actions button { min-width: 44px; min-height: 44px; }
   :is(.hub-tick, .hub-row, .hub-group h3) input[type="checkbox"] { width: 22px; height: 22px; }
   ul.cards li.hub-tick { padding-left: 46px; }
-  .hub-tick .hub-name { margin: -12px 0; }
+  :is(.hub-tick, [data-cross]) .hub-name { margin: -12px 0; }
+  .hub-stack .btn { margin: -11px 0; }
   #hubCardsForm input[type="search"] { flex: 1 1 calc(100% - 120px); }
   #hubToolsBtn, #bsToolsBtn { display: inline-flex; align-items: center; }
   .build-search-q:has([aria-expanded="false"]) + .build-search-opts { display: none; }
