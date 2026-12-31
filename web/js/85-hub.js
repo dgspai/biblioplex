@@ -968,14 +968,16 @@ function _hubTodoHtml() {
   const shown = actions.map((a, i) => ({ ...a, i })).filter((a) => _hubActionShown(a, filter));
   const whole = !filter.q.trim() && !filter.section;
   const groups = _hubGroups(shown, names);
-  return (whole ? _hubDraftDecks(filter.deck) : "")
+  const list = (whole ? _hubDraftDecks(filter.deck) : "")
     + _hubFold("Missing", missing.length, _hubMissing(missing, names))
     + _hubFold("Unresolved", unresolved.length, _hubUnresolved(unresolved, names))
     + groups.map((g) => `<section class="hub-group"><h3><label><input type="checkbox" data-group="${escapeHtml(g.id)}">`
       + `<span>${escapeHtml(g.title)}</span><span class="help hub-count"></span></label></h3>`
       + `<ul class="cards">${_hubSorted(g.indices.map((i) => shown[i]), hubSortEl.value, _hubData.cards, hubSortDirEl.value)
-        .map((a) => _hubActionRow(a, a.i, _hubData.cards, decks)).join("")}</ul></section>`).join("")
-    + (whole || groups.length || missing.length || unresolved.length ? "" : emptyStateHtml("No matches", "Nothing to do matches that filter."));
+        .map((a) => _hubActionRow(a, a.i, _hubData.cards, decks)).join("")}</ul></section>`).join("");
+  if (list) return list;
+  if (whole) return emptyStateHtml("Nothing to do", filter.deck ? `${names[filter.deck]} is finished.` : "Press Done to save.");
+  return emptyStateHtml("No matches", "Nothing to do matches that filter.");
 }
 
 function _hubPaintTicks() {

@@ -858,6 +858,18 @@ def test_the_to_do_list_keeps_a_filtered_decks_missing_cards(tmp_path: Path) -> 
     assert _fn("_hubTodoHtml").count("_hubMissingShown(") == 2
 
 
+def test_a_finished_deck_says_so_in_the_to_do_list(tmp_path: Path) -> None:
+    def shown(**filters: str) -> str:
+        return str(_node(tmp_path, f"const filter = {json.dumps({'q': '', 'section': '', 'deck': '', **filters})};" + """
+const _hubNames = () => ({ t: "Tivit" }), _hubActiveFilter = () => filter, _hubData = { decks: [] };
+const _hubDraft = { actions: [], missing: [], unresolved: [] }, _hubDraftDecks = () => "", _hubFold = () => "";
+const _hubMissing = () => "", _hubUnresolved = () => "", _hubGroups = () => [], emptyStateHtml = (a, b) => `${a}. ${b}`;
+""" + _fn("_hubTodoHtml") + "console.log(JSON.stringify(_hubTodoHtml()));"))
+
+    assert shown(deck="t") == "Nothing to do. Tivit is finished."
+    assert shown(q="zzz").startswith("No matches")
+
+
 def test_a_deck_lists_its_cards_by_type_with_the_commander_first(tmp_path: Path) -> None:
     cards = [
         {"oracle_id": "isl", "name": "Island", "copy": 1, "type_line": "Basic Land — Island", "commander_of": []},
