@@ -222,8 +222,9 @@ const _currentTab = "{tab}", hubQEl = {{ value: "" }}, _HUB_SYNTAX = /:/, log = 
 let server = {{ pending: 2, draft: null }}, down = false;
 const api = async () => {{ if (down) throw new Error("Bad Gateway"); return {{ ...server }}; }};
 const _hubFetchDraft = async () => ({{ rev: 1, actions: [] }});
+let seen = 0;
 const _hubChangeDraft = async () => {{ log.push("draft made"); server.draft = {{}}; }};
-const _hubTicks = {{ idle: async () => {{}}, answers: () => 0, see() {{}}, start() {{}} }};
+const _hubTicks = {{ idle: async () => {{}}, answers: () => 0, see() {{}}, seen: () => seen, start() {{}} }};
 const _hubSetTicks = () => {{}}, _hubRender = () => log.push(`shown ${{_hubData.pending}} ${{_hubTodoOn}}`), _hubSay = (m) => log.push(m);
 """ + "async " + _fn("_hubLoad") + "(async () => {" + script + "console.log(JSON.stringify(log)); })();")
 
@@ -239,6 +240,8 @@ def test_coming_back_shows_only_what_changed_and_is_silent_offline(tmp_path: Pat
     got = _load(tmp_path, "await _hubLoad(); await _hubLoad(true); server.pending = 1; await _hubLoad(true);"
                 "down = true; await _hubLoad(true); await _hubLoad();")
     assert got == ["draft made", "shown 2 true", "shown 1 true", "Error: Bad Gateway"]
+    got = _load(tmp_path, "await _hubLoad(); seen = 5; server.pending = 9; await _hubLoad();")
+    assert got[-1] == "shown 2 true"  # an old copy from the cache does not replace the screen
     body = _fn("_hubReturn")
     assert "dialog[open]" in body and "_hubLoad(true)" in body
     for event in ('"visibilitychange", _hubReturn', '"focus", _hubReturn', '"pageshow"'):
@@ -419,8 +422,8 @@ def test_hub_is_its_own_section_with_two_menus() -> None:
     assert "hub: hubPaneEl" in js and "hubcards: hubCardsPaneEl" in js
     boot = js[js.index("function _bootFromUrl()"):]
     assert boot.index("_hubStateFromUrl(params") < boot.index("_setTab(tab)")
-    sync = js[js.index("function _syncUrl()"):]
-    assert "_hubUrlSuffix()" in sync[: sync.index("\n}")]
+    sync = js[js.index("function _tabUrl(tab)"):]
+    assert "_hubUrlSuffix(tab)" in sync[: sync.index("\n}")]
 
 
 def test_cards_menu_uses_the_collection_layout() -> None:

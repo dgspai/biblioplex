@@ -8,7 +8,9 @@ headless browser and recorded in the commit body.
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -138,9 +140,38 @@ def test_boot_reads_url_state_before_set_tab(js: str) -> None:
 def test_sync_url_keeps_tab_for_every_non_search_tab(js: str) -> None:
     """Only compare/combos wrote `?tab=`; Decks/Settings/etc rewrote the URL
     to the card-search state, so a refresh landed back on Cards."""
-    sync = js[js.index("function _syncUrl()"):]
+    sync = js[js.index("function _tabUrl(tab)"):]
     sync = sync[: sync.index("\n}")]
-    assert '"?tab=" + _currentTab' in sync
+    assert '"?tab=" + tab' in sync
+
+
+def test_another_tab_or_screen_is_a_step_for_back(js: str, tmp_path: Path) -> None:
+    start = js.index("let _urlPlace = null;")
+    script = tmp_path / "t.js"
+    script.write_text("""
+let _currentTab = "hub", screen = "", url = "?tab=hub";
+const steps = [], location = { pathname: "/", search: "?tab=hub", hash: "" };
+const _hubScreen = () => screen, _tabUrl = () => "/" + url;
+const move = (how) => (_state, _title, to) => { steps.push([how, to]); location.search = to.slice(1); };
+const history = { state: null, pushState: move("push"), replaceState: move("replace") };
+""" + js[start : js.index("\n}\n", start) + 3] + """
+_syncUrl();
+url = "?tab=hub&deck=a"; _syncUrl();
+screen = "switch"; url = "?tab=hub&view=switch"; _syncUrl();
+_currentTab = "decks"; url = "?tab=decks"; _syncUrl();
+_urlPlace = null; _currentTab = "hub"; url = "?tab=hub"; _syncUrl();
+console.log(JSON.stringify(steps));""")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [
+        ["replace", "/?tab=hub&deck=a"], ["push", "/?tab=hub&view=switch"],
+        ["push", "/?tab=decks"], ["replace", "/?tab=hub"],
+    ]
+
+
+def test_back_closes_an_open_card_first(js: str) -> None:
+    handler = js[js.index('addEventListener("popstate"'):]
+    assert handler.index("_closeSplit(open)") < handler.index("_setTab(tab)")
+    assert "detail: true" in js and "if (history.state?.detail) history.back()" in js
 
 
 def test_combos_deeplink_hydrates_form_before_set_tab(js: str) -> None:

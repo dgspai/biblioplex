@@ -167,6 +167,7 @@ function _hubTickQueue(send, store, on) {
     },
     start,
     see(rev) { seen = rev; },
+    seen: () => seen,
     clear() { drop([...waiting.keys()]); failed = false; },
     value: (key) => waiting.get(key)?.[0],
     idle: () => running || Promise.resolve(),
@@ -429,16 +430,23 @@ function _hubFetchDraft() {
   });
 }
 
-function _hubUrlSuffix() {
+// Which screen of the Pools menu, for the steps of Back.
+function _hubScreen(params = _hubView === "switch" && new URLSearchParams({ view: "switch", ..._hubArgs })) {
+  return params && params.get("view") === "switch" ? `switch ${params.get("from")} ${params.get("to")}` : "";
+}
+
+function _hubUrlSuffix(tab) {
   const p = new URLSearchParams();
   const put = (values) => { for (const [k, v] of Object.entries(values)) if (v) p.set(k, v); };
-  if (_currentTab === "hubcards") put({ q: hubQEl.value.trim(), ..._hubFilter, todo: _hubTodoOn ? "1" : "" });
+  if (tab === "hubcards") put({ q: hubQEl.value.trim(), ..._hubFilter, todo: _hubTodoOn ? "1" : "" });
   else if (_hubView === "switch") put({ view: "switch", ..._hubArgs });
   else put({ deck: _hubDeck });
   return p.toString() ? `&${p}` : "";
 }
 
 function _hubStateFromUrl(params, tab) {
+  // The open card is in the history step, not in the address; on a phone only in the step of its page.
+  _hubPick = (!_isPhone() || history.state?.detail) && history.state?.pick || null;
   if (tab === "hubcards") {
     hubQEl.value = params.get("q") || "";
     _hubFilter = { deck: params.get("deck") || "", section: params.get("section") || "" };
@@ -468,6 +476,8 @@ async function _hubLoad(quiet = false) {
       }
       draft = data.draft ? await _hubFetchDraft() : null;
     } while (answers !== _hubTicks.answers());
+    // Offline, the service worker answers with an older copy than the one on screen.
+    if (draft && _hubDraft && draft.rev < _hubTicks.seen()) [data, draft] = [_hubData, _hubDraft];
     let swap = null;
     if (_hubView === "switch") {
       try {
@@ -768,9 +778,8 @@ function _hubDeckHtml(d) {
 
 function _hubRenderPools() {
   const empty = !_hubData.decks.length && !_hubData.draft;
-  const phone = matchMedia("(max-width: 768px)").matches;
   if (_hubDeck !== "pool" && !_hubData.decks.some((d) => d.deck_id === _hubDeck)) _hubDeck = null;
-  if (!_hubDeck && !phone && !empty) _hubDeck = "pool";
+  if (!_hubDeck && !_isPhone() && !empty) _hubDeck = "pool";
   _hubRenderList();
   const deck = _hubData.decks.find((d) => d.deck_id === _hubDeck);
   const open = new Set([...hubDetailEl.querySelectorAll("details[open]")].map((d) => d.dataset.fold));
@@ -1163,6 +1172,7 @@ async function _hubSwitched(btn) {
   btn.disabled = true;
   try {
     await _deckApiSend("/hub/switch", "POST", { ..._hubArgs, list_id: _hubSwap.list_id });
+    _urlPlace = null; // Back does not return to a finished list
     await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
   } catch (err) {
     btn.disabled = false;
@@ -1484,6 +1494,7 @@ function _hubPaintPick() {
 function _hubSelect(id, copy) {
   if (!_hubData.cards[id]) return;
   _hubPick = { id, copy: copy || _hubData.cards[id].copies[0].copy };
+  history.replaceState({ ...history.state, pick: _hubPick }, "");
   for (const li of document.querySelectorAll("#hubCardsList li[data-card], #hubSwapList li[data-card]")) {
     li.classList.toggle("selected", _hubSame(_hubPick, { id: li.dataset.card, copy: Number(li.dataset.copy) }));
   }
@@ -1699,13 +1710,6 @@ async function _hubClick(e) {
     hubListEl.querySelector(`[data-hub-deck="${CSS.escape(_hubDeck)}"]`)?.focus();
     return;
   }
-  // Back on a phone: the layout shows the list again, so nothing stays selected.
-  if (e.target.closest(".split-back")) {
-    if (_currentTab === "hub" && _hubView === "main") _hubDeck = null;
-    else _hubPick = null;
-    _syncUrl();
-    return;
-  }
   const btn = e.target.closest("[data-hub]");
   if (!btn) return;
   const id = btn.dataset.deck || _hubDeck;
@@ -1720,8 +1724,10 @@ async function _hubClick(e) {
     if (!_hubTodoOn && !_hubDraft) { await _hubEdit({}); return; }
     _hubTodoOn = !_hubTodoOn;
     _hubRender();
-  } else if (action === "back") await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
-  else if (action === "step") _hubStep(Number(btn.dataset.step));
+  } else if (action === "back") {
+    _urlPlace = null;
+    await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
+  } else if (action === "step") _hubStep(Number(btn.dataset.step));
   else if (action === "build") await _hubGo("switch", { to: id });
   else if (action === "apart") await _hubGo("switch", { from: id });
   else if (action === "switch") await _hubSwitchWith(btn.dataset.way, btn.dataset.switch);
@@ -1768,6 +1774,12 @@ function _hubChange(e) {
 for (const pane of [hubPaneEl, hubCardsPaneEl]) {
   pane.addEventListener("click", _hubClick);
   pane.addEventListener("change", _hubChange);
+  // Back on a phone shows the list again, so nothing stays selected.
+  pane.addEventListener("detailclose", () => {
+    if (_currentTab === "hub" && _hubView === "main") _hubDeck = null;
+    else _hubPick = null;
+    _syncUrl();
+  });
   pane.addEventListener("keydown", (e) => {
     if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("li[tabindex]")) return;
     e.preventDefault();
