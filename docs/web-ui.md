@@ -54,7 +54,7 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 
 Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour; marks no current deck has are faded.
 
-**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has, and its card list by type, commander first. A deck with work left leads with **To do**. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
+**Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has (or, for a deck built in part, how many are in the deck and how many are not), and its card list by type, commander first. A deck with work left leads with **To do**. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
 
 - **Add decks** picks several saved decks at once and opens the to-do list. **Add to pool** in a Library deck's header does the same for one deck. Each deck shows how many of its cards the pool has. A returning deck keeps its old mark. The mark dialog's button shows the cost: "Save · 100 marks", or "Reuse · 0 marks" for a retired mark its cards already have. A change that needs no work on any card is saved right away.
 - **Update** appears on a pool deck with a newer version, and lists only the cards that differ. **Complete** appears on a ready deck that can take more of its cards ("83 of 100").
@@ -66,7 +66,7 @@ Decks that share cards instead of each having copies ([design](design/hub.md)). 
 
 **Cards** (`?tab=hubcards&q=&deck=&section=&todo=1`) lists the pool's cards with their marks and where each one is. A Solo card whose mark is not drawn yet shows its deck's tag without the fill. The list has 50 cards a page.
 
-- **Filter** by part of a name, or with search syntax and the filter popup as in Collection. **Deck** keeps the cards that deck uses, Shared ones included, with its own quantities. **Section** is Shared or Solo, plus Missing and Unused when there are any, and **Not in the deck** for a ready deck.
+- **Filter** by part of a name, or with search syntax and the filter popup as in Collection. **Deck** keeps the cards that deck uses, Shared ones included, with its own quantities. **Section** is Shared or Solo, plus Missing and Unused when there are any, and **In the deck** and **Not in the deck** for a ready deck.
 - **To do** switches the list to what is left to draw and move, grouped by where each card comes from and goes. The same filters apply. A tap ticks a row, or a whole group; the name opens the card. Ticks are saved as you go, and wait on the device without a connection; **Done** saves the ticked cards and keeps the rest on the list. When another device changed the list or its ticks, Done saves nothing and shows the current list. The decks being added are at the top: tap a mark to change its spot, stroke or pen.
 - On a phone, the filters and the sort sit behind **Filters**.
 - **Sort** (Name, Colour, Type, Mana value, Marks, either way) also applies to the to-do list and Switch, and is remembered.

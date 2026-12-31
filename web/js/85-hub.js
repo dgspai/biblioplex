@@ -11,7 +11,7 @@ const hubQEl = $("#hubQ");
 const hubSortEl = $("#hubSort");
 const hubSortDirEl = $("#hubSortDir");
 const HUB_STROKES = ["|", "—", "(", ")"];
-const HUB_SECTIONS = { away: "Not in the deck", shared: "Shared", solo: "Solo", missing: "Missing" };
+const HUB_SECTIONS = { here: "In the deck", away: "Not in the deck", shared: "Shared", solo: "Solo", missing: "Missing" };
 const HUB_FACE_KEY = "bx.hubFace.v1";
 
 let _hubData = null;
@@ -227,8 +227,13 @@ function _hubFiltered(cards, { q = "", match = null, deck = "", section = "" } =
   return Object.entries(cards)
     .filter(([id, card]) => (match ? match.has(id) : card.name.toLowerCase().includes(text)))
     .flatMap(([id, { copies, ...card }]) => copies.map((c) => ({ ...card, ...c, oracle_id: id, of: copies.length })))
-    .filter((c) => (!deck || c.decks.includes(deck))
-      && (!section || (section === "away" ? !c.ready_decks.includes(deck) : _hubSection(c) === section)));
+    .filter((c) => (!deck || c.decks.includes(deck)) && (!section || _hubIsIn(c, deck, section, [_hubSection(c)])));
+}
+
+// In the ready deck or not, else at one of these places.
+function _hubIsIn(card, deck, section, places) {
+  if (section === "here" || section === "away") return card.ready_decks.includes(deck) === (section === "here");
+  return places.includes(section);
 }
 
 // A decklist's groups: commander first, then by type.
@@ -282,7 +287,7 @@ function _hubHas(cards, list) {
 function _hubActionShown(a, { q = "", match = null, deck = "", section = "" }) {
   if (match ? !match.has(a.oracle_id) : !a.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
   if (deck && ![a.from.deck_id, a.to.deck_id, ...a.result, ...a.dropped].includes(deck)) return false;
-  return !section || (section === "away" ? !a.ready_decks.includes(deck) : [a.from.place, a.to.place].includes(section));
+  return !section || _hubIsIn(a, deck, section, [a.from.place, a.to.place]);
 }
 
 // The spot numbers printed around the stencil's frame.
@@ -673,14 +678,17 @@ function _hubPoolName() {
   return (_hubData.pool && _hubData.pool.name) || "Pool";
 }
 
-// Only a ready deck can have cards that are not in it.
+// Only a ready deck has cards that are in it, or not.
 function _hubSections(deck) {
-  return Object.entries(HUB_SECTIONS).filter(([section]) => section !== "away" || _hubReady({ deck_id: deck }));
+  return Object.entries(HUB_SECTIONS).filter(([section]) => !["here", "away"].includes(section) || _hubReady({ deck_id: deck }));
 }
 
 // Each count opens the Cards menu with that filter, so both always agree.
 function _hubCounts(deck = "") {
-  const rows = _hubSections(deck).map(([section, label]) => {
+  const ready = _hubReady({ deck_id: deck });
+  // A deck built in part: what counts is what is in it, not where each card would go back to.
+  const hidden = ready && ready.cards < ready.of ? ["shared", "solo"] : ["here", "away"];
+  const rows = _hubSections(deck).filter(([section]) => !hidden.includes(section)).map(([section, label]) => {
     const n = _hubFiltered(_hubData.cards, { deck, section }).length;
     return n ? `<li data-hub-section="${section}" data-for="${escapeHtml(deck)}" tabindex="0"><span class="name">${label}</span><span class="help">${n}</span></li>` : "";
   });
@@ -878,7 +886,7 @@ function _hubRenderCards() {
   const used = new Set(_hubFiltered(_hubData.cards).map(_hubSection));
   _hubOptions($("#hubDeckSel"), [["", "All decks"], ...current.map((d) => [d.deck_id, names[d.deck_id]])], _hubFilter.deck);
   _hubOptions($("#hubSectionSel"), [["", "All sections"], ...sections
-    .filter(([v]) => ["away", "shared", "solo", _hubFilter.section].includes(v) || used.has(v))], _hubFilter.section);
+    .filter(([v]) => ["here", "away", "shared", "solo", _hubFilter.section].includes(v) || used.has(v))], _hubFilter.section);
   const btn = $("#hubTodoBtn");
   btn.hidden = !_hubData.draft && !_hubData.pending;
   btn.textContent = _hubTodoLabel();

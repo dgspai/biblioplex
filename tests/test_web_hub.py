@@ -461,7 +461,7 @@ HUB_CARDS = {
 
 
 def _rows(tmp_path: Path, *filters: dict[str, Any]) -> list[list[Any]]:
-    return _node(tmp_path, _fn("_hubSection") + _fn("_hubFiltered")
+    return _node(tmp_path, _fn("_hubSection") + _fn("_hubIsIn") + _fn("_hubFiltered")
                  + f"console.log(JSON.stringify({json.dumps(filters)}.map((f) => _hubFiltered("
                  f"{json.dumps(HUB_CARDS)}, {{ ...f, match: f.ids && new Set(f.ids) }})"
                  ".map((r) => r.oracle_id + r.copy + '/' + r.of))));")
@@ -497,12 +497,12 @@ def test_a_to_do_row_is_filtered_by_either_end_of_its_move(tmp_path: Path) -> No
 
     actions = [act("man", "solo", "shared", "t", ["t", "k"]), act("sol", "shared", "shared", None, ["k"]),
                act("isl", "collection", "shared", None, ["t"])]
-    got = _node(tmp_path, _fn("_hubActionShown")
+    got = _node(tmp_path, _fn("_hubIsIn") + _fn("_hubActionShown")
                 + f"const a = {json.dumps(actions)};"
                 "console.log(JSON.stringify([{ deck: 't' }, { section: 'solo' }, { section: 'shared' }, "
-                "{ q: 'SO' }, { deck: 't', section: 'away' }].map((f) => a.filter((x) => _hubActionShown(x, f))"
+                "{ q: 'SO' }, { deck: 't', section: 'away' }, { deck: 't', section: 'here' }].map((f) => a.filter((x) => _hubActionShown(x, f))"
                 ".map((x) => x.oracle_id))));")
-    assert got == [["man", "isl"], ["man"], ["man", "sol", "isl"], ["sol"], ["isl"]]
+    assert got == [["man", "isl"], ["man"], ["man", "sol", "isl"], ["sol"], ["isl"], ["man"]]
 
 
 def test_a_tick_row_keeps_the_name_button_out_of_its_label(tmp_path: Path) -> None:
@@ -596,11 +596,27 @@ def test_the_pool_and_its_sections_count_the_same_rows(tmp_path: Path) -> None:
     cards = {"a": {"name": "A", "copies": [_copy("shared", ["k"]), _copy("missing", ["k"], 2)]},
              "b": {"name": "B", "copies": [leaves]}}
     got = _node(tmp_path, f"const _hubData = {{ cards: {json.dumps(cards)} }};"
-                + "".join(map(_fn, ("_hubSection", "_hubFiltered", "_hubBoxed")))
+                + "".join(map(_fn, ("_hubSection", "_hubIsIn", "_hubFiltered", "_hubBoxed")))
                 + "const n = (section) => _hubFiltered(_hubData.cards, { section }).length;"
                 "console.log(JSON.stringify([_hubBoxed().length, n('shared') + n('solo')]));")
     assert got == [2, 2]
     assert "current.has(i)" in _fn("_hubPoolHtml")
+
+
+def test_a_deck_built_in_part_counts_what_is_in_it(tmp_path: Path) -> None:
+    copies = [{**_copy("shared", ["k"], n), "ready_decks": ["k"] if n < 3 else []} for n in range(1, 6)]
+    cards = {"a": {"name": "A", "copies": [*copies, {**_copy("missing", ["k"], 6), "ready_decks": []}]}}
+    sections = HUB[HUB.index("const HUB_SECTIONS") : HUB.index("\n", HUB.index("const HUB_SECTIONS"))]
+
+    def counts(ready: list[dict[str, Any]]) -> list[list[str]]:
+        html = _node(tmp_path, sections + f"const _hubData = {{ cards: {json.dumps(cards)}, ready: {json.dumps(ready)} }},"
+                     " escapeHtml = String;"
+                     + "".join(map(_fn, ("_hubSection", "_hubIsIn", "_hubFiltered", "_hubReady", "_hubSections", "_hubCounts")))
+                     + "console.log(JSON.stringify(_hubCounts('k')));")
+        return [list(m) for m in re.findall(r'class="name">([^<]+)</span><span class="help">(\d+)', html)]
+
+    assert counts([{"deck_id": "k", "cards": 2, "of": 6}]) == [["In the deck", "2"], ["Not in the deck", "4"], ["Missing", "1"]]
+    assert counts([{"deck_id": "k", "cards": 6, "of": 6}]) == counts([]) == [["Shared", "5"], ["Missing", "1"]]
 
 
 def test_search_syntax_hides_nothing_until_it_is_matched(tmp_path: Path) -> None:
