@@ -32,6 +32,22 @@ def _squash_ws(name: str) -> str:
     return "".join(name.split())
 
 
+class CardsNotReadyError(UserError):
+    """There is no card data yet, so an import could only save nothing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The card data is still being downloaded, so nothing was imported. "
+            "Try again when it is ready."
+        )
+
+
+async def refuse_without_cards(conn: _Connection) -> None:
+    found = await conn.execute(text("SELECT 1 AS known FROM cards LIMIT 1"))
+    if not found.mappings().all():
+        raise CardsNotReadyError
+
+
 async def resolve_card_names(
     conn: _Connection,
     items: Sequence[ParsedDeckboxItem],
@@ -103,6 +119,8 @@ async def resolve_card_names(
             if orig is not None:
                 name_to_oracle[orig] = (r["oracle_id"], r["name"])
 
+    if not name_to_oracle:
+        await refuse_without_cards(conn)
     return name_to_oracle
 
 

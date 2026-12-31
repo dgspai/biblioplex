@@ -348,6 +348,8 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 
 Errors: no URL / set id / CSV text and no saved URL → `422 bad_request`; a fetched body that is not CSV → `422 bad_request`; an unparseable CSV (no header, no `Name` column) → `422 bad_request` **before** any write; Deckbox unreachable → `502 bad_gateway`.
 
+While the first card download is running there is nothing to match names against: every inventory and wishlist import answers `503 not_ready` and changes nothing.
+
 ### `POST /inventory/sync/upload`
 
 Multipart upload of a Deckbox CSV export. Same parser, same name resolution, same `replace` / `merge` semantics as `/inventory/sync/deckbox` — only the transport differs. **This is the automation path**, because Deckbox requires a logged-in session to export a set by URL (see the note above).

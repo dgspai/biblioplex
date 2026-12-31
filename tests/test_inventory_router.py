@@ -36,6 +36,7 @@ def app() -> FastAPI:
 def _small_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """These canned connections answer in order; the shrink check has its own tests."""
     monkeypatch.setattr("biblioplex.inventory.service.refuse_shrink", AsyncMock())
+    monkeypatch.setattr("biblioplex.inventory.service.refuse_without_cards", AsyncMock())
 
 
 def _make_mock_engine(conn: AsyncMock) -> MagicMock:
@@ -601,3 +602,11 @@ async def test_list_inventory_sorts_by_requested_key(app: FastAPI) -> None:
     assert resp.status_code == 200
     assert "ORDER BY price_usd DESC NULLS LAST" in str(fake_conn.execute.call_args_list[1].args[0])
     assert bad.status_code == 422
+
+
+def test_an_import_without_card_data_is_a_503_that_says_so() -> None:
+    from biblioplex.inventory.service import CardsNotReadyError
+    from biblioplex.routers.inventory import guard_response
+
+    resp = guard_response(CardsNotReadyError())
+    assert resp.status_code == 503 and b"still being downloaded" in resp.body
