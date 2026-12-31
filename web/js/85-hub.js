@@ -828,21 +828,18 @@ function _hubMeta(parts) {
   return `<div class="meta">${parts.filter(Boolean).map((p) => `<span>${escapeHtml(p)}</span>`).join("")}</div>`;
 }
 
-// Marks no current deck has come last, faded.
-function _hubOldLast(marks, decks) {
-  const old = (i) => decks[i].state === "retired";
-  return marks.filter((i) => decks[i]).sort((a, b) => old(a) - old(b));
-}
-
-function _hubFade(deck) {
-  return deck.state === "retired" ? " hub-old" : "";
+// A list row counts the marks no current deck has; the card's page shows them.
+function _hubTags(marks, decks, extra = "") {
+  const known = marks.map((i) => decks[i]).filter(Boolean);
+  const old = known.filter((d) => d.state === "retired").length;
+  return known.filter((d) => d.state !== "retired").map((d) => _hubChip(d, false, true, extra)).join("")
+    + (old ? `<span class="role-tag hub-tag hub-old">+${old} old</span>` : "");
 }
 
 // A deck whose mark is not on the card yet has its tag without the fill.
 function _hubCardChips(c, decks) {
   const bare = (c.decks || []).filter((i) => decks[i] && !c.marks.includes(i));
-  return _hubOldLast(c.marks, decks).map((i) => _hubChip(decks[i], false, true, _hubFade(decks[i]))).join("")
-    + bare.map((i) => _hubChip(decks[i], false, false)).join("");
+  return _hubTags(c.marks, decks) + bare.map((i) => _hubChip(decks[i], false, false)).join("");
 }
 
 function _hubSame(a, b) {
@@ -966,8 +963,7 @@ function _hubTodoChips(a, decks) {
   if (a.to.place === "collection") return "";
   const draw = new Set(a.marks.map((m) => m.deck_id));
   return a.marks.map((m) => _hubChip(m, true, true, " hub-to-draw")).join("")
-    + _hubOldLast(a.result.filter((id) => !draw.has(id)), decks)
-      .map((id) => _hubChip(decks[id], false, true, ` hub-drawn${_hubFade(decks[id])}`)).join("");
+    + _hubTags(a.result.filter((id) => !draw.has(id)), decks, " hub-drawn");
 }
 
 function _hubActionRow(a, i, cards, decks) {

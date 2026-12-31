@@ -52,7 +52,7 @@ A guided, human-driven deck-builder that walks the 7-step framework in [`docs/ed
 
 ### Hub (`?tab=hub`, `?tab=hubcards`)
 
-Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour; marks no current deck has are faded.
+Decks that share cards instead of each having copies ([design](design/hub.md)). Two menus with the Collection layout (list, splitter, detail); the last one used reopens. A mark shows as a tag, `9 |` in its pen's colour; lists count the marks no current deck has as `+2 old`, and the card's page shows them all.
 
 **Pools** lists the pool and its decks, with each deck's mark and which are ready. The detail shows the pool, or one deck: its mark on a card outline, its actions, how many Shared and Solo cards it has (or, for a deck built in part, how many are in the deck and how many are not), and its card list by type, commander first. A deck with work left leads with **To do**. A count opens **Cards** with that filter; a card opens there too, with the rest of the deck to step through.
 

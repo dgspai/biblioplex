@@ -523,7 +523,7 @@ def test_a_to_do_row_shows_every_mark_and_stresses_the_new_one(tmp_path: Path) -
               "ready_decks": [], "to": {"place": "shared"}, "result": ["t", "k", "n"], "marks": [decks["n"]]}
     away = {**action, "to": {"place": "collection"}, "result": ["t"], "marks": []}
     got, gone = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
-        "_hubHex", "_hubChip", "_hubOldLast", "_hubFade", "_hubVersion", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
+        "_hubHex", "_hubChip", "_hubTags", "_hubVersion", "_hubCopies", "_hubName", "_hubTodoChips", "_hubActionRow")))
         + f"console.log(JSON.stringify({json.dumps([action, away])}.map((a) => "
         f"_hubActionRow(a, 0, {{}}, {json.dumps(decks)}))));")
     assert [got.count(f">{n} |") for n in (1, 2, 3)] == [1, 1, 1]
@@ -565,14 +565,14 @@ def test_a_mark_change_draws_beside_the_old_one_unless_told_otherwise() -> None:
     assert dialog.index('"Draw beside"') < dialog.index('"New sleeve"')
 
 
-def test_old_marks_are_faded_and_last(tmp_path: Path) -> None:
+def test_old_marks_are_one_count_in_a_list(tmp_path: Path) -> None:
     red = {"name": "red", "hex": "#ff0000"}
     decks = {i: {"deck_id": i, "spot": n, "stroke": "|", "colour": red, "state": s}
-             for n, (i, s) in enumerate((("o", "retired"), ("k", "marked")), 1)}
+             for n, (i, s) in enumerate((("o", "retired"), ("k", "marked"), ("p", "retired")), 1)}
     html = _node(tmp_path, "const escapeHtml = String;" + "".join(map(_fn, (
-        "_hubHex", "_hubChip", "_hubOldLast", "_hubFade", "_hubCardChips")))
-        + f"console.log(JSON.stringify(_hubCardChips({{ marks: ['o', 'k'], decks: ['k'] }}, {json.dumps(decks)})));")
-    assert html.index(">2 |") < html.index("hub-old") < html.index(">1 |") and html.count("hub-old") == 1
+        "_hubHex", "_hubChip", "_hubTags", "_hubCardChips")))
+        + f"console.log(JSON.stringify(_hubCardChips({{ marks: ['o', 'k', 'p'], decks: ['k'] }}, {json.dumps(decks)})));")
+    assert html.index(">2 |") < html.index(">+2 old<") and ">1 |" not in html and ">3 |" not in html
     assert ".hub-tag.hub-old" in CSS
 
 
@@ -786,7 +786,7 @@ def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:
     bare, marked = _node(tmp_path, "const escapeHtml = String; const _hubPick = null, hubSortEl = 0, "
                          "hubSortDirEl = 0; const _listSortInfo = () => '';"
                          + "".join(map(_fn, ("_hubHex", "_hubChip", "_hubPlace", "_hubMove", "_hubPlaceText", "_hubCopies",
-                                             "_hubMeta", "_hubSame", "_hubOldLast", "_hubFade", "_hubCardChips", "_hubCardRow")))
+                                             "_hubMeta", "_hubSame", "_hubTags", "_hubCardChips", "_hubCardRow")))
                          + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => "
                          f"_hubCardRow(c, {{ t: 'Tivit' }}, {json.dumps(decks)}))));")
     assert bare.count("9 |") == 1 and "no-ink" in bare
