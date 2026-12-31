@@ -246,7 +246,7 @@ async def test_draft_creates_the_pool_and_several_decks_get_distinct_marks(
 ) -> None:
     draft = await put_draft(app, A, B)
     assert fake.writes == ["create_pool", "save_draft"]
-    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (9, "—")]
+    assert [(d["spot"], d["stroke"]) for d in draft["added"]] == [(9, "|"), (10, "|")]
     assert len({d["colour"]["name"] for d in draft["added"]}) == 2
     sol = next(a for a in draft["actions"] if a["name"] == "Sol Ring")
     assert sol["to"]["place"] == "shared" and len(sol["marks"]) == 2

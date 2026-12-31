@@ -184,8 +184,10 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 **Marks and colours**
 
 - No two current decks in a pool have the same mark. A retired deck's mark is never suggested, only picked.
-- The suggested mark is the first free one for the deck's colour identity, in the order used by the stencil.
-  A deck without a commander uses the colours of its cards. When all of them are taken, it is the nearest free spot.
+- The suggested mark is on a spot for the deck's colour identity: first the spots nobody uses, in the order of the stencil,
+  because one mark on a spot is easier to read than two. Only when all of them are used does a spot get a second stroke, then a
+  third. A retired deck's mark counts as used. A deck without a commander uses the colours of its cards. When every
+  mark of the identity is taken, it is the nearest free spot.
 - The pen colours, how many and which, are set in Settings. A new pool starts with those, and can then change its own.
   They start as red, orange, yellow and violet. Changing the list does not change decks that are already marked.
 - Later, the suggested colour follows the deck's archetype: aggro red, midrange orange, combo yellow, control violet.
