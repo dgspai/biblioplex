@@ -177,7 +177,9 @@ Taking a deck apart gives the same list with no new deck, and building one gives
 - A pool saved before Solo cards were marked shows them as to do.
 - A card with ink carries the mark of every current deck that uses it. It may also carry retired marks.
 - The Hub remembers every mark on each copy, retired ones included, also while the copy is in the collection. It
-  forgets one when no copy is owned any more, or when a card gets a new inner sleeve.
+  forgets them when the card gets a new inner sleeve, and at the next **Done** for a card that is no longer owned. Until
+  that **Done**, a card that comes back in a later import still has its marks, so an incomplete import costs nothing. The
+  Hub cannot tell a card that was sold and bought again from the same card: a new one then needs its marks by hand.
 - A card in the collection may have a mark that is wrong for a current deck. It gets its new inner sleeve when a deck
   brings it back.
 - A pool saved when basic lands were only counted shows them as to do. Until then any deck can use them.
@@ -227,8 +229,8 @@ Taking a deck apart gives the same list with no new deck, and building one gives
   from another device: that card keeps the newer change, and the page says it.
 - A card of a ready deck is listed under that deck, because that is where it is.
 - Missing cards do not block **Done**. They stay on the list until a copy is owned.
-- A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then a
-  wrong import can be corrected.
+- A card that is no longer owned is missing at once, without a to-do. The next **Done** forgets its marks; until then an
+  import that has the card again brings it back as it was.
 
 **While building a deck**
 
