@@ -132,15 +132,14 @@ async def insert_version(
 
 
 def unpack_draft(row: Any) -> dict[str, Any]:
-    """The `ticks` column also has the printings picked for cards that are still to do."""
+    """The `ticks` column also has the printings picked, and when each tick last changed."""
     ticks = dict(row["ticks"])
-    printings = ticks.pop("printings", {})
-    return {**row, "ticks": ticks, "printings": printings}
+    more = {"printings": ticks.pop("printings", {}), "log": ticks.pop("log", None)}
+    return {**row, "ticks": ticks, **more}
 
 
 def pack_ticks(draft: dict[str, Any]) -> dict[str, Any]:
-    printings = draft.get("printings")
-    return {**draft["ticks"], **({"printings": printings} if printings else {})}
+    return {**draft["ticks"], **{k: draft[k] for k in ("printings", "log") if draft.get(k)}}
 
 
 async def get_draft(conn: _Connection, pool_id: str) -> dict[str, Any] | None:

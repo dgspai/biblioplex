@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -266,6 +268,20 @@ def _list_id(*shown: Any) -> str:
     return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _log(draft: dict[str, Any] | None = None) -> dict[str, Any]:
+    """When the draft was made and its ticks last changed: `at` has row keys and deck ids."""
+    return (draft or {}).get("log") or {"rev": 0, "born": 0, "at": {}}
+
+
+def _next_rev(log: dict[str, Any]) -> int:
+    """Later than any before it, also those of a draft that is gone."""
+    return max(int(log["rev"]) + 1, time.time_ns() // 1_000_000)
+
+
+def _logged(log: dict[str, Any], rev: int, changed: Iterable[str]) -> dict[str, Any]:
+    return {**log, "rev": rev, "at": {**log["at"], **dict.fromkeys(changed, rev)}}
+
+
 def _draft_payload(
     version: int,
     draft: dict[str, Any],
@@ -289,6 +305,7 @@ def _draft_payload(
     return {
         "object": "hub_draft",
         "base_version": draft["base_version"],
+        "rev": _log(draft)["rev"],
         "list_id": _list_id(draft["base_version"], draft["added"], draft["retired"], rows),
         "stale": draft["base_version"] != version,
         "added": [
@@ -626,21 +643,20 @@ async def read_draft(conn: _Connection) -> dict[str, Any]:
     return _draft_payload(version, draft, after, planned, ready, state, printings)
 
 
-def _still_drawn(
-    ticks: dict[str, bool], before: dict[str, dict[str, Any]], entries: list[dict[str, Any]]
-) -> dict[str, bool]:
-    """Drop the ticks of rows that draw a mark which has since changed."""
-    changed = {
+def _remarked(
+    before: dict[str, dict[str, Any]], entries: list[dict[str, Any]]
+) -> set[str]:
+    return {
         e["deck_id"] for e in entries
         if (prior := before.get(e["deck_id"]))
         and any(prior[k] != e[k] for k in ("spot", "stroke", "colour"))
     }
 
-    def drawn(key: str) -> set[str]:
-        parts = key.split(":")
-        return set(parts[5].split(",")) if len(parts) > 5 else set()
 
-    return {k: v for k, v in ticks.items() if not changed & drawn(k)}
+def _drawn(key: str) -> set[str]:
+    """The decks whose mark this row draws."""
+    parts = key.split(":")
+    return set(parts[5].split(",")) if len(parts) > 5 else set()
 
 
 async def save_draft(
@@ -654,6 +670,7 @@ async def save_draft(
     before: dict[str, dict[str, Any]] = {}
     ticks: dict[str, bool] = {}
     picked: dict[str, Any] = {}
+    old = None
     if pool:
         version, state, _ = await _load_state(conn, pool)
         old = await store.get_draft(conn, pool["id"])
@@ -771,11 +788,15 @@ async def save_draft(
             **({"new_sleeves": True} if new_sleeves else {}),
         })
 
-    ticks = _still_drawn(ticks, {**known, **before}, entries)
+    changed = _remarked({**known, **before}, entries)
+    ticks = {k: v for k, v in ticks.items() if not changed & _drawn(k)}
+    log = _log(old)
+    rev = _next_rev(log)
+    log = _logged(log if old else {**log, "born": rev}, rev, changed)
     if pool is None:
         pool = await store.create_pool(conn, POOL_NAME, colours)
     draft = {"base_version": version, "added": entries, "retired": retired, "ticks": ticks,
-             "printings": picked}
+             "printings": picked, "log": log}
     await store.save_draft(conn, pool["id"], draft)
     result = await read_draft(conn)
     for a, e in zip(asked, entries, strict=True):
@@ -801,15 +822,29 @@ async def discard_draft(conn: _Connection) -> None:
         await store.delete_draft(conn, pool["id"])
 
 
-async def tick(conn: _Connection, ticks: dict[str, bool]) -> list[str]:
+async def tick(
+    conn: _Connection, ticks: dict[str, bool], seen: int | None = None
+) -> dict[str, Any]:
+    """Save ticks, except those that would undo a change made after revision `seen`."""
     await store.lock(conn)
     pool = await store.get_pool(conn)
     draft = await store.get_draft(conn, pool["id"]) if pool else None
     if pool is None or draft is None:
         raise HubError(404, "There is no draft")
-    merged = {k: v for k, v in {**draft["ticks"], **ticks}.items() if v}
-    await store.save_draft(conn, pool["id"], {**draft, "ticks": merged})
-    return sorted(merged)
+    log = _log(draft)
+    changes = {k: v for k, v in ticks.items() if v != bool(draft["ticks"].get(k))}
+    refused = [
+        k for k in changes
+        if seen is not None
+        and max(log["born"], *(log["at"].get(i, 0) for i in {k, *_drawn(k)})) > seen
+    ]
+    for k in refused:
+        del changes[k]
+    merged = {k: v for k, v in {**draft["ticks"], **changes}.items() if v}
+    if changes:
+        log = _logged(log, _next_rev(log), changes)
+        await store.save_draft(conn, pool["id"], {**draft, "ticks": merged, "log": log})
+    return {"ticks": sorted(merged), "rev": log["rev"], "refused": refused}
 
 
 async def done(
@@ -849,7 +884,9 @@ async def done(
     if not await store.insert_version(conn, pool["id"], version + 1, saved):
         raise stale
     if len(finished) < len(actions):
-        rest = {**_rest(version + 1), "printings": draft.get("printings", {})}
+        log = _log(draft)
+        rest = {**_rest(version + 1), "printings": draft.get("printings", {}),
+                "log": _logged(log, _next_rev(log), finished)}
         await store.save_draft(conn, pool["id"], rest)
     else:
         await store.delete_draft(conn, pool["id"])
@@ -868,9 +905,11 @@ async def done(
     return await overview(conn)
 
 
-def _rest(version: int, ticks: dict[str, bool] | None = None) -> dict[str, Any]:
-    """A draft that changes no deck: only what is still to do."""
-    return {"base_version": version, "added": [], "retired": [], "ticks": ticks or {}}
+def _rest(version: int) -> dict[str, Any]:
+    """A new draft that changes no deck: only what is still to do."""
+    rev = _next_rev(_log())
+    return {"base_version": version, "added": [], "retired": [], "ticks": {},
+            "log": {"rev": rev, "born": rev, "at": {}}}
 
 
 async def undo(conn: _Connection, base_version: int) -> dict[str, Any]:

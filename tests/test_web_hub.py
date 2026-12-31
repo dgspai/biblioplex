@@ -146,38 +146,73 @@ def test_copies_are_numbered_only_when_there_are_several(tmp_path: Path) -> None
 
 
 def _queue(tmp_path: Path, body: str) -> Any:
+    """`server` answers like PATCH /hub/draft/ticks; `down` makes it unreachable."""
     return _node(tmp_path, _fn("_hubTickQueue") + """
-const sent = [], reverted = [];
-let fail = false, release = [];
-const q = _hubTickQueue(
-  (ticks) => new Promise((ok, no) => { sent.push(ticks); release.push(fail ? no : ok); }),
-  (entries) => reverted.push(...entries),
-);
-const step = async () => { await new Promise(setImmediate); release.shift()?.(new Error("x")); };
-(async () => {""" + body + """
-  console.log(JSON.stringify({ sent, reverted }));
+const plain = (t) => Object.fromEntries(t), log = [], sent = [];
+let stored = {}, release = [], down = false, gone = false, refuse = [], rev = 10;
+const store = { read: () => stored, write: (t) => { stored = JSON.parse(JSON.stringify(t)); } };
+const send = (ticks, seen) => new Promise((ok, no) => {
+  sent.push([ticks, seen]);
+  release.push(() => {
+    if (down) no(new Error("Bad Gateway"));
+    else if (gone) no(Object.assign(new Error("There is no draft"), { status: 404 }));
+    else ok({ ticks: [], rev: ++rev, refused: refuse });
+  });
+});
+const on = { saved: (a) => log.push(["saved", a.refused]), failed: () => log.push(["failed"]), lost: (n) => log.push(["lost", n]) };
+const open = () => _hubTickQueue(send, store, on);
+const step = async () => { await new Promise(setImmediate); release.shift()?.(); await new Promise(setImmediate); };
+(async () => {
+  const q = open();
+  q.see(10);""" + body + """
+  console.log(JSON.stringify({ sent, log, stored }));
 })();""")
 
 
 def test_quick_ticks_are_sent_one_request_at_a_time_and_none_is_lost(tmp_path: Path) -> None:
     got = _queue(tmp_path, """
   q.set({ a: true }); q.set({ b: true }); q.set({ a: false }); q.set({ c: true });
-  await step(); await step(); await q.idle();""")
-    assert got == {"sent": [{"a": True}, {"b": True, "a": False, "c": True}], "reverted": []}
+  await step(); await step(); await step(); await q.idle();""")
+    # Taking back its own tick has seen that tick; the others have not seen it.
+    assert got["sent"] == [[{"a": True}, 10], [{"b": True, "c": True}, 10], [{"a": False}, 11]]
+    assert got["stored"] == {}
 
 
-def test_a_failed_tick_reverts_to_what_the_server_has(tmp_path: Path) -> None:
+def test_ticks_made_offline_stay_on_the_device_and_are_sent_later(tmp_path: Path) -> None:
     got = _queue(tmp_path, """
-  q.load([["a", true]]);
-  fail = true; q.set({ a: false, b: true }); await step(); await q.idle();""")
-    assert got["reverted"] == [["a", True], ["b", False]]
+  down = true; q.set({ a: true }); await step();
+  q.set({ b: true }); await step();
+  log.push([q.stuck(), q.value("a"), q.value("b")]);
+  down = false; q.see(30); const again = open(); again.see(30); again.set({ c: true });
+  await step(); await step(); await again.idle();
+  log.push([again.stuck()]);""")
+    assert got["log"] == [["failed"], ["failed"], [2, True, True], ["saved", []], ["saved", []], [0]]
+    # Late ones still say what they had seen, so the server can refuse them.
+    assert got["sent"][-2:] == [[{"a": True, "b": True}, 10], [{"c": True}, 30]]
+    assert got["stored"] == {}
 
 
-def test_a_newer_tick_survives_an_older_failure(tmp_path: Path) -> None:
+def test_a_refused_tick_is_not_sent_again(tmp_path: Path) -> None:
     got = _queue(tmp_path, """
-  fail = true; q.set({ a: true }); fail = false; q.set({ a: false });
-  await step(); await step(); await q.idle();""")
-    assert got == {"sent": [{"a": True}, {"a": False}], "reverted": []}
+  refuse = ["a"]; q.set({ a: true }); await step(); await q.idle();""")
+    assert got["log"] == [["saved", ["a"]]] and got["stored"] == {} and len(got["sent"]) == 1
+
+
+def test_ticks_for_a_list_that_is_gone_are_reported(tmp_path: Path) -> None:
+    got = _queue(tmp_path, """
+  gone = true; q.set({ a: true, b: true }); await step(); await q.idle();""")
+    assert got["log"] == [["lost", 2]] and got["stored"] == {}
+    assert "finished or discarded on another device" in HUB
+
+
+def test_unsent_ticks_are_said_until_they_are_sent(tmp_path: Path) -> None:
+    got = _node(tmp_path, "let stuck = 2, said; const $ = (id) => id, plural = (n, w) => `${n} ${w}s`;"
+                "const _hubTicks = { stuck: () => stuck }, _deckStatus = (id, msg) => { said = msg; };"
+                + _fn("_hubSay") + """
+const out = [];
+for (const [n, msg] of [[2, ""], [2, "Other"], [0, ""]]) { stuck = n; _hubSay(msg); out.push(said); }
+console.log(JSON.stringify(out));""")
+    assert got == ["2 ticks not sent yet. Kept on this device.", "Other", ""]
 
 
 def test_draft_changes_merge_with_what_is_there(tmp_path: Path) -> None:
@@ -209,8 +244,8 @@ def test_both_colour_lists_use_one_editor() -> None:
 
 def test_done_waits_for_ticks_and_handles_a_stale_list() -> None:
     body = _fn("_hubDone")
-    assert body.index(".idle()") < body.index('"/hub/draft/done"')
-    assert body.index("_hubShown(_hubDraft)") < body.index(".idle()")  # what was on screen when pressed
+    assert body.index("_hubTicks.start()") < body.index("_hubTicks.stuck()") < body.index('"/hub/draft/done"')
+    assert body.index("_hubShown(_hubDraft)") < body.index("_hubTicks.start()")  # what was on screen when pressed
     assert "409" in body and "confirm(" not in body
     paint = _fn("_hubPaintTicks")
     assert "done.disabled = actions.length > 0 && !ticked" in paint and "Done · ${ticked}" in paint

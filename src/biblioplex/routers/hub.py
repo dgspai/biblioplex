@@ -62,6 +62,10 @@ class DraftBody(BaseModel):
 
 class TicksBody(BaseModel):
     ticks: dict[str, bool] = Field(max_length=5000)
+    rev: int | None = Field(default=None, description=(
+        "The `rev` you last saw, in the draft or in an answer from here. A tick that would undo "
+        "a later change is refused. Without it every tick is saved."
+    ))
 
 
 class UndoBody(BaseModel):
@@ -220,17 +224,20 @@ async def discard_hub_draft(engine: _Engine = Depends(get_read_engine)) -> Any:
 @router.patch(
     "/draft/ticks",
     summary="Tick or untick to-do items",
-    description="Tick the cards that are finished; Done saves those. MCP tool `tick_hub_draft`.",
+    description=(
+        "Tick the cards that are finished; Done saves those. Returns every key that is ticked now, "
+        "the new `rev`, and the `refused` keys. MCP tool `tick_hub_draft`."
+    ),
     responses=_ERRORS,
 )
 async def tick_hub_draft(body: TicksBody, engine: _Engine = Depends(get_read_engine)) -> Any:
     """Record which actions are finished."""
     try:
         async with engine.begin() as conn:
-            ticked = await service.tick(conn, body.ticks)
+            saved = await service.tick(conn, body.ticks, body.rev)
     except service.HubError as exc:
         return _error(exc)
-    return {"object": "hub_ticks", "ticks": ticked}
+    return {"object": "hub_ticks", **saved}
 
 
 @router.post(

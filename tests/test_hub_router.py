@@ -461,14 +461,59 @@ async def test_an_unused_commander_is_work_for_the_retired_deck(
 @pytest.mark.asyncio
 async def test_ticks_and_discard(app: FastAPI, fake: FakeStore) -> None:
     key = (await put_draft(app, A))["actions"][0]["key"]
-    assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {key: True}})).json() == {
-        "object": "hub_ticks", "ticks": [key],
-    }
+    saved = (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {key: True}})).json()
+    assert saved["ticks"] == [key] and saved["refused"] == []
     draft = (await call(app, "GET", "/hub/draft")).json()
     assert draft["actions"][0]["ticked"] and draft["summary"]["ticked"] == 1
     assert (await call(app, "DELETE", "/hub/draft")).status_code == 200
     assert (await call(app, "GET", "/hub/draft")).status_code == 404
     assert (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": {}})).status_code == 404
+
+
+async def late(app: FastAPI, rev: int, **ticks: bool) -> Any:
+    keys = {KEYS[k]: v for k, v in ticks.items()}
+    body = (await call(app, "PATCH", "/hub/draft/ticks", {"ticks": keys, "rev": rev})).json()
+    return [k for k in ticks if KEYS[k] in body["refused"]], body
+
+
+KEYS: dict[str, str] = {}
+
+
+async def seen_draft(app: FastAPI) -> int:
+    draft = (await call(app, "GET", "/hub/draft")).json()
+    KEYS.update(zip("abcd", (a["key"] for a in draft["actions"]), strict=False))
+    return int(draft["rev"])
+
+
+@pytest.mark.asyncio
+async def test_a_late_tick_does_not_undo_a_newer_change(app: FastAPI, fake: FakeStore) -> None:
+    await put_draft(app, A, B)
+    phone = await seen_draft(app)
+    # Meanwhile the desktop ticks two cards and takes one back.
+    _, body = await late(app, phone, a=True, b=True)
+    await late(app, body["rev"], a=False)
+    refused, body = await late(app, phone, a=True, b=True, c=True)
+    assert refused == ["a"] and set(body["ticks"]) == {KEYS["b"], KEYS["c"]}
+    assert (await late(app, body["rev"], a=True))[0] == []  # now it has seen that change
+
+
+@pytest.mark.asyncio
+async def test_a_late_tick_is_not_for_a_newer_list(app: FastAPI, fake: FakeStore) -> None:
+    draft = await put_draft(app, A)
+    phone = await seen_draft(app)
+    await call(app, "DELETE", "/hub/draft")
+    await put_draft(app, A)
+    assert (await late(app, phone, a=True))[0] == ["a"]
+    # A card finished with Done elsewhere, or with another mark to draw.
+    phone = await seen_draft(app)
+    await tick(app, draft["actions"][0])
+    await finish(app, 0)
+    assert (await late(app, phone, a=True, b=True))[0] == ["a"]
+    await call(app, "POST", "/hub/undo", {"base_version": 1})
+    phone = await seen_draft(app)
+    mark = {"spot": 30, "stroke": "(", "colour": draft["added"][0]["colour"]}
+    await call(app, "PUT", "/hub/draft", {"added": [{"deck_id": A, **mark}]})
+    assert (await late(app, phone, c=True))[0] == ["c"]
 
 
 @pytest.mark.asyncio
@@ -1203,8 +1248,9 @@ async def test_a_switch_names_the_version_to_look_for(app: FastAPI, fake: FakeSt
 
 def test_draft_choices_share_the_ticks_column() -> None:
     row = {"base_version": 1, "added": [], "retired": [],
-           "ticks": {"a:b": True, "printings": {ISLAND: {"1": OLD}}}}
+           "ticks": {"a:b": True, "printings": {ISLAND: {"1": OLD}}, "log": {"rev": 4}}}
     draft = store.unpack_draft(row)
     assert draft["ticks"] == {"a:b": True} and draft["printings"] == {ISLAND: {"1": OLD}}
+    assert draft["log"] == {"rev": 4}
     assert store.pack_ticks(draft) == row["ticks"]
     assert store.pack_ticks({"ticks": {"a:b": True}}) == {"a:b": True}

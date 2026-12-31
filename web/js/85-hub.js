@@ -111,33 +111,66 @@ function _hubVersion(card, id) {
   return `${p.set_name}${alike ? ` #${p.collector_number}` : ""}`;
 }
 
-// One PATCH at a time, so quick ticks arrive in order; a failure reverts to the saved value.
-function _hubTickQueue(send, revert) {
-  const saved = new Map();
-  let next = new Map();
+// Ticks stay on this device until the server has them: { key: [value, the revision they were made on] }.
+// One request at a time, the oldest revision first, so the server can tell a late tick from a new one.
+function _hubTickQueue(send, store, on) {
+  const waiting = new Map(Object.entries(store.read()));
+  let seen = 0;
+  let answers = 0;
+  let failed = false;
   let running = null;
+  const keep = (gone = []) => store.write({
+    ...Object.fromEntries(Object.entries(store.read()).filter(([k]) => !gone.includes(k))),
+    ...Object.fromEntries(waiting),
+  });
+  const drop = (keys) => { for (const k of keys) waiting.delete(k); keep(keys); };
+  const oldest = () => Math.min(...[...waiting.values()].map(([, rev]) => rev));
   async function drain() {
-    while (next.size) {
-      const batch = next;
-      next = new Map();
+    while (waiting.size) {
+      const rev = oldest();
+      const batch = [...waiting].filter(([, t]) => t[1] === rev);
+      let answer;
       try {
-        await send(Object.fromEntries(batch));
-        for (const [k, v] of batch) saved.set(k, v);
+        answer = await send(Object.fromEntries(batch.map(([k, [value]]) => [k, value])), rev);
       } catch (err) {
-        const back = [...batch.keys()].filter((k) => !next.has(k));
-        if (back.length) revert(back.map((k) => [k, saved.get(k) || false]), err);
+        // Only an answer that says no ends the wait; a lost connection does not.
+        failed = ![404, 413, 422].includes(err.status);
+        if (failed) { on.failed(err); return; }
+        const lost = waiting.size;
+        drop([...waiting.keys()]);
+        on.lost(lost, err);
+        return;
       }
+      failed = false;
+      answers++;
+      seen = answer.rev;
+      const saved = [];
+      for (const [k, t] of batch) {
+        if (waiting.get(k) === t) saved.push(k);
+        else if (!answer.refused.includes(k)) waiting.set(k, [waiting.get(k)[0], seen]);
+      }
+      drop(saved);
+      on.saved(answer);
     }
   }
+  const start = () => {
+    if (waiting.size && !running) running = drain().finally(() => { running = null; });
+    return running || Promise.resolve();
+  };
   return {
-    load(entries) { for (const [k, v] of entries) saved.set(k, v); },
     set(ticks) {
-      for (const [k, v] of Object.entries(ticks)) next.set(k, v);
-      running = running || drain().finally(() => { running = null; });
-      return running;
+      for (const [k, v] of Object.entries(ticks)) waiting.set(k, [v, seen]);
+      keep();
+      return start();
     },
+    start,
+    see(rev) { seen = rev; },
+    clear() { drop([...waiting.keys()]); failed = false; },
+    value: (key) => waiting.get(key)?.[0],
     idle: () => running || Promise.resolve(),
-    unsent: () => Object.fromEntries(next),
+    answers: () => answers,
+    unsent: () => [Object.fromEntries([...waiting].map(([k, [value]]) => [k, value])), oldest()],
+    stuck: () => (failed ? waiting.size : 0),
   };
 }
 
@@ -318,28 +351,72 @@ function _hubDraftBody(draft, { add = [], retire = [], remove = [], mark = null 
 // ---- data ----
 
 // keepalive lets a tick survive a reload, but browsers refuse such a body over 64 KB.
-function _hubPatch(ticks) {
-  const keepalive = new Blob([JSON.stringify({ ticks })]).size < 60000;
-  return _deckApiSend("/hub/draft/ticks", "PATCH", { ticks }, { keepalive });
+function _hubPatch(ticks, rev) {
+  const keepalive = new Blob([JSON.stringify({ ticks, rev })]).size < 60000;
+  return _deckApiSend("/hub/draft/ticks", "PATCH", { ticks, rev }, { keepalive });
 }
 
-const _hubTicks = _hubTickQueue(
-  (ticks) => _hubPatch(ticks).then(() => _hubSay("")),
-  (entries, err) => {
-    const back = new Map(entries);
-    for (const a of (_hubDraft && _hubDraft.actions) || []) {
-      if (back.has(a.key)) a.ticked = back.get(a.key);
-    }
-    _hubPaintTicks();
-    _hubSay(`Not saved: ${err.message || "network"}`, true);
+const HUB_UNSENT = "bx.hubUnsent";
+const _hubTickStore = {
+  read() {
+    try { return JSON.parse(localStorage.getItem(HUB_UNSENT)) || {}; } catch (_e) { return {}; }
   },
-);
+  write(ticks) {
+    try {
+      if (Object.keys(ticks).length) localStorage.setItem(HUB_UNSENT, JSON.stringify(ticks));
+      else localStorage.removeItem(HUB_UNSENT);
+    } catch (_e) { /* private mode */ }
+  },
+};
+
+let _hubRetryTimer = 0;
+const _hubTicks = _hubTickQueue(_hubPatch, _hubTickStore, {
+  saved({ ticks, refused }) {
+    const elsewhere = _hubSetTicks(new Set(ticks));
+    _hubPaintTicks();
+    _hubSay("");
+    if (refused.length) {
+      _hubReloadAndSay(`${plural(refused.length, "card")} changed on another device after you ticked here. The newer change was kept.`);
+    } else if (elsewhere) _hubLoad();
+  },
+  failed() {
+    clearTimeout(_hubRetryTimer);
+    _hubRetryTimer = setTimeout(() => _hubTicks.start(), 10000);
+    _hubPaintTicks();
+    _hubSay("");
+  },
+  lost(n, err) {
+    _hubReloadAndSay(err.status === 404
+      ? `This list was finished or discarded on another device. ${plural(n, "tick")} made here ${n === 1 ? "was" : "were"} not saved.`
+      : `Not saved: ${err.message}`);
+  },
+});
+window.addEventListener("online", () => _hubTicks.start());
 window.addEventListener("pagehide", () => {
-  const ticks = _hubTicks.unsent();
-  if (Object.keys(ticks).length) _hubPatch(ticks).catch(() => {});
+  const [ticks, rev] = _hubTicks.unsent();
+  if (Object.keys(ticks).length) _hubPatch(ticks, rev).catch(() => {});
 });
 
+// The screen shows what the server has, and the ticks it does not have yet. Returns whether that is news.
+function _hubSetTicks(ticked) {
+  let news = false;
+  for (const a of (_hubDraft && _hubDraft.actions) || []) {
+    const value = _hubTicks.value(a.key) ?? ticked.has(a.key);
+    news ||= a.ticked !== value;
+    a.ticked = value;
+  }
+  return news;
+}
+
+async function _hubReloadAndSay(msg) {
+  await _hubLoad();
+  _hubSay(msg, true);
+}
+
+// Unsent ticks are said until they are sent, also after another message is gone.
 function _hubSay(msg, isError) {
+  const stuck = !msg && _hubTicks.stuck();
+  if (stuck) { msg = `${plural(stuck, "tick")} not sent yet. Kept on this device.`; isError = true; }
   for (const id of ["#hubStatus", "#hubCardsStatus"]) _deckStatus($(id), msg, isError);
 }
 
@@ -378,9 +455,13 @@ function _hubSwitchQuery() {
 async function _hubLoad() {
   const seq = ++_hubSeq;
   try {
-    await _hubTicks.idle();
-    const data = await api("/hub");
-    const draft = data.draft ? await _hubFetchDraft() : null;
+    let data, draft, answers;
+    do { // A tick saved meanwhile would be missing from what was read.
+      await _hubTicks.idle();
+      answers = _hubTicks.answers();
+      data = await api("/hub");
+      draft = data.draft ? await _hubFetchDraft() : null;
+    } while (answers !== _hubTicks.answers());
     let swap = null;
     if (_hubView === "switch") {
       try {
@@ -397,8 +478,12 @@ async function _hubLoad() {
     _hubDraft = draft;
     _hubSwap = swap;
     if (!draft) _hubTodoOn = false;
-    if (draft) _hubTicks.load(draft.actions.map((a) => [a.key, a.ticked]));
+    if (draft) {
+      _hubTicks.see(draft.rev);
+      _hubSetTicks(new Set(draft.actions.filter((a) => a.ticked).map((a) => a.key)));
+    }
     _hubRender();
+    _hubTicks.start();
     if (_HUB_SYNTAX.test(hubQEl.value)) _hubFindSyntax();
   } catch (err) {
     if (seq !== _hubSeq) return;
@@ -925,7 +1010,12 @@ function _hubShown(draft) {
 async function _hubDone(btn) {
   btn.disabled = true;
   const shown = _hubShown(_hubDraft);
-  await _hubTicks.idle();
+  await _hubTicks.start();
+  if (_hubTicks.stuck()) {
+    _hubPaintTicks();
+    _hubSay(`Nothing was saved: ${plural(_hubTicks.stuck(), "tick")} not sent yet.`, true);
+    return;
+  }
   try {
     const { draft } = await _deckApiSend("/hub/draft/done", "POST", shown);
     if (draft) await _hubLoad();
@@ -956,6 +1046,7 @@ async function _hubDiscard() {
   if (_hubDraft.actions.some((a) => a.ticked) && !window.confirm("Discard the ticked list?")) return;
   try {
     await _deckApiSend("/hub/draft", "DELETE");
+    _hubTicks.clear();
     _hubTodoOn = false;
     await _hubGo("main");
   } catch (err) {

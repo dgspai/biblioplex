@@ -483,7 +483,7 @@ Decks that share cards ([design](design/hub.md)). Nothing changes the pool until
 | `GET /hub/draft` | The draft and its to-do list; 404 without one. |
 | `PUT /hub/draft` | The whole draft: `{"added":[{"deck_id","spot?","stroke?","colour?"}],"retired":[deck_id]}`. |
 | `DELETE /hub/draft` | Discard it. |
-| `PATCH /hub/draft/ticks` | `{"ticks":{key:true}}`. |
+| `PATCH /hub/draft/ticks` | `{"ticks":{key:true},"rev?":n}`. `rev` is the last one you saw, in the draft or in an answer from here: a tick that would undo a later change is in `refused`. Returns all `ticks` and the new `rev`. |
 | `POST /hub/draft/done` | `{"base_version":n,"list_id":"…","ticks":[key]}` saves the ticked cards; the rest stay as the draft. `list_id` comes from `GET /hub/draft`, and `ticks` are all the keys ticked in it. 409, and nothing saved, when either differs from what is stored or the pool moved on. 422 with nothing ticked. |
 | `POST /hub/undo` | `{"base_version":n}` takes back the last Done: its draft returns with its ticks. 409 while other changes are planned. |
 | `GET /hub/candidates` | Decks that could be added, with `cards` and how many of them are `in_pool`. |
