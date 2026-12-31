@@ -274,6 +274,8 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
                 "foil_quantity": 0,
                 "set_name": "Commander 2021",
                 "collector_number": "263",
+                "language": "Portuguese",
+                "condition": "Near Mint",
                 "price_usd": "1.50",
                 "type_line": "Artifact",
                 "raw": {"name": "Sol Ring"},
@@ -289,6 +291,8 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
                 "foil_quantity": 0,
                 "set_name": None,
                 "collector_number": None,
+                "language": None,
+                "condition": None,
                 "price_usd": None,
                 "type_line": "Artifact",
                 "raw": {"name": "Sol Ring"},
@@ -314,6 +318,7 @@ async def test_list_inventory_cards_endpoint(app: FastAPI) -> None:
         "image_uris": {"normal": "https://img/normal.jpg"},
     }
     assert body["data"][1]["printing"] is None
+    assert [(d["language"], d["condition"]) for d in body["data"]] == [("Portuguese", "Near Mint"), (None, None)]
     assert body["has_more"] is False
     # Role labels drive the colour tags; an unmatched card has none.
     assert body["data"][0]["predicted_labels"] == ["ramp"]

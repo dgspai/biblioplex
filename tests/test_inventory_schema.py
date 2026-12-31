@@ -23,6 +23,12 @@ def test_inventory_table_declared(schema_text: str) -> None:
     assert "card_name" in schema_text
 
 
+def test_inventory_keeps_language_and_condition_when_known(schema_text: str) -> None:
+    ddl = schema_text.split("CREATE TABLE IF NOT EXISTS inventory (", 1)[1].split(");", 1)[0]
+    for column in ("language", "condition"):
+        assert re.search(rf"^\s+{column}\s+text,$", ddl, re.MULTILINE), column  # nullable, no default
+
+
 def test_inventory_indexes_declared(schema_text: str) -> None:
     """inventory table indexes on oracle_id and lower(card_name)."""
     oracle_idx = re.compile(

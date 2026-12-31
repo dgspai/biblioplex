@@ -278,7 +278,11 @@ async def owned_printings(
             text(
                 "WITH owned AS ("
                 "  SELECT COALESCE(i.scryfall_id, solo.id) AS id, "
-                "         SUM(i.quantity) AS quantity, SUM(i.foil_quantity) AS foil_quantity "
+                "         SUM(i.quantity) AS quantity, SUM(i.foil_quantity) AS foil_quantity, "
+                "         jsonb_agg(jsonb_build_object("
+                "           'language', i.language, 'condition', i.condition, "
+                "           'quantity', i.quantity, 'foil_quantity', i.foil_quantity"
+                "         ) ORDER BY i.quantity DESC, i.language, i.condition) AS copies "
                 "  FROM inventory i LEFT JOIN LATERAL ("
                 "    SELECT (array_agg(p.id))[1] AS id FROM printings p "
                 "    WHERE p.oracle_id = i.oracle_id AND p.set_code = i.set_code "
@@ -287,7 +291,8 @@ async def owned_printings(
                 "  WHERE i.oracle_id = ANY(CAST(:oids AS uuid[])) GROUP BY 1"
                 ") "
                 "SELECT p.oracle_id, p.id, p.set_code, p.set_name, p.collector_number, "
-                "       p.image_small, p.image_normal, owned.quantity, owned.foil_quantity "
+                "       p.image_small, p.image_normal, owned.quantity, owned.foil_quantity, "
+                "       owned.copies "
                 "FROM owned JOIN printings p USING (id) WHERE owned.quantity > 0 "
                 "ORDER BY owned.quantity DESC, p.released_at DESC NULLS LAST, p.id"
             ),
@@ -303,7 +308,8 @@ async def owned_printings(
             "collector_number": r["collector_number"],
             "image_uris": {"small": r["image_small"], "normal": r["image_normal"]},
             "owned": {
-                "quantity": int(r["quantity"]), "foil_quantity": int(r["foil_quantity"])
+                "quantity": int(r["quantity"]), "foil_quantity": int(r["foil_quantity"]),
+                "copies": r["copies"],
             },
         })
     return out

@@ -104,18 +104,17 @@ def test_foil_quantity_never_exceeds_quantity(
         assert item.foil_quantity <= item.quantity
 
 
-def test_duplicate_name_edition_rows_aggregate(
+def test_rows_in_another_language_or_condition_stay_separate(
     inventory_items: list[ParsedDeckboxItem],
 ) -> None:
-    """Deckbox emits one row per physical grouping, so the same card in the
-    same edition appears more than once (different condition, foil, or just
-    separate entries). They fold into a single summed item."""
+    """Deckbox emits one row per physical grouping. Only foil rows fold."""
     rows = list(csv.DictReader(INVENTORY_CSV.read_text(encoding="utf-8").splitlines()))
     raw = [r for r in rows if r["Name"] == "Astral Cornucopia"]
     assert len(raw) == 2, "fixture must contain the duplicated pair"
 
-    folded = _by_name(inventory_items, "Astral Cornucopia")
-    assert folded.quantity == sum(int(r["Count"]) for r in raw)
+    kept = [i for i in inventory_items if i.card_name == "Astral Cornucopia"]
+    assert [(i.language, i.condition) for i in kept] == [(r["Language"], r["Condition"]) for r in raw]
+    assert sum(i.quantity for i in kept) == sum(int(r["Count"]) for r in raw)
 
 
 def test_real_wishlist_has_no_printing_columns(
@@ -165,19 +164,14 @@ def test_price_strips_currency_and_thousands_separator() -> None:
     assert _parse_money("n/a") is None
 
 
-def test_folded_duplicate_keeps_unit_price_not_a_sum(
-    inventory_items: list[ParsedDeckboxItem],
-) -> None:
-    """Two rows of one card in one edition differ by condition, so the
-    folded item's price stays a UNIT price — summing would double it."""
-    rows = list(csv.DictReader(INVENTORY_CSV.read_text(encoding="utf-8").splitlines()))
-    raw = [r for r in rows if r["Name"] == "Astral Cornucopia"]
-    unit_prices = [
-        float((r["Price"] or "$0").lstrip("$").replace(",", "")) for r in raw
-    ]
-    folded = _by_name(inventory_items, "Astral Cornucopia")
-    assert folded.price_usd == max(unit_prices)
-    assert folded.price_usd < sum(unit_prices)
+def test_a_foil_folds_and_keeps_a_unit_price_not_a_sum() -> None:
+    csv_text = (
+        "Count,Name,Edition,Condition,Language,Foil,Price\n"
+        "1,Sol Ring,Alpha,Near Mint,English,,$0.66\n"
+        "2,Sol Ring,Alpha,Near Mint,English,foil,$0.80\n"
+    )
+    [item], _ = parse_deckbox_csv(csv_text)
+    assert (item.quantity, item.foil_quantity, item.price_usd) == (3, 2, 0.80)
 
 
 def test_scryfall_id_and_card_number_identify_the_printing(

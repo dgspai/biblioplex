@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "web" / "style.css").read_text()
 HUB = (ROOT / "web" / "js" / "85-hub.js").read_text()
 DECKS = (ROOT / "web" / "js" / "80-decks.js").read_text()
+INVENTORY = (ROOT / "web" / "js" / "50-inventory.js").read_text()
 INDEX = (ROOT / "web" / "index.html").read_text()
 BUILD = (ROOT / "web" / "js" / "90-build.js").read_text()
 
@@ -654,9 +655,28 @@ def test_a_version_is_named_only_when_there_is_a_choice(tmp_path: Path) -> None:
     assert got == ["", "Beta", "Alpha #7", "", ""]
 
 
+def test_the_language_and_condition_of_owned_copies_are_said(tmp_path: Path) -> None:
+    def card(*copies: tuple[int, str | None, str | None, int]) -> dict[str, Any]:
+        keys = ("quantity", "language", "condition", "foil_quantity")
+        return {"printings": [{"id": "a", "set_name": "Alpha", "collector_number": "1",
+                               "owned": {"copies": [dict(zip(keys, c, strict=True)) for c in copies]}}]}
+
+    cards = [card((2, "Portuguese", "Good (Lightly Played)", 0), (1, "English", "Near Mint", 1)),
+             card((1, "Portuguese", "Played", 0)), card((3, "English", "Mint", 0)), card((1, None, None, 0))]
+    helpers = INVENTORY[INVENTORY.index("function _copyCondition(") : INVENTORY.index("function _renderInvList(")]
+    got = _node(tmp_path, "const escapeHtml = String;" + helpers + _fn("_hubVersion") + _fn("_hubOwnedLines")
+                + f"console.log(JSON.stringify({json.dumps(cards)}.map((c) => [_hubVersion(c, 'a'), _hubOwnedLines(c.printings[0])])));")
+    assert got == [
+        ["Portuguese or English", ["2 × Portuguese · Lightly Played", "1 × English · Near Mint · 1 foil"]],
+        ["Portuguese", ["1 × Portuguese · Played"]],
+        ["", ["3 × English · Mint"]],
+        ["", []],  # imported before these were kept
+    ]
+
+
 def test_the_card_detail_offers_the_versions_owned(tmp_path: Path) -> None:
     card = {"printings": [{"id": "a"}, {"id": "b"}]}
-    got = _node(tmp_path, "const _printingThumb = (p, on) => `[${p.id}${on ? '*' : ''}]`;" + _fn("_hubVersionsHtml")
+    got = _node(tmp_path, "const _printingThumb = (p, on) => `[${p.id}${on ? '*' : ''}]`;" + _fn("_hubOwnedLines") + _fn("_hubVersionsHtml")
                 + f"const card = {json.dumps(card)}, one = {{ printings: card.printings.slice(1) }};"
                 "console.log(JSON.stringify([[card, { id: 1, printing: 'b' }], [one, { id: 1, printing: 'b' }],"
                 " [card, { id: null }]].map(([c, v]) => _hubVersionsHtml(c, v))));")

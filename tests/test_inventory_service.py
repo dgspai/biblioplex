@@ -118,6 +118,7 @@ async def test_insert_is_a_single_executemany_call() -> None:
     assert len(inserts) == 1
     assert isinstance(inserts[0][1], list)
     assert len(inserts[0][1]) == 2
+    assert {"language", "condition"} <= inserts[0][1][0].keys() and ":language, :condition" in inserts[0][0]
 
 
 @pytest.mark.asyncio

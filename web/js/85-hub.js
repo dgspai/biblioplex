@@ -106,12 +106,23 @@ function _hubCopies({ copy, of }) {
 }
 
 // The version to look for, when several are owned; its number only when the set has more of them.
+// Its language too, because the name printed on the card differs.
 function _hubVersion(card, id) {
   const owned = (card && card.printings) || [];
-  const p = owned.length > 1 && owned.find((o) => o.id === id);
+  const p = owned.find((o) => o.id === id);
   if (!p) return "";
   const alike = owned.filter((o) => o.set_name === p.set_name).length > 1;
-  return `${p.set_name}${alike ? ` #${p.collector_number}` : ""}`;
+  const languages = [...new Set((p.owned?.copies || []).map((c) => c.language).filter(Boolean))];
+  return [
+    owned.length > 1 && `${p.set_name}${alike ? ` #${p.collector_number}` : ""}`,
+    languages.join() !== "English" && languages.join(" or "),
+  ].filter(Boolean).join(" · ");
+}
+
+// What is owned of one version: "2 × Portuguese · Near Mint · 1 foil".
+function _hubOwnedLines(p) {
+  return (p?.owned?.copies || []).filter((c) => c.language || c.condition).map((c) =>
+    `${c.quantity} × ${[c.language, _copyCondition(c), c.foil_quantity && `${c.foil_quantity} foil`].filter(Boolean).join(" · ")}`);
 }
 
 // Ticks stay on this device until the server has them: { key: [value, the revision they were made on] }.
@@ -1482,7 +1493,8 @@ function _hubArrow(e) {
 function _hubVersionsHtml(card, view) {
   if (!card.printings.length || !view.id) return "";
   return `<div class="printings-strip" role="group" aria-label="Version">`
-    + `${card.printings.map((p) => _printingThumb(p, p.id === view.printing)).join("")}</div>`;
+    + `${card.printings.map((p) => _printingThumb(p, p.id === view.printing)).join("")}</div>`
+    + _hubOwnedLines(card.printings.find((p) => p.id === view.printing)).map((l) => `<p class="help">${escapeHtml(l)}</p>`).join("");
 }
 
 async function _hubPickVersion(btn) {
