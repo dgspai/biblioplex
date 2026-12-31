@@ -25,6 +25,7 @@ let _hubArgs = { from: null, to: null };
 let _hubFilter = { deck: "", section: "" };
 let _hubTodoOn = false;
 let _hubMatch = null; // oracle ids the server matched, when the text is search syntax
+const _hubCrossed = new Set(); // rows of the Switch list crossed out: only on this screen, never saved
 let _hubPick = null; // { id, copy } shown in the card detail
 let _hubList = []; // { id, copy, move } of the cards listed, in order, for previous and next
 const HUB_PAGE_SIZE = 50;
@@ -531,6 +532,7 @@ async function _hubGo(view, { deck = null, from = null, to = null } = {}) {
   _hubView = view;
   _hubDeck = deck;
   _hubArgs = { from, to };
+  _hubCrossed.clear();
   _hubPick = null;
   _hubSay("");
   _setTab("hub");
@@ -1119,8 +1121,8 @@ function _hubSwapRow(item, names, decks, stacked = false) {
   const card = _hubData.cards[item.oracle_id] || {};
   const sign = { out: "−", add: "+" }[item.kind];
   const where = stacked ? "" : sign ? _hubPlace(item, names) : _hubMoveText(item, names);
-  return `<li class="hub-swap-${item.kind}" data-card="${escapeHtml(item.oracle_id)}" data-copy="${item.copy}" tabindex="0">`
-    + `<div class="name">${sign ? `<span class="inv-qty-badge">${sign}</span>` : ""}${escapeHtml(item.name)}`
+  return `<li class="hub-swap-${item.kind}" data-card="${escapeHtml(item.oracle_id)}" data-copy="${item.copy}" data-cross="${escapeHtml(`${item.kind}:${item.oracle_id}:${item.copy}`)}" tabindex="0">`
+    + `<div class="name">${sign ? `<span class="inv-qty-badge">${sign}</span>` : ""}${_hubName(item)}`
     + `<span class="role-tags">${_hubCardChips({ marks: [], ...item }, decks)}</span></div>`
     + `${_hubMeta([where, _hubVersion(card, item.printing), _hubCopies(item), card.type_line])}</li>`;
 }
@@ -1140,9 +1142,29 @@ function _hubSwapList(rows, names, decks) {
     const { kind } = list[0];
     return stacked
       ? `<details class="hub-fold hub-stack hub-swap-${kind}"><summary><span class="inv-qty-badge">${kind === "out" ? "−" : "+"}</span>`
-        + `${escapeHtml(_hubPlace(list[0], names))} <span class="chip-count">${plural(list.length, "card")}</span></summary>${body}</details>`
+        + `${escapeHtml(_hubPlace(list[0], names))} <span class="chip-count">${plural(list.length, "card")}</span>`
+        + `${_hubButton("cross-stack", "Cross out", "btn--ghost btn--sm")}</summary>${body}</details>`
       : body;
   }).join("");
+}
+
+// Only for the eye: nothing is saved, and Done does not look at it.
+function _hubCross(rows) {
+  const keys = [...rows].map((li) => li.dataset.cross);
+  const all = keys.every((k) => _hubCrossed.has(k));
+  for (const k of keys) if (all) _hubCrossed.delete(k); else _hubCrossed.add(k);
+  _hubPaintCrossed();
+}
+
+function _hubPaintCrossed() {
+  const paint = (el, on) => {
+    el.classList.toggle("hub-crossed", on);
+    el.setAttribute("aria-description", on ? "Crossed out" : "");
+  };
+  for (const li of hubSwapListEl.querySelectorAll("[data-cross]")) paint(li, _hubCrossed.has(li.dataset.cross));
+  for (const stack of hubSwapListEl.querySelectorAll(".hub-stack")) {
+    paint(stack.querySelector("summary"), !stack.querySelector("[data-cross]:not(.hub-crossed)"));
+  }
 }
 
 function _hubRenderSwitch() {
@@ -1163,6 +1185,7 @@ function _hubRenderSwitch() {
   hubSwapListEl.innerHTML = plan.rows.length
     ? _hubSwapList(plan.rows, names, decks)
     : emptyStateHtml("Nothing to move", "Both decks hold the same cards.");
+  _hubPaintCrossed();
 }
 
 async function _hubSwitchCount(from, to) {
@@ -1748,6 +1771,8 @@ async function _hubDeleteNote(deckId) {
 async function _hubClick(e) {
   const section = e.target.closest("[data-hub-section]");
   if (section) { _hubShowCards({ deck: section.dataset.for, section: section.dataset.hubSection }); return; }
+  const crossed = e.target.closest("[data-cross]");
+  if (crossed && !e.target.closest(".hub-name")) { _hubCross([crossed]); return; }
   const card = e.target.closest("[data-card]");
   if (card) {
     const copy = Number(card.dataset.copy) || undefined;
@@ -1785,6 +1810,7 @@ async function _hubClick(e) {
     await _hubGo("main", { deck: _hubArgs.to || _hubArgs.from });
   } else if (action === "step") _hubStep(Number(btn.dataset.step));
   else if (action === "tick") _hubTickPick();
+  else if (action === "cross-stack") _hubCross(btn.closest(".hub-stack").querySelectorAll("[data-cross]"));
   else if (action === "build") await _hubGo("switch", { to: id });
   else if (action === "apart") await _hubGo("switch", { from: id });
   else if (action === "switch") await _hubSwitchWith(btn.dataset.way, btn.dataset.switch);

@@ -772,10 +772,21 @@ def test_a_solo_stack_is_one_row_to_swap(tmp_path: Path) -> None:
             *[{"kind": "out", "place": "solo", "deck_id": "t", "name": n} for n in "bc"],
             {"kind": "add", "place": "solo", "deck_id": "k", "name": "d"}]
     html = _node(tmp_path, "const escapeHtml = String, plural = (n, w) => `${n} ${w}s`;"
-                 "const _hubSwapRow = (r) => `[${r.name}]`;" + _fn("_hubPlace") + _fn("_hubSwapList")
+                 "const _hubSwapRow = (r) => `[${r.name}]`;" + _fn("_hubPlace") + _fn("_hubButton") + _fn("_hubSwapList")
                  + f"console.log(JSON.stringify(_hubSwapList({json.dumps(rows)}, {{ t: 'Tivit' }}, {{}})));")
     assert html.count("<details") == 1 and "Solo · Tivit" in html and "2 cards" in html
     assert "[b][c]" in html and html.index("[a]") < html.index("<details") < html.index("[d]")
+
+
+def test_crossing_out_a_row_or_a_stack_saves_nothing(tmp_path: Path) -> None:
+    got = _node(tmp_path, "const _hubCrossed = new Set(), out = []; const _hubPaintCrossed = () => out.push([..._hubCrossed].sort().join(''));"
+                + _fn("_hubCross") + """
+const rows = ["a", "b", "c"].map((cross) => ({ dataset: { cross } }));
+_hubCross([rows[0]]); _hubCross(rows); _hubCross([rows[1]]); _hubCross(rows); _hubCross(rows);
+console.log(JSON.stringify(out));""")
+    assert got == ["a", "abc", "ac", "abc", ""]
+    assert "_hubCrossed" not in _fn("_hubSwitched") and "_hubCrossed.clear()" in _fn("_hubGo")
+    assert "data-cross" in _fn("_hubSwapRow") and "_hubName(item)" in _fn("_hubSwapRow")
 
 
 def test_a_deck_tag_is_filled_once_its_mark_is_drawn(tmp_path: Path) -> None:

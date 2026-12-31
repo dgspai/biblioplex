@@ -250,7 +250,7 @@ now, so there is no pool picker.
 - **To do** is a switch in **Cards**, not a section: a section says where a card is, to do says it needs work, and a card
   can be both. It is used with cards and a pen in hand, so it has to work well on a phone.
 
-- **Switch** is one list without ticks: red cards come out, then green cards go in, and each row has its sign and says
+- **Switch** is one list without ticks. Rows can be crossed out while moving the cards, only on that screen. In the list, red cards come out, then green cards go in, and each row has its sign and says
   where the card goes or comes from. A Solo stack is one row that opens. The deck choices show how many cards differ, with a swap as one change. The card
   detail repeats the move and steps to the previous and next card.
 
